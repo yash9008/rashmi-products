@@ -1,0 +1,66 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Stack
+
+Next.js (App Router) + Tailwind CSS + shadcn/ui (selected by the user; architected to scale later with Vercel deployment and Supabase backend; local-first persistence during the initial 2–3 day laptop run).
+
+## Users
+
+- **Primary operator (now):** Business owner's son, who handles daytime deliveries to local shops and returns home to his laptop in the evening to rapidly log all money received and expenses paid for that day.
+- **Business owner & handoff recipient:** His mother, who normally maintains the daily ledger in a traditional two-column Marathi/Gujarati dated cashbook (`ज/જ` Income left, `ना/ઉ` Expenses right) and needs a clear combined summary covering the full 2–3 day period she is away.
+
+## Product Purpose
+
+Replace the paper daily cashbook for a 2–3 day trial while the mother is away, while laying a clean foundation for a larger-scale business operations platform later. Success means rapid evening entry on a laptop that preserves her exact left/right mental model, accurate separation between daily business performance and physical cash in hand, and an unambiguous multi-day period summary for handing back the full 2–3 days of accounts.
+
+## Positioning
+
+Built around the exact daily ritual of an Indian delivery business's two-column *rojmel* — Income on the left, Expenses on the right, distinct Today's Net vs Physical Cash in Hand, Cash Added float separated from business sales, Cash/UPI split tracking, autocomplete for repeat wholesale shop buyers, and multi-day handoff reconciliation — rather than generic personal expense trackers or bloated accounting software.
+
+## Operating Context
+
+- **Business type:** Local delivery/supply business serving sweet shops and retail corners. Confirmed recurring income parties include **Anand Sweets** (`आनंद`), **Suruchi Sweets** (`सुरुची`), and **Hanuman Corner**.
+- **Payment channel reality:** Regular/fixed wholesale shops pay strictly in **Cash (`रोख`)**; **GPay/UPI income** comes from ordinary walk-in customers (logged cleanly without per-shop tagging). **Udhari (`उधारी`)** settlements can arrive in **either Cash or GPay/UPI**.
+- **Devices & anti-forgetting rules:** Mother uses **Android** (planned personal Android app with 2-tap fixed shop/expense buttons, home-screen widget, and evening close-day reminder — **no unreliable Android `NotificationListenerService` GPay scraping**); son uses **iPhone + Mac laptop** (synced website hosted on Vercel + Supabase, no iOS native app needed).
+- **Entry ritual:** Deliveries and cash collections happen on the road during the day; full-day entry happens in one focused laptop session at home in the evening (and eventually real-time 2-tap mobile entry synced across both devices).
+- **Accounting rules (mid-size cashbook standard):**
+  - **Today's Net (`Income − Expenses`):** Always starts fresh at `₹0` every morning and measures only that day's business flow (can be positive or negative).
+  - **Physical Cash in Hand (`Opening Cash + Cash Added + Cash Income − Cash Expenses`):** Defaults to **Continuous Cash Box** (Day 1 Closing Cash carries automatically into Day 2 Opening Cash, with an explicit toggle to switch to **Fresh ₹0** daily envelopes or manually override any day's Opening Cash). Flags an inline shortfall alert if Book Closing Cash falls below `₹0`.
+  - **Cash Added (Pocket / Bank):** Tracked separately from business `जमा` income so personal/float top-ups never inflate sales, and surfaced as reimbursement due at trip handoff.
+  - **Payment Mode (`Cash` / `UPI`):** Lightweight per-entry tag (defaults to `Cash`) so UPI payments into bank don't distort physical cash in pocket.
+  - **Nightly Cash Count:** Optional actual-cash-counted check against Book Closing Cash to catch missing entries the same night.
+- **Handoff ritual:** No single-day summary button on the daily sheet. Instead, a dedicated multi-day / trip summary spans the full date range the mother is away (e.g., 2–3 days combined) so she sees the entire period at once.
+- **Language & currency:** Indian Rupees (`₹`, Indian digit grouping e.g. `12,640`). Supports typing entries in both English and Marathi/Devanagari; UI labels in clean English with familiar `जमा` / `नावे` column cues.
+
+## Capabilities and Constraints
+
+- Two-column daily ledger: Income (`जमा`) on the left, Expenses (`नावे`) on the right, matching the physical cashbook layout.
+- Autocomplete / quick-pick for recurring income parties (pre-seeded with Anand Sweets, Suruchi Sweets, Hanuman Corner, and learning newly added names) and helpful autocomplete for recurring expenses; unnamed/blank entries remain allowed (e.g., walk-in cash).
+- Central reconciliation spine tracking Opening Cash, Cash Added (Pocket/Bank), Today's Business Flow (Income, Expenses, Today's Net), Book Closing Cash, and Nightly Cash Count check.
+- Dedicated Multi-Day / Trip Summary covering any chosen date range (e.g., the full 2–3 days away) with day-by-day breakdown, party-wise income totals, expense breakdown, Cash vs UPI split, pocket reimbursement, and WhatsApp-ready copy / print handoff output.
+- **Products Catalog:** Core 4 products seeded out of the box — **Puranpoli (`पुरणपोळी`)**, **Telpoli (`तेलपोळी`)**, and **Theple (`थेपले`)** sold primarily by packet (`2 pcs/pkt`, switchable to pieces), plus **Ukdiche Modak (`उकडीचे मोदक`)** sold strictly by piece (`pc` only); extensible with custom products and automatic per-customer rate memory.
+- **Udhari (`उधारी`) Credit Workflow:** Fast entry directly from the Daily Cashbook Income composer (`Cash | UPI | उधारी`) without inflating daily Cash in Hand; per-customer accumulation in the dedicated **`Udhari (उधारी)`** tab; 1-click itemized **WhatsApp Bill** (`Current Unpaid` vs `Full History`, Copy + `wa.me` share); recording full or partial payments (`Cash` or `UPI`) atomically imports a linked income entry (badged `Udhari`) into that day's Cashbook and updates remaining balance / `Fully Paid ✓`.
+- Keyboard-first desktop/laptop entry flow (rapid Tab/Enter entry without constant mouse switching), cleanly responsive for future mobile expansion.
+- **Business name:** **Rashmi Products** (product module: *Daily Cash Tally*). Cloud sync (Supabase) and deployment (Vercel) planned next after local trial.
+
+## Evidence on Hand
+
+- Real handwritten cashbook photo for Saturday, 28-11-2026 (`/Users/yashsawant/.gemini/antigravity/brain/51f406b5-8618-486f-aad4-3f84c47d80f8/.user_uploaded/media_1795939936961_186750d8.jpg`):
+  - Left (`ज/જ` Income, total ₹6,575): `दादा` ₹1,080; `समर्थ` ₹200; `आनंद` ₹880; unnamed ₹3,540; `सुरुची` ₹675; unnamed ₹200.
+  - Right (`ना/ઉ` Expenses, total ₹12,640): `डाल` ₹240; `वाटपा` ₹400; `समर्थ` ₹7,500; `भाडे` ₹1,300; `मजुरी` ₹3,000; + ₹100 + ₹100.
+- Real handwritten **Book 2** (18-day monthly master register, `1-11` to `18-11`, `/Users/yashsawant/.gemini/antigravity/brain/a677a5bc-a350-413b-ab74-3f84c47d80f8/.user_uploaded/media_1796182308690_ffbd4b3f.jpg`):
+  - Combines itemized `उधारी` credit orders (Khedekar, Shahane, Salvi, Arekar Kaka, Tanvi Caterers, Jogeshwari), daily cash rollup (`रोख जमा`, `रोख खर्च`, standalone daily net `शिल्लक`), separate GPay columns (`जि पे जमा`, `जि पे खर्च` — unnamed walk-in amounts), and a **`भिडे` multi-branch packet dispatch tally** (`मारुती मंदिर`, `गोखले नाका`, 3rd outlet × `पु.पो.` / `ते.पो.`) — Phase 2 roadmap reference.
+
+## Product Principles
+
+1. **Mirror the cashbook's mental model:** Income always left, Expenses always right; anyone who reads the paper diary understands the screen immediately.
+2. **Built for evening laptop speed:** Keyboard-driven entry and instant client autocomplete make logging an entire day of deliveries effortless.
+3. **Honest cash reconciliation:** Keep Today's Net separate from Physical Cash in Hand, separate Cash Added from Income, and separate Cash from UPI.
+4. **Period-level handoff clarity:** Keep the daily sheet focused on entry and today's balance; put 2–3 day combined reconciliation in a dedicated Multi-Day Summary view.
+5. **High-trust financial clarity:** Tabular aligned INR figures, clear undo/edit safety, and clean modular structure ready to scale into a full business platform.

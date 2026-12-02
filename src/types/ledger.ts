@@ -1,0 +1,192 @@
+export type PaymentMode = "cash" | "upi";
+
+export type EntryType = "income" | "expense";
+
+export type CashBoxMode = "continuous" | "daily-zero";
+
+export type ProductUnit = "pkt" | "pc";
+
+export interface ProductItem {
+  id: string;
+  name: string;
+  marathiName?: string;
+  defaultUnit: ProductUnit;
+  allowedUnits: ProductUnit[];
+  piecesPerPacket?: number;
+  defaultPacketRate?: number;
+  defaultPieceRate?: number;
+}
+
+export interface UdhariOrder {
+  id: string;
+  date: string; // YYYY-MM-DD
+  customer: string;
+  productId?: string;
+  productName: string;
+  quantity: number;
+  unit: ProductUnit;
+  piecesPerPacket?: number;
+  unitRate: number;
+  amount: number;
+  note?: string;
+  createdAt: string;
+}
+
+export interface UdhariPayment {
+  id: string;
+  date: string; // YYYY-MM-DD
+  customer: string;
+  amount: number;
+  mode: PaymentMode;
+  note?: string;
+  ledgerEntryId: string;
+  createdAt: string;
+}
+
+export type UdhariTimelineItem =
+  | { kind: "order"; order: UdhariOrder; runningBalance: number }
+  | { kind: "payment"; payment: UdhariPayment; runningBalance: number };
+
+export interface UdhariCustomerSummary {
+  customer: string;
+  key: string;
+  totalBilled: number;
+  totalPaid: number;
+  balance: number;
+  status: "pending" | "paid" | "advance";
+  orderCount: number;
+  paymentCount: number;
+  lastActivityDate: string;
+  timeline: UdhariTimelineItem[];
+  currentCycleStartIndex: number;
+}
+
+export interface LedgerEntry {
+  id: string;
+  type: EntryType;
+  party: string;
+  note?: string;
+  amount: number;
+  mode: PaymentMode;
+  udhariPaymentId?: string;
+  createdAt: string;
+}
+
+export interface DayRecord {
+  date: string; // YYYY-MM-DD
+  entries: LedgerEntry[];
+  openingCashOverride: number | null;
+  cashAdded: number;
+  cashDeposited: number;
+  actualCashCount: number | null;
+  note?: string;
+}
+
+export interface LedgerStore {
+  version: 1;
+  updatedAt?: number;
+  cashBoxMode: CashBoxMode;
+  days: Record<string, DayRecord>;
+  knownIncomeParties: string[];
+  knownExpenseLabels: string[];
+  products: ProductItem[];
+  udhariOrders: UdhariOrder[];
+  udhariPayments: UdhariPayment[];
+  knownUdhariCustomers: string[];
+}
+
+export interface DaySummary {
+  date: string;
+  openingCash: number;
+  openingSource: "manual" | "carried" | "zero";
+  carriedFromDate: string | null;
+  cashAdded: number;
+  cashDeposited: number;
+  cashIncome: number;
+  upiIncome: number;
+  totalIncome: number;
+  cashExpenses: number;
+  upiExpenses: number;
+  totalExpenses: number;
+  dayNet: number;
+  closingCash: number;
+  hasCashShortfall: boolean;
+  cashShortfallAmount: number;
+  actualCashCount: number | null;
+  countVariance: number | null;
+  incomeCount: number;
+  expenseCount: number;
+}
+
+export interface GroupedTotal {
+  name: string;
+  total: number;
+  cashTotal: number;
+  upiTotal: number;
+  count: number;
+  sharePercent: number;
+  prevMonthTotal?: number;
+  deltaAmount?: number;
+  deltaPercent?: number | null;
+}
+
+export interface StatementMoMComparison {
+  prevYearMonth: string;
+  prevMonthLabel: string;
+  prevIncome: number;
+  prevExpenses: number;
+  prevNet: number;
+  incomeDeltaAmount: number;
+  incomeDeltaPercent: number | null;
+  expenseDeltaAmount: number;
+  expenseDeltaPercent: number | null;
+  netDeltaAmount: number;
+  netDeltaPercent: number | null;
+}
+
+export interface MonthlyStatement {
+  mode: "monthly" | "custom";
+  yearMonth: string | null;
+  startDate: string;
+  endDate: string;
+  asOfDate: string;
+  status: "mtd" | "closed" | "upcoming" | "custom";
+  days: DaySummary[];
+  recordedDays: DaySummary[];
+  activeDaysCount: number;
+  totalIncome: number;
+  totalExpenses: number;
+  netProfit: number;
+  profitMarginPercent: number | null;
+  avgDailyIncome: number;
+  bestDay: DaySummary | null;
+  cashIncome: number;
+  upiIncome: number;
+  cashExpenses: number;
+  upiExpenses: number;
+  openingCash: number;
+  totalCashAdded: number;
+  totalCashDeposited: number;
+  closingCash: number;
+  manualOpeningAdjustment: number;
+  hasCashShortfall: boolean;
+  udhariBilledThisMonth: number;
+  udhariOrderCount: number;
+  udhariCollectedThisMonth: number;
+  udhariPaymentCount: number;
+  totalOutstandingUdhari: number;
+  incomeByParty: GroupedTotal[];
+  expensesByLabel: GroupedTotal[];
+  momComparison: StatementMoMComparison | null;
+}
+
+export interface AvailableMonthSummary {
+  yearMonth: string;
+  shortLabel: string;
+  fullLabel: string;
+  netProfit: number;
+  totalIncome: number;
+  totalExpenses: number;
+  activeDaysCount: number;
+  hasUdhariActivity: boolean;
+}

@@ -1,0 +1,40 @@
+# Design System — Rashmi Products (Daily Cash Tally)
+
+## Visual World
+
+- **Mode:** Operate (Warm Paper & Ink accounting ledger)
+- **Lineage:** Tactile warm-paper daily cashbook paired with the two-column Indian *rojmel* (`जमा | नावे`) model and English-primary controls
+- **Signature Architecture:** Warm alabaster `#F7F6F2` workspace canvas, `#F1EFE9` left sidebar (`232px`) with crisp `#FFFFFF` elevated active pills, white rounded ledger sheets (`#FFFFFF`) bounded by `#E5E2DA` hairlines, charcoal ink (`#1C1B18`) primary actions, top-of-column quick-add composers, and a shared `UdhariOrderSheet` slide-over drawer.
+
+## Color System
+
+All tokens live in [src/app/globals.css](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/app/globals.css) and map through Tailwind v4 `@theme inline`.
+
+| Role | Token | Value | Usage |
+|---|---|---|---|
+| Workspace Ground | `--background` | `#F7F6F2` | Warm alabaster paper canvas behind summary & ledger cards |
+| Sidebar Ground | `--sidebar` | `#F1EFE9` | Warm stone left navigation rail |
+| Card & Sheet Surface | `--card` | `#FFFFFF` | Metric strips, ledger columns, Udhari Khata, Monthly Statements, and drawers |
+| Primary Ink & Action | `--foreground` / `--primary` | `#1C1B18` | Headings, metric figures, primary buttons, and active selection |
+| Body Row Ink | `--body-ink` | `#383631` | Ledger party names, sidebar labels, and table cells |
+| Muted Label Ink | `--muted-foreground` | `#6E6A62` | Secondary descriptions, dates, notes, and column tags |
+| Subtle Surface | `--muted` | `#EFECE5` | Segmented toggle tracks, table headers, and composer bands |
+| Hairline Border | `--border` | `#E5E2DA` | 1px dividers across sidebar, top bar, cards, and tables |
+| Income Accent | `--income` / `--income-soft` | `#116B48` / `#E9F5EF` | `जमा` inflow figures, dots, and settled Udhari payments |
+| Udhari Credit Accent | `--udhari` / `--udhari-soft` | `#B45309` / `#FEF3C7` | Pending Udhari balances, credit badges, and daily credit footer |
+| Expense / Shortfall Accent | `--expense` / `--expense-soft` | `#BE3455` / `#FDEEF1` | Negative daily net, shortfall `!` indicator, and delete hover |
+
+## Typography
+
+- **Font Pairing:** `Inter` (with `cv02`, `cv03`, `cv04`, `cv11` OpenType features and `-apple-system` Mac fallback) + `Noto Sans Devanagari` configured in [src/app/layout.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/app/layout.tsx)
+- **Language Hierarchy:** English primary across navigation, product tiles, and action controls; Marathi (`जमा`, `नावे`, optional product secondary names) preserved cleanly where helpful.
+- **Numerals:** `tabular-nums` (`.num-tabular`) across all INR figures (`en-IN` grouping), counts, and percentages; native browser number spinners are suppressed globally.
+- **Weights:** Refined `500–600` semibold weights for metrics and headers with tight `-0.015em` to `-0.02em` tracking; `13px` body rows.
+
+## Layout & Component Conventions
+
+- **Desktop (`1440×900`):** Fixed `232px` warm-stone sidebar ([AppSidebar.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/AppSidebar.tsx)) + `lg:h-screen` scrollable workspace containing `TopBar` (`56px` with search, date stepper, and `Reconcile`), white summary card (`CashMetricStrip`), and `LedgerWorkspace` (`Split` 50/50 or `Table` view with top-of-column quick-add composers).
+- **Udhari Khata:** Single `+ New Order` CTA opening `UdhariOrderSheet` (right-side drawer with 2-column English-primary product tiles, unit switcher, and `Qty × Rate = Total` calculator + `Save & Add Another`), single centered empty state when empty, and 2-pane customer roster + statement with `WhatsApp Bill` popover when populated.
+- **Mobile (`< 768px`):** Sidebar collapses into a left-side `Sheet` triggered from `TopBar`; metric cards wrap cleanly; Split View stacks `Income` over `Expenses`.
+- **Monthly Statements (`MonthlyStatementView.tsx`):** `Statements` tab (`Alt+3`) defaults to Monthly mode (`YYYY-MM`) with a `TopBar` month stepper (`< Month >`), Period Picker popover (recorded months with net summary + collapsible Custom Date Range), and `Print`. Displays a 2-part Executive Summary (Net Profit with MoM comparison + Cash Reconciliation Bridge with continuous opening carry-forward and Udhari credit summary), a calm Daily Cashflow bar chart, ranked Party & Category breakdowns, and a Day-by-Day Statement table (`Active days` / `All days` toggle).
+- **Browser Surfaces & Print:** Ink-tinted `::selection` (`#1C1B181A`), `caret-color: #1C1B18`, `:focus-visible`, warm stone scrollbar (`#D6D2C9`), and `@media print` A4 formatting on Monthly Statements.

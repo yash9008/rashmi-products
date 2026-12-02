@@ -1,0 +1,33 @@
+{
+  "version": 3,
+  "world": "stripe-fintech-ledger",
+  "mode": "operate",
+  "fonts": {
+    "sans": ["Inter", "-apple-system", "BlinkMacSystemFont", "Noto Sans Devanagari", "system-ui", "sans-serif"],
+    "numeric": "tabular-nums"
+  },
+  "tokens": {
+    "background": "#ffffff",
+    "foreground": "#1a1f36",
+    "bodyInk": "#3c4257",
+    "card": "#ffffff",
+    "cardForeground": "#1a1f36",
+    "border": "#e3e8ee",
+    "input": "#d8dee4",
+    "muted": "#f7f8fa",
+    "mutedForeground": "#697386",
+    "primary": "#635bff",
+    "primaryForeground": "#ffffff",
+    "ring": "#635bff",
+    "sidebar": "#ffffff",
+    "sidebarForeground": "#3c4257",
+    "sidebarBorder": "#e3e8ee",
+    "income": "#0e6245",
+    "incomeSoft": "#e6f4ee",
+    "expense": "#cd3d64",
+    "expenseSoft": "#fdf2f5",
+    "warning": "#cd3d64",
+    "warningSoft": "#fdf2f5",
+    "radius": "0.45rem"
+  }
+}
