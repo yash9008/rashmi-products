@@ -8,11 +8,13 @@ import {
   type StatementMoMComparison,
 } from "@/types/ledger";
 import {
+  formatCompactRangeLabel,
   formatMonthNameShort,
   formatMonthShort,
   formatMonthYear,
   getCurrentYearMonth,
   getDateRange,
+  getDefaultEntryLabel,
   getMonthDateBounds,
   getTodayISO,
   getYearMonth,
@@ -68,13 +70,16 @@ export function computeAllDaySummaries(
 
   let lastClosingCash: number | null = null;
   let lastRecordedDate: string | null = null;
+  let lastWasActualCount = false;
 
   for (const date of sortedDates) {
     const day = store.days[date] ?? createBlankDayRecord(date);
+    const currentYM = getYearMonth(date);
 
     let openingCash = 0;
     let openingSource: DaySummary["openingSource"] = "zero";
     let carriedFromDate: string | null = null;
+    let carriedFromActualCount = false;
 
     if (day.openingCashOverride !== null && Number.isFinite(day.openingCashOverride)) {
       openingCash = roundMoney(day.openingCashOverride);
@@ -83,6 +88,24 @@ export function computeAllDaySummaries(
       openingCash = roundMoney(lastClosingCash);
       openingSource = "carried";
       carriedFromDate = lastRecordedDate;
+      carriedFromActualCount = lastWasActualCount;
+    } else if (store.cashBoxMode === "monthly-reset") {
+      if (
+        lastClosingCash !== null &&
+        lastRecordedDate !== null &&
+        getYearMonth(lastRecordedDate) === currentYM
+      ) {
+        openingCash = roundMoney(lastClosingCash);
+        openingSource = "carried";
+        carriedFromDate = lastRecordedDate;
+        carriedFromActualCount = lastWasActualCount;
+      } else if (
+        lastRecordedDate !== null &&
+        getYearMonth(lastRecordedDate) !== currentYM
+      ) {
+        openingCash = 0;
+        openingSource = "month-reset";
+      }
     }
 
     let cashIncome = 0;
@@ -120,6 +143,9 @@ export function computeAllDaySummaries(
     const cashDeposited = roundMoney(
       Number.isFinite(day.cashDeposited) ? day.cashDeposited : 0
     );
+    const cashAddedSource = day.cashAddedSource ?? "pocket";
+    const cashDepositedTarget = day.cashDepositedTarget ?? "owner";
+
     // Physical cash in hand = Opening + Cash Added - Cash Deposited + Cash Income - Cash Expenses.
     const closingCash = roundMoney(
       openingCash + cashAdded - cashDeposited + cashIncome - cashExpenses
@@ -134,14 +160,19 @@ export function computeAllDaySummaries(
         : null;
     const countVariance =
       actualCashCount !== null ? roundMoney(actualCashCount - closingCash) : null;
+    const effectiveClosingCash =
+      actualCashCount !== null ? actualCashCount : closingCash;
 
     result[date] = {
       date,
       openingCash,
       openingSource,
       carriedFromDate,
+      carriedFromActualCount,
       cashAdded,
+      cashAddedSource,
       cashDeposited,
+      cashDepositedTarget,
       cashIncome,
       upiIncome,
       totalIncome,
@@ -150,17 +181,20 @@ export function computeAllDaySummaries(
       totalExpenses,
       dayNet,
       closingCash,
+      effectiveClosingCash,
       hasCashShortfall,
       cashShortfallAmount,
       actualCashCount,
       countVariance,
       incomeCount,
       expenseCount,
+      ...(day.note ? { note: day.note } : {}),
     };
 
     if (dayHasData(store.days[date])) {
-      lastClosingCash = closingCash;
+      lastClosingCash = effectiveClosingCash;
       lastRecordedDate = date;
+      lastWasActualCount = actualCashCount !== null;
     }
   }
 
@@ -179,18 +213,26 @@ function computePercentDelta(current: number, previous: number): number | null {
   return Math.round(((current - previous) / previous) * 1000) / 10;
 }
 
+interface GroupedStatBucket {
+  displayName: string;
+  total: number;
+  cashTotal: number;
+  upiTotal: number;
+  count: number;
+}
+
 function buildGroupedTotals(
-  map: Map<string, { total: number; cashTotal: number; upiTotal: number; count: number }>,
+  map: Map<string, GroupedStatBucket>,
   grandTotal: number,
   prevMap?: Map<string, number>
 ): GroupedTotal[] {
   return Array.from(map.entries())
-    .map(([name, stats]) => {
+    .map(([key, stats]) => {
       const total = roundMoney(stats.total);
-      const prevTotal = prevMap?.get(name);
+      const prevTotal = prevMap?.get(key);
       const hasPrev = typeof prevTotal === "number" && Number.isFinite(prevTotal);
       return {
-        name,
+        name: stats.displayName,
         total,
         cashTotal: roundMoney(stats.cashTotal),
         upiTotal: roundMoney(stats.upiTotal),
@@ -212,7 +254,8 @@ function synthesizeEmptyDaySummary(
   date: string,
   openingCash: number,
   openingSource: DaySummary["openingSource"],
-  carriedFromDate: string | null
+  carriedFromDate: string | null,
+  carriedFromActualCount = false
 ): DaySummary {
   const roundedOpening = roundMoney(openingCash);
   const hasCashShortfall = roundedOpening < 0;
@@ -221,8 +264,11 @@ function synthesizeEmptyDaySummary(
     openingCash: roundedOpening,
     openingSource,
     carriedFromDate,
+    carriedFromActualCount,
     cashAdded: 0,
+    cashAddedSource: "pocket",
     cashDeposited: 0,
+    cashDepositedTarget: "owner",
     cashIncome: 0,
     upiIncome: 0,
     totalIncome: 0,
@@ -231,6 +277,7 @@ function synthesizeEmptyDaySummary(
     totalExpenses: 0,
     dayNet: 0,
     closingCash: roundedOpening,
+    effectiveClosingCash: roundedOpening,
     hasCashShortfall,
     cashShortfallAmount: hasCashShortfall ? roundMoney(Math.abs(roundedOpening)) : 0,
     actualCashCount: null,
@@ -240,10 +287,11 @@ function synthesizeEmptyDaySummary(
   };
 }
 
-function getTotalOutstandingUdhari(store: LedgerStore): number {
+function getTotalOutstandingUdhari(store: LedgerStore, asOfDate?: string): number {
   const customerSummaries = computeUdhariCustomerSummaries(
     store.udhariOrders ?? [],
-    store.udhariPayments ?? []
+    store.udhariPayments ?? [],
+    asOfDate
   );
   return computeUdhariTotals(customerSummaries).totalPending;
 }
@@ -280,13 +328,22 @@ function buildStatementRange({
   const recordedDatesSorted = Object.keys(allSummaries).sort();
   let runningClosingCash: number | null = null;
   let runningLastDate: string | null = null;
+  let runningWasActualCount = false;
+  let hadPriorMonthData = false;
 
-  if (store.cashBoxMode === "continuous") {
+  const startYM = getYearMonth(normalizedStart);
+
+  if (store.cashBoxMode === "continuous" || store.cashBoxMode === "monthly-reset") {
     for (let i = recordedDatesSorted.length - 1; i >= 0; i -= 1) {
       const d = recordedDatesSorted[i];
       if (d < normalizedStart) {
-        runningClosingCash = allSummaries[d].closingCash;
-        runningLastDate = d;
+        if (store.cashBoxMode === "continuous" || getYearMonth(d) === startYM) {
+          runningClosingCash = allSummaries[d].effectiveClosingCash;
+          runningLastDate = d;
+          runningWasActualCount = allSummaries[d].actualCashCount !== null;
+        } else {
+          hadPriorMonthData = true;
+        }
         break;
       }
     }
@@ -303,34 +360,68 @@ function buildStatementRange({
   let upiExpenses = 0;
   let totalCashAdded = 0;
   let totalCashDeposited = 0;
+  let totalCountVariance = 0;
+  let varianceDaysCount = 0;
+  let pocketFloatAdded = 0;
+  let bankWithdrawalAdded = 0;
+  let reimbursedToPocket = 0;
 
-  const incomeMap = new Map<
-    string,
-    { total: number; cashTotal: number; upiTotal: number; count: number }
-  >();
-  const expenseMap = new Map<
-    string,
-    { total: number; cashTotal: number; upiTotal: number; count: number }
-  >();
+  const incomeMap = new Map<string, GroupedStatBucket>();
+  const expenseMap = new Map<string, GroupedStatBucket>();
 
   for (const date of datesInRange) {
     const dayRecord = store.days[date];
     const hasData = dayHasData(dayRecord);
     const existingSummary = allSummaries[date];
+    const currentYM = getYearMonth(date);
 
-    const summary = existingSummary
-      ? existingSummary
-      : store.cashBoxMode === "continuous" && runningClosingCash !== null
-        ? synthesizeEmptyDaySummary(date, runningClosingCash, "carried", runningLastDate)
-        : synthesizeEmptyDaySummary(date, 0, "zero", null);
+    let summary: DaySummary;
+    if (existingSummary) {
+      summary = existingSummary;
+    } else if (store.cashBoxMode === "continuous" && runningClosingCash !== null) {
+      summary = synthesizeEmptyDaySummary(
+        date,
+        runningClosingCash,
+        "carried",
+        runningLastDate,
+        runningWasActualCount
+      );
+    } else if (store.cashBoxMode === "monthly-reset") {
+      if (
+        runningClosingCash !== null &&
+        runningLastDate !== null &&
+        getYearMonth(runningLastDate) === currentYM
+      ) {
+        summary = synthesizeEmptyDaySummary(
+          date,
+          runningClosingCash,
+          "carried",
+          runningLastDate,
+          runningWasActualCount
+        );
+      } else if (
+        (runningLastDate !== null && getYearMonth(runningLastDate) !== currentYM) ||
+        (hadPriorMonthData && currentYM === startYM)
+      ) {
+        summary = synthesizeEmptyDaySummary(date, 0, "month-reset", null, false);
+        runningClosingCash = 0;
+        runningLastDate = date;
+        runningWasActualCount = false;
+      } else {
+        summary = synthesizeEmptyDaySummary(date, 0, "zero", null, false);
+      }
+    } else {
+      summary = synthesizeEmptyDaySummary(date, 0, "zero", null, false);
+    }
 
     days.push(summary);
 
     if (hasData) {
       recordedDays.push(summary);
-      if (store.cashBoxMode === "continuous") {
-        runningClosingCash = summary.closingCash;
+      if (store.cashBoxMode === "continuous" || store.cashBoxMode === "monthly-reset") {
+        runningClosingCash = summary.effectiveClosingCash;
         runningLastDate = date;
+        runningWasActualCount = summary.actualCashCount !== null;
       }
     }
 
@@ -352,13 +443,31 @@ function buildStatementRange({
     totalCashAdded += summary.cashAdded;
     totalCashDeposited += summary.cashDeposited;
 
+    if (summary.countVariance !== null && summary.countVariance !== 0) {
+      totalCountVariance += summary.countVariance;
+      varianceDaysCount += 1;
+    }
+
+    if (summary.cashAdded > 0) {
+      if (summary.cashAddedSource === "bank") {
+        bankWithdrawalAdded += summary.cashAdded;
+      } else {
+        pocketFloatAdded += summary.cashAdded;
+      }
+    }
+
+    if (summary.cashDeposited > 0 && summary.cashDepositedTarget === "reimburse") {
+      reimbursedToPocket += summary.cashDeposited;
+    }
+
     if (dayRecord) {
       for (const entry of dayRecord.entries) {
         const label =
-          entry.party.trim() ||
-          (entry.type === "income" ? "Walk-in Cash" : "Unnamed Expense");
+          entry.party.trim() || getDefaultEntryLabel(entry.type, entry.mode);
+        const key = label.toLowerCase();
         const targetMap = entry.type === "income" ? incomeMap : expenseMap;
-        const current = targetMap.get(label) ?? {
+        const current = targetMap.get(key) ?? {
+          displayName: label,
           total: 0,
           cashTotal: 0,
           upiTotal: 0,
@@ -369,7 +478,7 @@ function buildStatementRange({
         if (entry.mode === "upi") current.upiTotal += amt;
         else current.cashTotal += amt;
         current.count += 1;
-        targetMap.set(label, current);
+        targetMap.set(key, current);
       }
     }
   }
@@ -382,6 +491,9 @@ function buildStatementRange({
   const roundedUpiExpenses = roundMoney(upiExpenses);
   const totalExpenses = roundMoney(roundedCashExpenses + roundedUpiExpenses);
 
+  const cashNet = roundMoney(roundedCashIncome - roundedCashExpenses);
+  const upiNet = roundMoney(roundedUpiIncome - roundedUpiExpenses);
+
   const netProfit = roundMoney(totalIncome - totalExpenses);
   const profitMarginPercent =
     totalIncome > 0 ? Math.round((netProfit / totalIncome) * 1000) / 10 : null;
@@ -390,29 +502,53 @@ function buildStatementRange({
 
   const roundedCashAdded = roundMoney(totalCashAdded);
   const roundedCashDeposited = roundMoney(totalCashDeposited);
-
-  const openingCash = days.length > 0 ? days[0].openingCash : 0;
-  const closingCash =
-    days.length > 0
-      ? store.cashBoxMode === "continuous"
-        ? days[days.length - 1].closingCash
-        : roundMoney(
-            days.reduce((sum, d) => sum + d.openingCash, 0) +
-              roundedCashAdded -
-              roundedCashDeposited +
-              roundedCashIncome -
-              roundedCashExpenses
-          )
-      : 0;
-
-  const expectedBridgeClosing = roundMoney(
-    openingCash +
-      roundedCashIncome -
-      roundedCashExpenses +
-      roundedCashAdded -
-      roundedCashDeposited
+  const roundedTotalCountVariance = roundMoney(totalCountVariance);
+  const roundedPocketFloatAdded = roundMoney(pocketFloatAdded);
+  const roundedBankWithdrawalAdded = roundMoney(bankWithdrawalAdded);
+  const roundedReimbursedToPocket = roundMoney(reimbursedToPocket);
+  const netPocketReimbursementDue = roundMoney(
+    roundedPocketFloatAdded - roundedReimbursedToPocket
   );
-  const manualOpeningAdjustment = roundMoney(closingCash - expectedBridgeClosing);
+
+  let monthResetAdjustment = 0;
+  if (store.cashBoxMode === "monthly-reset") {
+    for (let i = 1; i < days.length; i += 1) {
+      if (
+        days[i].openingSource === "month-reset" &&
+        getYearMonth(days[i].date) !== getYearMonth(days[i - 1].date)
+      ) {
+        monthResetAdjustment = roundMoney(
+          monthResetAdjustment + (0 - days[i - 1].effectiveClosingCash)
+        );
+      }
+    }
+  }
+
+  let openingCash = 0;
+  let closingCash = 0;
+  let manualOpeningAdjustment = 0;
+
+  if (store.cashBoxMode === "daily-zero") {
+    openingCash = 0;
+    closingCash = roundMoney(
+      roundedCashIncome - roundedCashExpenses + roundedCashAdded - roundedCashDeposited
+    );
+    monthResetAdjustment = 0;
+    manualOpeningAdjustment = 0;
+  } else {
+    openingCash = days.length > 0 ? days[0].openingCash : 0;
+    closingCash = days.length > 0 ? days[days.length - 1].effectiveClosingCash : 0;
+    const expectedBridgeClosing = roundMoney(
+      openingCash +
+        roundedCashIncome -
+        roundedCashExpenses +
+        roundedCashAdded -
+        roundedCashDeposited +
+        roundedTotalCountVariance +
+        monthResetAdjustment
+    );
+    manualOpeningAdjustment = roundMoney(closingCash - expectedBridgeClosing);
+  }
 
   let udhariBilledThisMonth = 0;
   let udhariOrderCount = 0;
@@ -434,6 +570,7 @@ function buildStatementRange({
 
   return {
     mode,
+    cashBoxMode: store.cashBoxMode,
     yearMonth,
     startDate: normalizedStart,
     endDate: normalizedEnd,
@@ -452,11 +589,20 @@ function buildStatementRange({
     upiIncome: roundedUpiIncome,
     cashExpenses: roundedCashExpenses,
     upiExpenses: roundedUpiExpenses,
+    cashNet,
+    upiNet,
     openingCash,
     totalCashAdded: roundedCashAdded,
     totalCashDeposited: roundedCashDeposited,
     closingCash,
+    totalCountVariance: roundedTotalCountVariance,
+    varianceDaysCount,
+    monthResetAdjustment,
     manualOpeningAdjustment,
+    pocketFloatAdded: roundedPocketFloatAdded,
+    bankWithdrawalAdded: roundedBankWithdrawalAdded,
+    reimbursedToPocket: roundedReimbursedToPocket,
+    netPocketReimbursementDue,
     hasCashShortfall: closingCash < 0,
     udhariBilledThisMonth,
     udhariOrderCount,
@@ -483,7 +629,7 @@ export function computePeriodStatement(
       ? effectiveToday
       : normalizedEnd;
   const allSummaries = computeAllDaySummaries(store);
-  const totalOutstandingUdhari = getTotalOutstandingUdhari(store);
+  const totalOutstandingUdhari = getTotalOutstandingUdhari(store, asOfDate);
 
   return buildStatementRange({
     mode: "custom",
@@ -519,20 +665,31 @@ export function computeMonthlyStatement(
       : endDate;
 
   const allSummaries = computeAllDaySummaries(store);
-  const totalOutstandingUdhari = getTotalOutstandingUdhari(store);
+  const totalOutstandingUdhari = getTotalOutstandingUdhari(store, asOfDate);
 
   const prevYM = shiftYearMonth(yearMonth, -1);
   const prevBounds = getMonthDateBounds(prevYM);
+  const isSamePeriodMTD = status === "mtd";
+  const prevEndDay = isSamePeriodMTD
+    ? Math.min(Math.max(1, Number(effectiveToday.slice(8, 10)) || 1), prevBounds.daysInMonth)
+    : prevBounds.daysInMonth;
+  const prevCompareEndDate = isSamePeriodMTD
+    ? `${prevYM}-${String(prevEndDay).padStart(2, "0")}`
+    : prevBounds.endDate;
+  const comparisonRangeLabel = isSamePeriodMTD
+    ? formatCompactRangeLabel(prevBounds.startDate, prevCompareEndDate)
+    : formatMonthNameShort(prevYM);
+
   const prevStatement = buildStatementRange({
     mode: "monthly",
     yearMonth: prevYM,
     startDate: prevBounds.startDate,
-    endDate: prevBounds.endDate,
+    endDate: prevCompareEndDate,
     status: "closed",
-    asOfDate: prevBounds.endDate,
+    asOfDate: prevCompareEndDate,
     store,
     allSummaries,
-    totalOutstandingUdhari,
+    totalOutstandingUdhari: getTotalOutstandingUdhari(store, prevCompareEndDate),
   });
 
   let momComparison: StatementMoMComparison | null = null;
@@ -540,11 +697,13 @@ export function computeMonthlyStatement(
 
   if (prevStatement.activeDaysCount > 0) {
     prevPartyMap = new Map(
-      prevStatement.incomeByParty.map((row) => [row.name, row.total])
+      prevStatement.incomeByParty.map((row) => [row.name.trim().toLowerCase(), row.total])
     );
     momComparison = {
       prevYearMonth: prevYM,
       prevMonthLabel: formatMonthNameShort(prevYM),
+      isSamePeriodMTD,
+      comparisonRangeLabel,
       prevIncome: prevStatement.totalIncome,
       prevExpenses: prevStatement.totalExpenses,
       prevNet: prevStatement.netProfit,
@@ -620,7 +779,6 @@ export function listAvailableMonths(store: LedgerStore): AvailableMonthSummary[]
   }
 
   const allSummaries = computeAllDaySummaries(store);
-  const totalOutstandingUdhari = getTotalOutstandingUdhari(store);
   const sortedMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
 
   return sortedMonths.map((yearMonth) => {
@@ -634,7 +792,7 @@ export function listAvailableMonths(store: LedgerStore): AvailableMonthSummary[]
       asOfDate: endDate,
       store,
       allSummaries,
-      totalOutstandingUdhari,
+      totalOutstandingUdhari: getTotalOutstandingUdhari(store, endDate),
     });
     return {
       yearMonth,

@@ -121,6 +121,10 @@ export function UdhariView({
   const [paymentMode, setPaymentMode] = React.useState<PaymentMode>("cash");
   const [paymentDate, setPaymentDate] = React.useState(todayISO || selectedDate);
   const [paymentNote, setPaymentNote] = React.useState("");
+  const [overpaymentConfirm, setOverpaymentConfirm] = React.useState<{
+    amount: number;
+    excess: number;
+  } | null>(null);
 
   // WhatsApp bill scope state
   const [billScopeOverride, setBillScopeOverride] = React.useState<{
@@ -176,6 +180,7 @@ export function UdhariView({
 
   const handleOpenPaymentBar = () => {
     if (!activeSummary) return;
+    setOverpaymentConfirm(null);
     if (paymentOpen) {
       setPaymentOpenForKey(null);
       return;
@@ -189,6 +194,21 @@ export function UdhariView({
     setPaymentNote("");
   };
 
+  const commitPayment = (roundedAmt: number) => {
+    if (!activeSummary) return;
+    onRecordPayment({
+      customer: activeSummary.customer,
+      date: paymentDate || todayISO || selectedDate,
+      amount: roundedAmt,
+      mode: paymentMode,
+      note: paymentNote.trim() || undefined,
+    });
+    setOverpaymentConfirm(null);
+    setPaymentOpenForKey(null);
+    setPaymentAmount("");
+    setPaymentNote("");
+  };
+
   const handlePaymentSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSummary) return;
@@ -197,16 +217,17 @@ export function UdhariView({
       toast.error("Enter a valid payment amount");
       return;
     }
-    onRecordPayment({
-      customer: activeSummary.customer,
-      date: paymentDate || todayISO || selectedDate,
-      amount: Math.round(amt * 100) / 100,
-      mode: paymentMode,
-      note: paymentNote.trim() || undefined,
-    });
-    setPaymentOpenForKey(null);
-    setPaymentAmount("");
-    setPaymentNote("");
+    const roundedAmt = Math.round(amt * 100) / 100;
+    if (
+      activeSummary.balance >= 0 &&
+      roundedAmt > activeSummary.balance &&
+      overpaymentConfirm?.amount !== roundedAmt
+    ) {
+      const excess = Math.round((roundedAmt - activeSummary.balance) * 100) / 100;
+      setOverpaymentConfirm({ amount: roundedAmt, excess });
+      return;
+    }
+    commitPayment(roundedAmt);
   };
 
   const whatsappText = React.useMemo(() => {
@@ -301,8 +322,11 @@ export function UdhariView({
               {formatINR(totals.totalPending)}
             </span>
             <span className="num-tabular text-[11px] text-muted-foreground">
-              {totals.pendingCustomerCount} pending · {totals.paidCustomerCount}{" "}
+              {totals.pendingCustomerCount} pending · {totals.settledCustomerCount}{" "}
               settled
+              {totals.advanceCustomerCount > 0
+                ? ` · ${totals.advanceCustomerCount} advance`
+                : ""}
             </span>
           </div>
 
@@ -326,6 +350,11 @@ export function UdhariView({
             <span className="num-tabular text-[19px] font-semibold tracking-[-0.015em] text-income">
               {formatINR(totals.totalPaid)}
             </span>
+            {totals.totalAdvance > 0 && (
+              <span className="num-tabular text-[11px] text-income">
+                Advance held: {formatINR(totals.totalAdvance)}
+              </span>
+            )}
           </div>
         </div>
       </section>
@@ -413,7 +442,10 @@ export function UdhariView({
                       <li key={cust.key}>
                         <button
                           type="button"
-                          onClick={() => onSelectCustomer(cust.customer)}
+                          onClick={() => {
+                            setOverpaymentConfirm(null);
+                            onSelectCustomer(cust.customer);
+                          }}
                           className={cn(
                             "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors",
                             isSelected ? "bg-muted/75" : "hover:bg-muted/40"
@@ -703,7 +735,10 @@ export function UdhariView({
                               min="0"
                               step="any"
                               value={paymentAmount}
-                              onChange={(e) => setPaymentAmount(e.target.value)}
+                              onChange={(e) => {
+                                setPaymentAmount(e.target.value);
+                                setOverpaymentConfirm(null);
+                              }}
                               placeholder="0"
                               className="num-tabular h-8.5 bg-card pl-6 text-right text-[13px] font-semibold"
                               autoFocus
@@ -771,7 +806,10 @@ export function UdhariView({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            onClick={() => setPaymentOpenForKey(null)}
+                            onClick={() => {
+                              setOverpaymentConfirm(null);
+                              setPaymentOpenForKey(null);
+                            }}
                             className="h-8 text-xs font-medium text-muted-foreground"
                           >
                             Cancel
@@ -786,6 +824,40 @@ export function UdhariView({
                           </Button>
                         </div>
                       </div>
+
+                      {overpaymentConfirm && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-udhari/30 bg-udhari-soft/70 px-3 py-2 text-xs">
+                          <span className="num-tabular font-medium text-foreground">
+                            {formatINR(overpaymentConfirm.amount)} exceeds balance due (
+                            {formatINR(activeSummary.balance)}) by{" "}
+                            {formatINR(overpaymentConfirm.excess)} advance.
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {activeSummary.balance > 0 && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 bg-card px-2.5 text-[11px]"
+                                onClick={() => {
+                                  setPaymentAmount(String(activeSummary.balance));
+                                  setOverpaymentConfirm(null);
+                                }}
+                              >
+                                Use Exact ({formatINR(activeSummary.balance)})
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-7 px-2.5 text-[11px]"
+                              onClick={() => commitPayment(overpaymentConfirm.amount)}
+                            >
+                              Confirm Advance
+                            </Button>
+                          </div>
+                        </div>
+                      )}
                     </form>
                   )}
                 </div>

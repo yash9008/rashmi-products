@@ -24,8 +24,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatINR } from "@/lib/format";
-import { formatOrderQtyLabel } from "@/lib/udhari";
+import { formatINR, getDefaultEntryLabel } from "@/lib/format";
+import { formatOrderQtyLabel, normalizeCustomerKey } from "@/lib/udhari";
 import {
   type EntryType,
   type LedgerEntry,
@@ -50,6 +50,8 @@ interface ComposerProps {
     mode: PaymentMode;
   }) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
+  pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
+  onOpenCustomerUdhari?: (customer: string) => void;
 }
 
 function QuickAddComposer({
@@ -59,6 +61,8 @@ function QuickAddComposer({
   partyInputRef,
   onAddEntry,
   onOpenUdhariDrawer,
+  pendingUdhariByCustomer,
+  onOpenCustomerUdhari,
 }: ComposerProps) {
   const isIncome = type === "income";
   const [party, setParty] = React.useState("");
@@ -77,6 +81,14 @@ function QuickAddComposer({
     if (!q) return suggestions.slice(0, 6);
     return suggestions.filter((s) => s.toLowerCase().includes(q)).slice(0, 6);
   }, [party, suggestions]);
+
+  const pendingMatch = React.useMemo(() => {
+    if (!isIncome || !pendingUdhariByCustomer) return undefined;
+    const key = normalizeCustomerKey(party);
+    if (!key) return undefined;
+    const match = pendingUdhariByCustomer[key];
+    return match && match.balance > 0 ? match : undefined;
+  }, [isIncome, party, pendingUdhariByCustomer]);
 
   const selectSuggestion = (value: string) => {
     setParty(value);
@@ -319,6 +331,23 @@ function QuickAddComposer({
             className="h-8 bg-card text-xs"
           />
         )}
+
+        {pendingMatch && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-udhari/25 bg-udhari-soft/60 px-2.5 py-1.5 text-[11px]">
+            <span className="num-tabular font-medium text-udhari">
+              {pendingMatch.customer} has {formatINR(pendingMatch.balance)} pending Udhari
+            </span>
+            {onOpenCustomerUdhari && (
+              <button
+                type="button"
+                onClick={() => onOpenCustomerUdhari(pendingMatch.customer)}
+                className="shrink-0 font-semibold text-foreground hover:underline"
+              >
+                Settle in Udhari →
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -335,6 +364,7 @@ interface LedgerWorkspaceProps {
   incomeQuickPick: string[];
   expenseQuickPick: string[];
   dayUdhariOrders: UdhariOrder[];
+  pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
   incomeInputRef: React.RefObject<HTMLInputElement | null>;
   expenseInputRef: React.RefObject<HTMLInputElement | null>;
   onAddEntry: (payload: {
@@ -365,6 +395,7 @@ export function LedgerWorkspace({
   incomeQuickPick,
   expenseQuickPick,
   dayUdhariOrders,
+  pendingUdhariByCustomer,
   incomeInputRef,
   expenseInputRef,
   onAddEntry,
@@ -397,8 +428,7 @@ export function LedgerWorkspace({
         return false;
       }
       if (!q) return true;
-      const fallback =
-        entry.type === "income" ? "walk-in cash" : "unnamed expense";
+      const fallback = getDefaultEntryLabel(entry.type, entry.mode).toLowerCase();
       return (
         entry.party.toLowerCase().includes(q) ||
         (entry.note?.toLowerCase().includes(q) ?? false) ||
@@ -418,6 +448,28 @@ export function LedgerWorkspace({
     [filteredEntries]
   );
 
+  const isFiltered = modeFilter !== "all" || search.trim().length > 0;
+
+  const displayedIncomeTotal = React.useMemo(
+    () =>
+      isFiltered
+        ? Math.round(
+            incomeEntries.reduce((sum, e) => sum + e.amount, 0) * 100
+          ) / 100
+        : totalIncome,
+    [isFiltered, incomeEntries, totalIncome]
+  );
+
+  const displayedExpenseTotal = React.useMemo(
+    () =>
+      isFiltered
+        ? Math.round(
+            expenseEntries.reduce((sum, e) => sum + e.amount, 0) * 100
+          ) / 100
+        : totalExpenses,
+    [isFiltered, expenseEntries, totalExpenses]
+  );
+
   const filteredDayUdhariOrders = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return dayUdhariOrders;
@@ -431,8 +483,11 @@ export function LedgerWorkspace({
   }, [dayUdhariOrders, search]);
 
   const dayUdhariTotal = React.useMemo(
-    () => dayUdhariOrders.reduce((sum, o) => sum + o.amount, 0),
-    [dayUdhariOrders]
+    () =>
+      Math.round(
+        filteredDayUdhariOrders.reduce((sum, o) => sum + o.amount, 0) * 100
+      ) / 100,
+    [filteredDayUdhariOrders]
   );
 
   const startEditing = (entry: LedgerEntry) => {
@@ -503,6 +558,8 @@ export function LedgerWorkspace({
           partyInputRef={isIncome ? incomeInputRef : expenseInputRef}
           onAddEntry={onAddEntry}
           onOpenUdhariDrawer={isIncome ? onOpenUdhariDrawer : undefined}
+          pendingUdhariByCustomer={isIncome ? pendingUdhariByCustomer : undefined}
+          onOpenCustomerUdhari={isIncome ? onOpenCustomerUdhari : undefined}
         />
 
         <div className="flex-1 overflow-y-auto px-4 sm:px-5">
@@ -536,9 +593,7 @@ export function LedgerWorkspace({
             <ul className="divide-y divide-border/70">
               {columnEntries.map((entry) => {
                 const isEditing = editingId === entry.id;
-                const fallbackName = isIncome
-                  ? "Walk-in Cash"
-                  : "Unnamed Expense";
+                const fallbackName = getDefaultEntryLabel(entry.type, entry.mode);
 
                 if (isEditing) {
                   return (
@@ -548,12 +603,18 @@ export function LedgerWorkspace({
                           value={editParty}
                           onChange={(e) => setEditParty(e.target.value)}
                           placeholder={fallbackName}
+                          disabled={Boolean(entry.udhariPaymentId)}
+                          title={
+                            entry.udhariPaymentId
+                              ? "Linked to Udhari customer — edit in Udhari tab"
+                              : undefined
+                          }
                           onKeyDown={(e) => {
                             if (e.key === "Enter") commitEdit();
                             if (e.key === "Escape") setEditingId(null);
                           }}
                           className="h-8 min-w-32 flex-1 bg-card text-[13px]"
-                          autoFocus
+                          autoFocus={!entry.udhariPaymentId}
                         />
                         <ToggleGroup
                           value={[editMode]}
@@ -876,8 +937,8 @@ export function LedgerWorkspace({
         {/* Main Content */}
         {viewMode === "split" ? (
           <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-            {renderSplitColumn("income", incomeEntries, totalIncome)}
-            {renderSplitColumn("expense", expenseEntries, totalExpenses)}
+            {renderSplitColumn("income", incomeEntries, displayedIncomeTotal)}
+            {renderSplitColumn("expense", expenseEntries, displayedExpenseTotal)}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
@@ -927,6 +988,12 @@ export function LedgerWorkspace({
                 onOpenUdhariDrawer={
                   tableAddType === "income" ? onOpenUdhariDrawer : undefined
                 }
+                pendingUdhariByCustomer={
+                  tableAddType === "income" ? pendingUdhariByCustomer : undefined
+                }
+                onOpenCustomerUdhari={
+                  tableAddType === "income" ? onOpenCustomerUdhari : undefined
+                }
               />
             </div>
 
@@ -964,9 +1031,7 @@ export function LedgerWorkspace({
                   <TableBody>
                     {filteredEntries.map((entry) => {
                       const isIncome = entry.type === "income";
-                      const fallback = isIncome
-                        ? "Walk-in Cash"
-                        : "Unnamed Expense";
+                      const fallback = getDefaultEntryLabel(entry.type, entry.mode);
                       const isEditing = editingId === entry.id;
 
                       if (isEditing) {
@@ -983,8 +1048,14 @@ export function LedgerWorkspace({
                                   value={editParty}
                                   onChange={(e) => setEditParty(e.target.value)}
                                   placeholder={fallback}
+                                  disabled={Boolean(entry.udhariPaymentId)}
+                                  title={
+                                    entry.udhariPaymentId
+                                      ? "Linked to Udhari customer — edit in Udhari tab"
+                                      : undefined
+                                  }
                                   className="h-7.5 bg-card text-[13px]"
-                                  autoFocus
+                                  autoFocus={!entry.udhariPaymentId}
                                 />
                                 <Input
                                   value={editNote}

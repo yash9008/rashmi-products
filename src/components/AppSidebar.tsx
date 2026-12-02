@@ -60,6 +60,9 @@ function SidebarBody({
 }: SidebarBodyProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [backupOpen, setBackupOpen] = React.useState(false);
+  const [confirmAction, setConfirmAction] = React.useState<"sample" | "clear" | null>(
+    null
+  );
 
   const hasTodayRecorded =
     Boolean(todayISO) && recordedSummaries.some((d) => d.date === todayISO);
@@ -226,7 +229,13 @@ function SidebarBody({
 
       {/* Bottom Backup Utility */}
       <div className="border-t border-sidebar-border px-3 py-3">
-        <Popover open={backupOpen} onOpenChange={setBackupOpen}>
+        <Popover
+          open={backupOpen}
+          onOpenChange={(nextOpen) => {
+            setBackupOpen(nextOpen);
+            if (!nextOpen) setConfirmAction(null);
+          }}
+        >
           <PopoverTrigger
             render={
               <Button
@@ -271,32 +280,65 @@ function SidebarBody({
                 Import JSON Backup
               </Button>
               <Separator className="my-1" />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="justify-start"
-                onClick={() => {
-                  onResetSample();
-                  setBackupOpen(false);
-                }}
-              >
-                <RotateCcw data-icon="inline-start" />
-                Restore Diary Sample
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="justify-start text-expense hover:bg-expense-soft hover:text-expense"
-                onClick={() => {
-                  onClearAll();
-                  setBackupOpen(false);
-                }}
-              >
-                <Trash2 data-icon="inline-start" />
-                Start Fresh Empty Ledger
-              </Button>
+              {confirmAction ? (
+                <div className="flex flex-col gap-2 rounded-md border border-expense/30 bg-expense-soft/50 p-2">
+                  <p className="text-[11px] font-medium text-foreground">
+                    {confirmAction === "clear"
+                      ? "Start a fresh empty ledger? This replaces all current ledger data."
+                      : "Restore the 28 Nov diary sample? This replaces all current ledger data."}
+                  </p>
+                  <div className="flex items-center justify-end gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => setConfirmAction(null)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 bg-expense px-2.5 text-xs text-white hover:bg-expense/90"
+                      onClick={() => {
+                        if (confirmAction === "clear") {
+                          onClearAll();
+                        } else {
+                          onResetSample();
+                        }
+                        setConfirmAction(null);
+                        setBackupOpen(false);
+                      }}
+                    >
+                      Confirm
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start"
+                    onClick={() => setConfirmAction("sample")}
+                  >
+                    <RotateCcw data-icon="inline-start" />
+                    Restore Diary Sample
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start text-expense hover:bg-expense-soft hover:text-expense"
+                    onClick={() => setConfirmAction("clear")}
+                  >
+                    <Trash2 data-icon="inline-start" />
+                    Start Fresh Empty Ledger
+                  </Button>
+                </>
+              )}
             </div>
             <input
               ref={fileInputRef}

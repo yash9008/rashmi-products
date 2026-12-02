@@ -105,7 +105,7 @@ export function getDateRange(startDate: string, endDate: string): string[] {
   const dates: string[] = [];
   let cursor = startDate;
   let guard = 0;
-  while (cursor <= endDate && guard < 366) {
+  while (cursor <= endDate && guard < 3660) {
     dates.push(cursor);
     cursor = shiftDate(cursor, 1);
     guard += 1;
@@ -179,4 +179,14 @@ export function formatCompactRangeLabel(startDate: string, endDate: string): str
     return `${startDay}–${formatShortDate(normalizedEnd)}`;
   }
   return `${formatShortDate(normalizedStart)}–${formatShortDate(normalizedEnd)}`;
+}
+
+export function getDefaultEntryLabel(
+  type: "income" | "expense",
+  mode: "cash" | "upi"
+): string {
+  if (type === "income") {
+    return mode === "upi" ? "Walk-in UPI" : "Walk-in Cash";
+  }
+  return mode === "upi" ? "Unnamed UPI Expense" : "Unnamed Expense";
 }

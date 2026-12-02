@@ -288,11 +288,13 @@ export function TopBar({
           >
             <SlidersHorizontal data-icon="inline-start" />
             <span>Reconcile</span>
-            {(hasCashShortfall || countVariance === 0) && (
+            {(hasCashShortfall || countVariance !== null) && (
               <span
                 className={cn(
                   "ml-1 size-1.5 rounded-full",
-                  hasCashShortfall ? "bg-expense" : "bg-income"
+                  hasCashShortfall || (countVariance !== null && countVariance !== 0)
+                    ? "bg-expense"
+                    : "bg-income"
                 )}
                 aria-hidden="true"
               />

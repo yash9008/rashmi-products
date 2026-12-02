@@ -2,7 +2,11 @@ export type PaymentMode = "cash" | "upi";
 
 export type EntryType = "income" | "expense";
 
-export type CashBoxMode = "continuous" | "daily-zero";
+export type CashBoxMode = "monthly-reset" | "continuous" | "daily-zero";
+
+export type CashAddedSource = "pocket" | "bank";
+
+export type CashDepositedTarget = "owner" | "bank" | "reimburse";
 
 export type ProductUnit = "pkt" | "pc";
 
@@ -77,7 +81,9 @@ export interface DayRecord {
   entries: LedgerEntry[];
   openingCashOverride: number | null;
   cashAdded: number;
+  cashAddedSource?: CashAddedSource;
   cashDeposited: number;
+  cashDepositedTarget?: CashDepositedTarget;
   actualCashCount: number | null;
   note?: string;
 }
@@ -98,10 +104,13 @@ export interface LedgerStore {
 export interface DaySummary {
   date: string;
   openingCash: number;
-  openingSource: "manual" | "carried" | "zero";
+  openingSource: "manual" | "carried" | "month-reset" | "zero";
   carriedFromDate: string | null;
+  carriedFromActualCount: boolean;
   cashAdded: number;
+  cashAddedSource: CashAddedSource;
   cashDeposited: number;
+  cashDepositedTarget: CashDepositedTarget;
   cashIncome: number;
   upiIncome: number;
   totalIncome: number;
@@ -110,12 +119,14 @@ export interface DaySummary {
   totalExpenses: number;
   dayNet: number;
   closingCash: number;
+  effectiveClosingCash: number;
   hasCashShortfall: boolean;
   cashShortfallAmount: number;
   actualCashCount: number | null;
   countVariance: number | null;
   incomeCount: number;
   expenseCount: number;
+  note?: string;
 }
 
 export interface GroupedTotal {
@@ -133,6 +144,8 @@ export interface GroupedTotal {
 export interface StatementMoMComparison {
   prevYearMonth: string;
   prevMonthLabel: string;
+  isSamePeriodMTD: boolean;
+  comparisonRangeLabel: string;
   prevIncome: number;
   prevExpenses: number;
   prevNet: number;
@@ -146,6 +159,7 @@ export interface StatementMoMComparison {
 
 export interface MonthlyStatement {
   mode: "monthly" | "custom";
+  cashBoxMode: CashBoxMode;
   yearMonth: string | null;
   startDate: string;
   endDate: string;
@@ -164,11 +178,20 @@ export interface MonthlyStatement {
   upiIncome: number;
   cashExpenses: number;
   upiExpenses: number;
+  cashNet: number;
+  upiNet: number;
   openingCash: number;
   totalCashAdded: number;
   totalCashDeposited: number;
   closingCash: number;
+  totalCountVariance: number;
+  varianceDaysCount: number;
+  monthResetAdjustment: number;
   manualOpeningAdjustment: number;
+  pocketFloatAdded: number;
+  bankWithdrawalAdded: number;
+  reimbursedToPocket: number;
+  netPocketReimbursementDue: number;
   hasCashShortfall: boolean;
   udhariBilledThisMonth: number;
   udhariOrderCount: number;

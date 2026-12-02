@@ -35,11 +35,15 @@ export function CashMetricStrip({
   const openingOrigin =
     summary.openingSource === "manual"
       ? "Manual"
-      : summary.openingSource === "carried" && summary.carriedFromDate
-        ? `From ${formatShortDate(summary.carriedFromDate)}`
-        : cashBoxMode === "continuous"
-          ? "Start of ledger"
-          : "Fresh ₹0";
+      : summary.openingSource === "month-reset"
+        ? "New month ₹0"
+        : summary.openingSource === "carried" && summary.carriedFromDate
+          ? summary.carriedFromActualCount
+            ? `Counted ${formatShortDate(summary.carriedFromDate)}`
+            : `From ${formatShortDate(summary.carriedFromDate)}`
+          : cashBoxMode === "daily-zero"
+            ? "Fresh ₹0"
+            : "Start of ledger";
 
   const headingLabel =
     todayISO && summary.date === todayISO
@@ -175,6 +179,16 @@ export function CashMetricStrip({
                 Add float
               </button>
             </div>
+          ) : summary.countVariance !== null && summary.countVariance !== 0 ? (
+            <button
+              type="button"
+              onClick={() => onOpenReconcile("count")}
+              className="num-tabular text-[11px] font-medium text-expense hover:underline"
+            >
+              {summary.countVariance > 0
+                ? `Excess ${formatINR(summary.countVariance)} vs count`
+                : `Short ${formatINR(Math.abs(summary.countVariance))} vs count`}
+            </button>
           ) : (summary.cashAdded > 0 || summary.cashDeposited > 0) ? (
             <span className="num-tabular text-[11px] text-muted-foreground">
               Float {formatINR(summary.cashAdded)} · Dep{" "}

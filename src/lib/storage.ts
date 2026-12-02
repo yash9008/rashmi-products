@@ -80,7 +80,7 @@ function cloneDefaultProducts(): ProductItem[] {
 export function createSampleStore(): LedgerStore {
   return {
     version: 1,
-    cashBoxMode: "continuous",
+    cashBoxMode: "monthly-reset",
     knownIncomeParties: [...DEFAULT_INCOME_PARTIES],
     knownExpenseLabels: [...DEFAULT_EXPENSE_LABELS],
     products: cloneDefaultProducts(),
@@ -208,7 +208,7 @@ export function createSampleStore(): LedgerStore {
 export function createEmptyStore(): LedgerStore {
   return {
     version: 1,
-    cashBoxMode: "continuous",
+    cashBoxMode: "monthly-reset",
     knownIncomeParties: [...DEFAULT_INCOME_PARTIES],
     knownExpenseLabels: [...DEFAULT_EXPENSE_LABELS],
     products: cloneDefaultProducts(),
@@ -370,7 +370,7 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
     const e = item as Partial<LedgerEntry>;
     if (typeof e.id !== "string" || !e.id) continue;
     if (e.type !== "income" && e.type !== "expense") continue;
-    if (typeof e.amount !== "number" || !Number.isFinite(e.amount)) continue;
+    if (typeof e.amount !== "number" || !Number.isFinite(e.amount) || e.amount <= 0) continue;
     result.push({
       id: e.id,
       type: e.type,
@@ -405,20 +405,34 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
       entries: normalizeLedgerEntries(record.entries),
       openingCashOverride:
         typeof record.openingCashOverride === "number" &&
-        Number.isFinite(record.openingCashOverride)
+        Number.isFinite(record.openingCashOverride) &&
+        record.openingCashOverride >= 0
           ? record.openingCashOverride
           : null,
       cashAdded:
-        typeof record.cashAdded === "number" && Number.isFinite(record.cashAdded)
+        typeof record.cashAdded === "number" &&
+        Number.isFinite(record.cashAdded) &&
+        record.cashAdded >= 0
           ? record.cashAdded
           : 0,
+      ...(record.cashAddedSource === "pocket" || record.cashAddedSource === "bank"
+        ? { cashAddedSource: record.cashAddedSource }
+        : {}),
       cashDeposited:
-        typeof record.cashDeposited === "number" && Number.isFinite(record.cashDeposited)
+        typeof record.cashDeposited === "number" &&
+        Number.isFinite(record.cashDeposited) &&
+        record.cashDeposited >= 0
           ? record.cashDeposited
           : 0,
+      ...(record.cashDepositedTarget === "owner" ||
+      record.cashDepositedTarget === "bank" ||
+      record.cashDepositedTarget === "reimburse"
+        ? { cashDepositedTarget: record.cashDepositedTarget }
+        : {}),
       actualCashCount:
         typeof record.actualCashCount === "number" &&
-        Number.isFinite(record.actualCashCount)
+        Number.isFinite(record.actualCashCount) &&
+        record.actualCashCount >= 0
           ? record.actualCashCount
           : null,
       note: typeof record.note === "string" ? record.note : undefined,
@@ -452,7 +466,12 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
   return {
     version: 1,
     ...(normalizedUpdatedAt !== undefined ? { updatedAt: normalizedUpdatedAt } : {}),
-    cashBoxMode: candidate.cashBoxMode === "daily-zero" ? "daily-zero" : "continuous",
+    cashBoxMode:
+      candidate.cashBoxMode === "daily-zero" ||
+      candidate.cashBoxMode === "continuous" ||
+      candidate.cashBoxMode === "monthly-reset"
+        ? candidate.cashBoxMode
+        : "monthly-reset",
     knownIncomeParties: Array.isArray(candidate.knownIncomeParties)
       ? Array.from(new Set([...DEFAULT_INCOME_PARTIES, ...candidate.knownIncomeParties]))
       : [...DEFAULT_INCOME_PARTIES],

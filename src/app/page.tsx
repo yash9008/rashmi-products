@@ -26,6 +26,7 @@ import {
   formatMonthShort,
   formatShortDate,
   getCurrentYearMonth,
+  getDefaultEntryLabel,
   getTodayISO,
   getYearMonth,
   shiftDate,
@@ -51,9 +52,12 @@ import {
 import {
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
+  normalizeCustomerKey,
 } from "@/lib/udhari";
 import {
+  type CashAddedSource,
   type CashBoxMode,
+  type CashDepositedTarget,
   type EntryType,
   type LedgerEntry,
   type LedgerStore,
@@ -64,6 +68,26 @@ import {
 } from "@/types/ledger";
 
 const RETRY_DELAYS_MS = [500, 1500, 3000] as const;
+
+function prependUniqueLabel(list: string[], value: string): string[] {
+  const trimmed = value.trim();
+  if (!trimmed) return list;
+  const lower = trimmed.toLowerCase();
+  if (list.some((item) => item.trim().toLowerCase() === lower)) {
+    return list;
+  }
+  return [trimmed, ...list];
+}
+
+function extractUdhariPaymentNote(entryNote?: string): string | undefined {
+  if (!entryNote) return undefined;
+  const trimmed = entryNote.trim();
+  if (!trimmed || trimmed === "Udhari payment") return undefined;
+  if (trimmed.startsWith("Udhari · ")) {
+    return trimmed.slice("Udhari · ".length).trim() || undefined;
+  }
+  return trimmed;
+}
 
 export default function DailyCashTallyPage() {
   const [hydrated, setHydrated] = React.useState(false);
@@ -134,6 +158,9 @@ export default function DailyCashTallyPage() {
               storeRef.current = result.serverStore;
               setStore(result.serverStore);
               saveStore(result.serverStore, { dirty: false });
+              toast.warning(
+                "Synced newer data from another tab or device — please verify your last entry"
+              );
             }
             pendingSaveRef.current = null;
             retryCountRef.current = 0;
@@ -351,13 +378,32 @@ export default function DailyCashTallyPage() {
   const currentDay = store.days[selectedDate] ?? createBlankDayRecord(selectedDate);
   const currentSummary = allSummaries[selectedDate];
 
-  const udhariTotals = React.useMemo(() => {
-    const summaries = computeUdhariCustomerSummaries(
-      store.udhariOrders,
-      store.udhariPayments
-    );
-    return computeUdhariTotals(summaries);
-  }, [store.udhariOrders, store.udhariPayments]);
+  const udhariSummaries = React.useMemo(
+    () =>
+      computeUdhariCustomerSummaries(
+        store.udhariOrders,
+        store.udhariPayments
+      ),
+    [store.udhariOrders, store.udhariPayments]
+  );
+
+  const udhariTotals = React.useMemo(
+    () => computeUdhariTotals(udhariSummaries),
+    [udhariSummaries]
+  );
+
+  const pendingUdhariByCustomer = React.useMemo(() => {
+    const map: Record<string, { customer: string; balance: number }> = {};
+    for (const s of udhariSummaries) {
+      if (s.balance > 0) {
+        map[normalizeCustomerKey(s.customer)] = {
+          customer: s.customer,
+          balance: s.balance,
+        };
+      }
+    }
+    return map;
+  }, [udhariSummaries]);
 
   const availableMonths = React.useMemo(
     () => listAvailableMonths(store),
@@ -447,11 +493,11 @@ export default function DailyCashTallyPage() {
       const existing = prev.days[targetDate] ?? createBlankDayRecord(targetDate);
       const nextParties =
         type === "income" && party
-          ? Array.from(new Set([party, ...prev.knownIncomeParties]))
+          ? prependUniqueLabel(prev.knownIncomeParties, party)
           : prev.knownIncomeParties;
       const nextLabels =
         type === "expense" && party
-          ? Array.from(new Set([party, ...prev.knownExpenseLabels]))
+          ? prependUniqueLabel(prev.knownExpenseLabels, party)
           : prev.knownExpenseLabels;
 
       return {
@@ -480,13 +526,16 @@ export default function DailyCashTallyPage() {
       const target = existing.entries.find((e) => e.id === id);
       if (!target) return prev;
 
+      const isUdhariLinked = Boolean(target.udhariPaymentId);
+      const effectiveParty = isUdhariLinked ? target.party : patch.party;
+
       const nextParties =
-        target.type === "income" && patch.party
-          ? Array.from(new Set([patch.party, ...prev.knownIncomeParties]))
+        target.type === "income" && effectiveParty
+          ? prependUniqueLabel(prev.knownIncomeParties, effectiveParty)
           : prev.knownIncomeParties;
       const nextLabels =
-        target.type === "expense" && patch.party
-          ? Array.from(new Set([patch.party, ...prev.knownExpenseLabels]))
+        target.type === "expense" && effectiveParty
+          ? prependUniqueLabel(prev.knownExpenseLabels, effectiveParty)
           : prev.knownExpenseLabels;
 
       const nextPayments = target.udhariPaymentId
@@ -494,10 +543,9 @@ export default function DailyCashTallyPage() {
             p.id === target.udhariPaymentId
               ? {
                   ...p,
-                  customer: patch.party || p.customer,
                   amount: patch.amount,
                   mode: patch.mode,
-                  note: patch.note,
+                  note: extractUdhariPaymentNote(patch.note),
                 }
               : p
           )
@@ -513,7 +561,9 @@ export default function DailyCashTallyPage() {
           [targetDate]: {
             ...existing,
             entries: existing.entries.map((entry) =>
-              entry.id === id ? { ...entry, ...patch } : entry
+              entry.id === id
+                ? { ...entry, ...patch, party: effectiveParty }
+                : entry
             ),
           },
         },
@@ -552,8 +602,7 @@ export default function DailyCashTallyPage() {
 
     toast(linkedPayment ? "Udhari payment & cashbook entry removed" : "Entry removed", {
       description:
-        removed.party ||
-        (removed.type === "income" ? "Walk-in Cash" : "Unnamed Expense"),
+        removed.party || getDefaultEntryLabel(removed.type, removed.mode),
       action: {
         label: "Undo",
         onClick: () => {
@@ -714,11 +763,13 @@ export default function DailyCashTallyPage() {
       const day = prev.days[date] ?? createBlankDayRecord(date);
       return {
         ...prev,
-        knownUdhariCustomers: Array.from(
-          new Set([cleanCustomer, ...prev.knownUdhariCustomers])
+        knownUdhariCustomers: prependUniqueLabel(
+          prev.knownUdhariCustomers,
+          cleanCustomer
         ),
-        knownIncomeParties: Array.from(
-          new Set([cleanCustomer, ...prev.knownIncomeParties])
+        knownIncomeParties: prependUniqueLabel(
+          prev.knownIncomeParties,
+          cleanCustomer
         ),
         udhariPayments: [...prev.udhariPayments, newPayment],
         days: {
@@ -740,35 +791,41 @@ export default function DailyCashTallyPage() {
     const index = storeRef.current.udhariPayments.findIndex((p) => p.id === paymentId);
     if (index === -1) return;
     const removedPayment = storeRef.current.udhariPayments[index];
-    const dayRecord = storeRef.current.days[removedPayment.date];
-    const entryIndex = dayRecord
-      ? dayRecord.entries.findIndex(
-          (e) =>
-            e.id === removedPayment.ledgerEntryId ||
-            e.udhariPaymentId === paymentId
-        )
-      : -1;
-    const removedEntry =
-      dayRecord && entryIndex >= 0 ? dayRecord.entries[entryIndex] : null;
+
+    const matchedEntries: Array<{
+      date: string;
+      entryIndex: number;
+      entry: LedgerEntry;
+    }> = [];
+    for (const [dateKey, record] of Object.entries(storeRef.current.days)) {
+      record.entries.forEach((entry, idx) => {
+        if (
+          entry.id === removedPayment.ledgerEntryId ||
+          entry.udhariPaymentId === paymentId
+        ) {
+          matchedEntries.push({ date: dateKey, entryIndex: idx, entry });
+        }
+      });
+    }
 
     applyStoreChange((prev) => {
-      const day = prev.days[removedPayment.date];
+      const nextDays = { ...prev.days };
+      for (const match of matchedEntries) {
+        const day = nextDays[match.date];
+        if (!day) continue;
+        nextDays[match.date] = {
+          ...day,
+          entries: day.entries.filter(
+            (e) =>
+              e.id !== removedPayment.ledgerEntryId &&
+              e.udhariPaymentId !== paymentId
+          ),
+        };
+      }
       return {
         ...prev,
         udhariPayments: prev.udhariPayments.filter((p) => p.id !== paymentId),
-        days: day
-          ? {
-              ...prev.days,
-              [removedPayment.date]: {
-                ...day,
-                entries: day.entries.filter(
-                  (e) =>
-                    e.id !== removedPayment.ledgerEntryId &&
-                    e.udhariPaymentId !== paymentId
-                ),
-              },
-            }
-          : prev.days,
+        days: nextDays,
       };
     });
 
@@ -788,32 +845,27 @@ export default function DailyCashTallyPage() {
                   return copy;
                 })();
 
-            const day =
-              prev.days[removedPayment.date] ??
-              createBlankDayRecord(removedPayment.date);
-            const nextEntries =
-              removedEntry && !day.entries.some((e) => e.id === removedEntry.id)
-                ? (() => {
-                    const copy = [...day.entries];
-                    copy.splice(
-                      Math.min(Math.max(0, entryIndex), copy.length),
-                      0,
-                      removedEntry
-                    );
-                    return copy;
-                  })()
-                : day.entries;
+            const nextDays = { ...prev.days };
+            for (const match of matchedEntries) {
+              const day = nextDays[match.date] ?? createBlankDayRecord(match.date);
+              if (!day.entries.some((e) => e.id === match.entry.id)) {
+                const copy = [...day.entries];
+                copy.splice(
+                  Math.min(Math.max(0, match.entryIndex), copy.length),
+                  0,
+                  match.entry
+                );
+                nextDays[match.date] = {
+                  ...day,
+                  entries: copy,
+                };
+              }
+            }
 
             return {
               ...prev,
               udhariPayments: nextPayments,
-              days: {
-                ...prev.days,
-                [removedPayment.date]: {
-                  ...day,
-                  entries: nextEntries,
-                },
-              },
+              days: nextDays,
             };
           });
         },
@@ -914,17 +966,41 @@ export default function DailyCashTallyPage() {
   };
 
   const handleResetSample = () => {
+    const prevSnapshot = storeRef.current;
+    const prevDate = selectedDate;
+    const prevMode = statementMode;
+    const prevMonth = statementMonth;
     applyStoreChange(() => createSampleStore());
     setSelectedDate("2026-11-28");
     setStatementMode("monthly");
     setStatementMonth("2026-11");
-    toast.success("Restored 28 Nov diary sample");
+    toast.success("Restored 28 Nov diary sample", {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          applyStoreChange(() => prevSnapshot);
+          setSelectedDate(prevDate);
+          setStatementMode(prevMode);
+          setStatementMonth(prevMonth);
+        },
+      },
+    });
   };
 
   const handleClearAll = () => {
+    const prevSnapshot = storeRef.current;
+    const prevDate = selectedDate;
     applyStoreChange(() => createEmptyStore());
     setSelectedDate(todayISO || getTodayISO());
-    toast("Started a fresh empty ledger");
+    toast("Started a fresh empty ledger", {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          applyStoreChange(() => prevSnapshot);
+          setSelectedDate(prevDate);
+        },
+      },
+    });
   };
 
   return (
@@ -1000,6 +1076,7 @@ export default function DailyCashTallyPage() {
               incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 3)}
               expenseQuickPick={DEFAULT_EXPENSE_LABELS.slice(0, 4)}
               dayUdhariOrders={dayUdhariOrders}
+              pendingUdhariByCustomer={pendingUdhariByCustomer}
               incomeInputRef={incomeInputRef}
               expenseInputRef={expenseInputRef}
               onAddEntry={handleAddEntry}
@@ -1082,11 +1159,23 @@ export default function DailyCashTallyPage() {
         onSetCashAdded={(cashAdded) =>
           updateCurrentDayFields((day) => ({ ...day, cashAdded }))
         }
+        onSetCashAddedSource={(cashAddedSource: CashAddedSource) =>
+          updateCurrentDayFields((day) => ({ ...day, cashAddedSource }))
+        }
         onSetCashDeposited={(cashDeposited) =>
           updateCurrentDayFields((day) => ({ ...day, cashDeposited }))
         }
+        onSetCashDepositedTarget={(cashDepositedTarget: CashDepositedTarget) =>
+          updateCurrentDayFields((day) => ({ ...day, cashDepositedTarget }))
+        }
         onSetActualCashCount={(actualCashCount) =>
           updateCurrentDayFields((day) => ({ ...day, actualCashCount }))
+        }
+        onSetDayNote={(note) =>
+          updateCurrentDayFields((day) => ({
+            ...day,
+            note: note.trim() ? note : undefined,
+          }))
         }
       />
     </div>

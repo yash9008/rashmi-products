@@ -244,13 +244,14 @@ export function MonthlyStatementView({
                         <ArrowDown className="size-3" />
                       )}
                       <span>
-                        {Math.abs(mom.netDeltaPercent).toFixed(1)}% vs {mom.prevMonthLabel}
+                        {Math.abs(mom.netDeltaPercent).toFixed(1)}% vs{" "}
+                        {mom.comparisonRangeLabel}
                       </span>
                     </>
                   ) : (
                     <span>
                       {formatINR(mom.netDeltaAmount, { signed: true })} vs{" "}
-                      {mom.prevMonthLabel}
+                      {mom.comparisonRangeLabel}
                     </span>
                   )}
                 </span>
@@ -278,8 +279,8 @@ export function MonthlyStatementView({
                     )}
                   >
                     {mom.incomeDeltaPercent !== null
-                      ? `${mom.incomeDeltaPercent >= 0 ? "+" : ""}${mom.incomeDeltaPercent.toFixed(1)}% vs ${mom.prevMonthLabel}`
-                      : `${formatINR(mom.incomeDeltaAmount, { signed: true })} vs ${mom.prevMonthLabel}`}
+                      ? `${mom.incomeDeltaPercent >= 0 ? "+" : ""}${mom.incomeDeltaPercent.toFixed(1)}% vs ${mom.comparisonRangeLabel}`
+                      : `${formatINR(mom.incomeDeltaAmount, { signed: true })} vs ${mom.comparisonRangeLabel}`}
                   </span>
                 )}
               </div>
@@ -309,8 +310,8 @@ export function MonthlyStatementView({
                     )}
                   >
                     {mom.expenseDeltaPercent !== null
-                      ? `${mom.expenseDeltaPercent >= 0 ? "+" : ""}${mom.expenseDeltaPercent.toFixed(1)}% vs ${mom.prevMonthLabel}`
-                      : `${formatINR(mom.expenseDeltaAmount, { signed: true })} vs ${mom.prevMonthLabel}`}
+                      ? `${mom.expenseDeltaPercent >= 0 ? "+" : ""}${mom.expenseDeltaPercent.toFixed(1)}% vs ${mom.comparisonRangeLabel}`
+                      : `${formatINR(mom.expenseDeltaAmount, { signed: true })} vs ${mom.comparisonRangeLabel}`}
                   </span>
                 )}
               </div>
@@ -345,7 +346,10 @@ export function MonthlyStatementView({
                 {statement.hasCashShortfall && (
                   <AlertCircle className="size-3.5" aria-hidden="true" />
                 )}
-                <span>Closing {formatINR(statement.closingCash)}</span>
+                <span>
+                  {statement.cashBoxMode === "daily-zero" ? "Net flow" : "Closing"}{" "}
+                  {formatINR(statement.closingCash)}
+                </span>
               </span>
             </div>
 
@@ -384,7 +388,12 @@ export function MonthlyStatementView({
 
               {statement.totalCashAdded > 0 && (
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-body-ink">+ Pocket float</span>
+                  <span className="text-body-ink">
+                    + Cash added
+                    {statement.bankWithdrawalAdded > 0 && statement.pocketFloatAdded === 0
+                      ? " (Bank/ATM)"
+                      : ""}
+                  </span>
                   <span className="num-tabular font-medium text-foreground">
                     +{formatINR(statement.totalCashAdded)}
                   </span>
@@ -393,9 +402,37 @@ export function MonthlyStatementView({
 
               {statement.totalCashDeposited > 0 && (
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-body-ink">− Cash deposited</span>
+                  <span className="text-body-ink">− Cash out / deposited</span>
                   <span className="num-tabular font-medium text-body-ink">
                     −{formatINR(statement.totalCashDeposited)}
+                  </span>
+                </div>
+              )}
+
+              {statement.totalCountVariance !== 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">
+                    Cash count variance ({statement.varianceDaysCount}{" "}
+                    {statement.varianceDaysCount === 1 ? "day" : "days"})
+                  </span>
+                  <span
+                    className={cn(
+                      "num-tabular font-medium",
+                      statement.totalCountVariance > 0
+                        ? "text-income"
+                        : "text-expense"
+                    )}
+                  >
+                    {formatINR(statement.totalCountVariance, { signed: true })}
+                  </span>
+                </div>
+              )}
+
+              {statement.monthResetAdjustment !== 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">Month-end cash reset</span>
+                  <span className="num-tabular font-medium text-muted-foreground">
+                    {formatINR(statement.monthResetAdjustment, { signed: true })}
                   </span>
                 </div>
               )}
@@ -413,7 +450,9 @@ export function MonthlyStatementView({
 
               <div className="flex items-center justify-between gap-3">
                 <span className="font-semibold text-foreground">
-                  Closing cash in hand
+                  {statement.cashBoxMode === "daily-zero"
+                    ? "Net cash flow"
+                    : "Closing cash in hand"}
                 </span>
                 <span
                   className={cn(
@@ -424,6 +463,36 @@ export function MonthlyStatementView({
                   {formatINR(statement.closingCash)}
                 </span>
               </div>
+
+              {(statement.upiIncome > 0 || statement.upiExpenses > 0) && (
+                <div className="flex items-center justify-between gap-3 pt-1 text-xs">
+                  <span className="text-muted-foreground">
+                    Bank / UPI net (In {formatINR(statement.upiIncome)} · Out{" "}
+                    {formatINR(statement.upiExpenses)})
+                  </span>
+                  <span
+                    className={cn(
+                      "num-tabular font-semibold",
+                      statement.upiNet >= 0 ? "text-income" : "text-expense"
+                    )}
+                  >
+                    {formatINR(statement.upiNet, { signed: true })}
+                  </span>
+                </div>
+              )}
+
+              {statement.netPocketReimbursementDue !== 0 && (
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="text-muted-foreground">
+                    {statement.netPocketReimbursementDue > 0
+                      ? "Pocket reimbursement due"
+                      : "Pocket over-reimbursed"}
+                  </span>
+                  <span className="num-tabular font-semibold text-udhari">
+                    {formatINR(Math.abs(statement.netPocketReimbursementDue))}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -439,7 +508,8 @@ export function MonthlyStatementView({
                 · Collected{" "}
                 <span className="font-medium text-income">
                   {formatINR(statement.udhariCollectedThisMonth)}
-                </span>
+                </span>{" "}
+                (incl. in Income)
               </span>
 
               {statement.totalOutstandingUdhari > 0 && (
@@ -448,7 +518,10 @@ export function MonthlyStatementView({
                   onClick={onOpenUdhari}
                   className="no-print num-tabular inline-flex shrink-0 items-center gap-1 font-semibold text-udhari hover:underline"
                 >
-                  <span>Pending {formatINR(statement.totalOutstandingUdhari)}</span>
+                  <span>
+                    Pending {formatINR(statement.totalOutstandingUdhari)} as of{" "}
+                    {formatShortDate(statement.asOfDate)}
+                  </span>
                   <ArrowRight className="size-3" />
                 </button>
               )}
@@ -690,7 +763,7 @@ export function MonthlyStatementView({
                               )}
                             >
                               {row.deltaPercent >= 0 ? "+" : ""}
-                              {row.deltaPercent.toFixed(0)}% vs {mom.prevMonthLabel}
+                              {row.deltaPercent.toFixed(0)}% vs {mom.comparisonRangeLabel}
                             </span>
                           )}
                       </div>
@@ -812,7 +885,7 @@ export function MonthlyStatementView({
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              Active days ({recordedRows.length})
+              Recorded days ({recordedRows.length})
             </button>
             <button
               type="button"
@@ -938,7 +1011,12 @@ export function MonthlyStatementView({
                         day.hasCashShortfall ? "text-expense" : "text-foreground"
                       )}
                     >
-                      {formatINR(day.closingCash)}
+                      {formatINR(day.effectiveClosingCash)}
+                      {day.countVariance !== null && day.countVariance !== 0 && (
+                        <span className="ml-1 text-[10px] font-medium text-muted-foreground">
+                          ({formatINR(day.countVariance, { signed: true })})
+                        </span>
+                      )}
                     </TableCell>
                   </TableRow>
                 );
@@ -950,7 +1028,9 @@ export function MonthlyStatementView({
                   {statement.mode === "monthly" ? "Month Total" : "Period Total"}
                 </TableCell>
                 <TableCell className="num-tabular text-right text-muted-foreground">
-                  {formatINR(statement.openingCash)}
+                  {statement.cashBoxMode === "daily-zero"
+                    ? "—"
+                    : formatINR(statement.openingCash)}
                 </TableCell>
                 {showFloatColumn && (
                   <TableCell className="num-tabular text-right text-foreground">
@@ -982,7 +1062,9 @@ export function MonthlyStatementView({
                     statement.hasCashShortfall ? "text-expense" : "text-foreground"
                   )}
                 >
-                  {formatINR(statement.closingCash)}
+                  {statement.cashBoxMode === "daily-zero"
+                    ? "—"
+                    : formatINR(statement.closingCash)}
                 </TableCell>
               </TableRow>
             </TableFooter>

@@ -16,7 +16,12 @@ import {
 } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
-import { type CashBoxMode, type DaySummary } from "@/types/ledger";
+import {
+  type CashAddedSource,
+  type CashBoxMode,
+  type CashDepositedTarget,
+  type DaySummary,
+} from "@/types/ledger";
 
 interface ReconcileSheetProps {
   open: boolean;
@@ -27,39 +32,15 @@ interface ReconcileSheetProps {
   onChangeCashBoxMode: (mode: CashBoxMode) => void;
   onSetOpeningOverride: (value: number | null) => void;
   onSetCashAdded: (value: number) => void;
+  onSetCashAddedSource: (source: CashAddedSource) => void;
   onSetCashDeposited: (value: number) => void;
+  onSetCashDepositedTarget: (target: CashDepositedTarget) => void;
   onSetActualCashCount: (value: number | null) => void;
+  onSetDayNote: (note: string) => void;
 }
 
-export function ReconcileSheet({
-  open,
-  focusTarget,
-  onOpenChange,
-  summary,
-  cashBoxMode,
-  onChangeCashBoxMode,
-  onSetOpeningOverride,
-  onSetCashAdded,
-  onSetCashDeposited,
-  onSetActualCashCount,
-}: ReconcileSheetProps) {
-  const syncKey = `${summary.date}:${summary.openingCash}:${summary.cashAdded}:${summary.cashDeposited}:${summary.actualCashCount ?? "null"}`;
-
-  return (
-    <ReconcileSheetInner
-      key={syncKey}
-      open={open}
-      focusTarget={focusTarget}
-      onOpenChange={onOpenChange}
-      summary={summary}
-      cashBoxMode={cashBoxMode}
-      onChangeCashBoxMode={onChangeCashBoxMode}
-      onSetOpeningOverride={onSetOpeningOverride}
-      onSetCashAdded={onSetCashAdded}
-      onSetCashDeposited={onSetCashDeposited}
-      onSetActualCashCount={onSetActualCashCount}
-    />
-  );
+export function ReconcileSheet(props: ReconcileSheetProps) {
+  return <ReconcileSheetInner key={props.summary.date} {...props} />;
 }
 
 function ReconcileSheetInner({
@@ -71,19 +52,28 @@ function ReconcileSheetInner({
   onChangeCashBoxMode,
   onSetOpeningOverride,
   onSetCashAdded,
+  onSetCashAddedSource,
   onSetCashDeposited,
+  onSetCashDepositedTarget,
   onSetActualCashCount,
+  onSetDayNote,
 }: ReconcileSheetProps) {
-  const [openingDraft, setOpeningDraft] = React.useState(String(summary.openingCash));
-  const [cashAddedDraft, setCashAddedDraft] = React.useState(
-    summary.cashAdded > 0 ? String(summary.cashAdded) : ""
-  );
-  const [cashDepositedDraft, setCashDepositedDraft] = React.useState(
-    summary.cashDeposited > 0 ? String(summary.cashDeposited) : ""
-  );
-  const [actualCountDraft, setActualCountDraft] = React.useState(
-    summary.actualCashCount !== null ? String(summary.actualCashCount) : ""
-  );
+  const [openingDraft, setOpeningDraft] = React.useState<string | null>(null);
+  const [cashAddedDraft, setCashAddedDraft] = React.useState<string | null>(null);
+  const [cashDepositedDraft, setCashDepositedDraft] = React.useState<string | null>(null);
+  const [actualCountDraft, setActualCountDraft] = React.useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
+
+  const openingValue = openingDraft ?? String(summary.openingCash);
+  const cashAddedValue =
+    cashAddedDraft ?? (summary.cashAdded > 0 ? String(summary.cashAdded) : "");
+  const cashDepositedValue =
+    cashDepositedDraft ??
+    (summary.cashDeposited > 0 ? String(summary.cashDeposited) : "");
+  const actualCountValue =
+    actualCountDraft ??
+    (summary.actualCashCount !== null ? String(summary.actualCashCount) : "");
+  const noteValue = noteDraft ?? (summary.note ?? "");
 
   const openingRef = React.useRef<HTMLInputElement>(null);
   const addedRef = React.useRef<HTMLInputElement>(null);
@@ -107,97 +97,115 @@ function ReconcileSheetInner({
   }, [open, focusTarget]);
 
   const commitOpening = () => {
+    if (openingDraft === null) return;
     const trimmed = openingDraft.trim();
+    setOpeningDraft(null);
     if (trimmed === "") {
-      onSetOpeningOverride(null);
+      if (summary.openingSource === "manual") {
+        onSetOpeningOverride(null);
+      }
       return;
     }
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      setOpeningDraft(String(summary.openingCash));
       return;
     }
-    onSetOpeningOverride(Math.round(parsed * 100) / 100);
+    const rounded = Math.round(parsed * 100) / 100;
+    if (rounded === summary.openingCash && summary.openingSource !== "manual") {
+      return;
+    }
+    onSetOpeningOverride(rounded);
   };
 
   const commitAdded = () => {
+    if (cashAddedDraft === null) return;
     const trimmed = cashAddedDraft.trim();
+    setCashAddedDraft(null);
     if (trimmed === "") {
-      onSetCashAdded(0);
+      if (summary.cashAdded !== 0) {
+        onSetCashAdded(0);
+      }
       return;
     }
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      setCashAddedDraft(summary.cashAdded > 0 ? String(summary.cashAdded) : "");
       return;
     }
-    onSetCashAdded(Math.round(parsed * 100) / 100);
+    const rounded = Math.round(parsed * 100) / 100;
+    if (rounded !== summary.cashAdded) {
+      onSetCashAdded(rounded);
+    }
   };
 
   const commitDeposited = () => {
+    if (cashDepositedDraft === null) return;
     const trimmed = cashDepositedDraft.trim();
+    setCashDepositedDraft(null);
     if (trimmed === "") {
-      onSetCashDeposited(0);
+      if (summary.cashDeposited !== 0) {
+        onSetCashDeposited(0);
+      }
       return;
     }
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      setCashDepositedDraft(
-        summary.cashDeposited > 0 ? String(summary.cashDeposited) : ""
-      );
       return;
     }
-    onSetCashDeposited(Math.round(parsed * 100) / 100);
+    const rounded = Math.round(parsed * 100) / 100;
+    if (rounded !== summary.cashDeposited) {
+      onSetCashDeposited(rounded);
+    }
   };
 
   const commitActualCount = () => {
+    if (actualCountDraft === null) return;
     const trimmed = actualCountDraft.trim();
+    setActualCountDraft(null);
     if (trimmed === "") {
-      onSetActualCashCount(null);
+      if (summary.actualCashCount !== null) {
+        onSetActualCashCount(null);
+      }
       return;
     }
     const parsed = Number(trimmed);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      setActualCountDraft(
-        summary.actualCashCount !== null ? String(summary.actualCashCount) : ""
-      );
       return;
     }
-    onSetActualCashCount(Math.round(parsed * 100) / 100);
+    const rounded = Math.round(parsed * 100) / 100;
+    if (rounded !== summary.actualCashCount) {
+      onSetActualCashCount(rounded);
+    }
+  };
+
+  const commitNote = () => {
+    if (noteDraft === null) return;
+    const nextNote = noteDraft.trim();
+    setNoteDraft(null);
+    if (nextNote !== (summary.note ?? "")) {
+      onSetDayNote(nextNote);
+    }
   };
 
   const openingOrigin =
     summary.openingSource === "manual"
       ? "Manual override"
-      : summary.openingSource === "carried" && summary.carriedFromDate
-        ? `Carried from ${formatShortDate(summary.carriedFromDate)}`
-        : cashBoxMode === "continuous"
-          ? "Start of ledger"
-          : "Fresh ₹0";
+      : summary.openingSource === "month-reset"
+        ? "New month reset (₹0)"
+        : summary.openingSource === "carried" && summary.carriedFromDate
+          ? summary.carriedFromActualCount
+            ? `From counted cash · ${formatShortDate(summary.carriedFromDate)}`
+            : `Carried from ${formatShortDate(summary.carriedFromDate)}`
+          : cashBoxMode === "daily-zero"
+            ? "Fresh ₹0"
+            : "Start of ledger";
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
-      if (openingDraft.trim() !== String(summary.openingCash)) {
-        commitOpening();
-      }
-      if (
-        cashAddedDraft.trim() !==
-        (summary.cashAdded > 0 ? String(summary.cashAdded) : "")
-      ) {
-        commitAdded();
-      }
-      if (
-        cashDepositedDraft.trim() !==
-        (summary.cashDeposited > 0 ? String(summary.cashDeposited) : "")
-      ) {
-        commitDeposited();
-      }
-      if (
-        actualCountDraft.trim() !==
-        (summary.actualCashCount !== null ? String(summary.actualCashCount) : "")
-      ) {
-        commitActualCount();
-      }
+      commitOpening();
+      commitAdded();
+      commitDeposited();
+      commitActualCount();
+      commitNote();
     }
     onOpenChange(nextOpen);
   };
@@ -228,7 +236,11 @@ function ReconcileSheetInner({
                 value={[cashBoxMode]}
                 onValueChange={(vals) => {
                   const next = vals[vals.length - 1];
-                  if (next === "continuous" || next === "daily-zero") {
+                  if (
+                    next === "monthly-reset" ||
+                    next === "continuous" ||
+                    next === "daily-zero"
+                  ) {
                     onChangeCashBoxMode(next);
                   }
                 }}
@@ -237,23 +249,31 @@ function ReconcileSheetInner({
                 aria-label="Cash box mode"
               >
                 <ToggleGroupItem
+                  value="monthly-reset"
+                  className="h-7 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Monthly
+                </ToggleGroupItem>
+                <ToggleGroupItem
                   value="continuous"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-7 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
                 >
                   Continuous
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="daily-zero"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-7 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
                 >
                   Fresh ₹0
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
             <p className="text-xs text-muted-foreground">
-              {cashBoxMode === "continuous"
-                ? "Today's Net resets to ₹0 daily, while yesterday's Closing Cash carries forward as Opening Cash."
-                : "Both Today's Net and Opening Cash start fresh from ₹0 every morning."}
+              {cashBoxMode === "monthly-reset"
+                ? "Carries Closing Cash day-to-day within the month, and resets Opening Cash to ₹0 on the 1st of every month."
+                : cashBoxMode === "continuous"
+                  ? "Today's Net resets to ₹0 daily, while yesterday's Closing Cash carries forward across months."
+                  : "Both Today's Net and Opening Cash start fresh from ₹0 every morning."}
             </p>
           </div>
 
@@ -278,7 +298,10 @@ function ReconcileSheetInner({
                       size="icon-xs"
                       variant="ghost"
                       aria-label="Reset opening cash to automatic"
-                      onClick={() => onSetOpeningOverride(null)}
+                      onClick={() => {
+                        setOpeningDraft(null);
+                        onSetOpeningOverride(null);
+                      }}
                     >
                       <RotateCcw />
                     </Button>
@@ -295,7 +318,7 @@ function ReconcileSheetInner({
                   type="number"
                   min="0"
                   step="any"
-                  value={openingDraft}
+                  value={openingValue}
                   onChange={(e) => setOpeningDraft(e.target.value)}
                   onBlur={commitOpening}
                   onKeyDown={(e) => {
@@ -315,7 +338,7 @@ function ReconcileSheetInner({
                   htmlFor="sheet-cash-added"
                   className="text-xs font-medium text-foreground"
                 >
-                  Cash Added (Pocket / Bank)
+                  Cash Added
                 </label>
                 <span className="text-[11px] text-muted-foreground">
                   Excluded from business income
@@ -332,7 +355,7 @@ function ReconcileSheetInner({
                   min="0"
                   step="any"
                   placeholder="0"
-                  value={cashAddedDraft}
+                  value={cashAddedValue}
                   onChange={(e) => setCashAddedDraft(e.target.value)}
                   onBlur={commitAdded}
                   onKeyDown={(e) => {
@@ -344,6 +367,31 @@ function ReconcileSheetInner({
                   className="num-tabular pl-6 text-right font-semibold"
                 />
               </div>
+              <ToggleGroup
+                value={[summary.cashAddedSource]}
+                onValueChange={(vals) => {
+                  const next = vals[vals.length - 1];
+                  if (next === "pocket" || next === "bank") {
+                    onSetCashAddedSource(next);
+                  }
+                }}
+                spacing={0}
+                className="w-full rounded-lg bg-muted p-0.5"
+                aria-label="Cash added source"
+              >
+                <ToggleGroupItem
+                  value="pocket"
+                  className="h-6.5 flex-1 rounded-md border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  My Pocket (Reimburse)
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="bank"
+                  className="h-6.5 flex-1 rounded-md border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Bank / ATM
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -352,7 +400,7 @@ function ReconcileSheetInner({
                   htmlFor="sheet-cash-deposited"
                   className="text-xs font-medium text-foreground"
                 >
-                  Cash Deposited / Handed Over
+                  Cash Out / Deposited
                 </label>
                 <span className="text-[11px] text-muted-foreground">
                   Excluded from business expenses
@@ -369,7 +417,7 @@ function ReconcileSheetInner({
                   min="0"
                   step="any"
                   placeholder="0"
-                  value={cashDepositedDraft}
+                  value={cashDepositedValue}
                   onChange={(e) => setCashDepositedDraft(e.target.value)}
                   onBlur={commitDeposited}
                   onKeyDown={(e) => {
@@ -381,6 +429,41 @@ function ReconcileSheetInner({
                   className="num-tabular pl-6 text-right font-semibold"
                 />
               </div>
+              <ToggleGroup
+                value={[summary.cashDepositedTarget]}
+                onValueChange={(vals) => {
+                  const next = vals[vals.length - 1];
+                  if (
+                    next === "owner" ||
+                    next === "bank" ||
+                    next === "reimburse"
+                  ) {
+                    onSetCashDepositedTarget(next);
+                  }
+                }}
+                spacing={0}
+                className="w-full rounded-lg bg-muted p-0.5"
+                aria-label="Cash deposited target"
+              >
+                <ToggleGroupItem
+                  value="owner"
+                  className="h-6.5 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Handed Over
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="bank"
+                  className="h-6.5 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Bank
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="reimburse"
+                  className="h-6.5 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Reimburse Me
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
           </div>
 
@@ -395,7 +478,9 @@ function ReconcileSheetInner({
             </div>
             {summary.cashAdded > 0 && (
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">+ Cash Added (Float)</span>
+                <span className="text-muted-foreground">
+                  + Cash Added ({summary.cashAddedSource === "bank" ? "Bank/ATM" : "My Pocket"})
+                </span>
                 <span className="num-tabular font-medium">
                   {formatINR(summary.cashAdded)}
                 </span>
@@ -416,7 +501,13 @@ function ReconcileSheetInner({
             {summary.cashDeposited > 0 && (
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">
-                  − Cash Deposited / Handed Over
+                  − Cash Out (
+                  {summary.cashDepositedTarget === "bank"
+                    ? "Bank"
+                    : summary.cashDepositedTarget === "reimburse"
+                      ? "Reimburse Me"
+                      : "Handed Over"}
+                  )
                 </span>
                 <span className="num-tabular font-medium">
                   {formatINR(summary.cashDeposited)}
@@ -474,7 +565,7 @@ function ReconcileSheetInner({
                 min="0"
                 step="any"
                 placeholder="Actual cash counted in pocket..."
-                value={actualCountDraft}
+                value={actualCountValue}
                 onChange={(e) => setActualCountDraft(e.target.value)}
                 onBlur={commitActualCount}
                 onKeyDown={(e) => {
@@ -486,6 +577,34 @@ function ReconcileSheetInner({
                 className="num-tabular pl-6 text-right font-semibold"
               />
             </div>
+            {summary.countVariance !== null && summary.countVariance !== 0 && (
+              <p className="text-[11px] text-muted-foreground">
+                Tomorrow opens with counted cash ({formatINR(summary.effectiveClosingCash)}); this variance is logged in Monthly Statements.
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="sheet-day-note"
+              className="text-xs font-medium text-foreground"
+            >
+              Day Note <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <Input
+              id="sheet-day-note"
+              value={noteValue}
+              onChange={(e) => setNoteDraft(e.target.value)}
+              onBlur={commitNote}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitNote();
+                }
+              }}
+              placeholder="e.g., Handed ₹5,000 to Mom, took ₹500 float..."
+              className="h-8.5 text-xs"
+            />
           </div>
         </div>
       </SheetContent>

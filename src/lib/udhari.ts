@@ -31,7 +31,8 @@ export function formatOrderQtyLabel(
 
 export function computeUdhariCustomerSummaries(
   orders: UdhariOrder[],
-  payments: UdhariPayment[]
+  payments: UdhariPayment[],
+  asOfDate?: string
 ): UdhariCustomerSummary[] {
   type GroupBucket = {
     customer: string;
@@ -70,6 +71,7 @@ export function computeUdhariCustomerSummaries(
   };
 
   for (const order of orders) {
+    if (asOfDate && order.date > asOfDate) continue;
     const bucket = getOrCreateBucket(order.customer, order.date);
     bucket.orderCount += 1;
     bucket.events.push({
@@ -81,6 +83,7 @@ export function computeUdhariCustomerSummaries(
   }
 
   for (const payment of payments) {
+    if (asOfDate && payment.date > asOfDate) continue;
     const bucket = getOrCreateBucket(payment.customer, payment.date);
     bucket.paymentCount += 1;
     bucket.events.push({
@@ -183,6 +186,8 @@ export function computeUdhariTotals(summaries: UdhariCustomerSummary[]) {
   let totalAdvance = 0;
   let pendingCustomerCount = 0;
   let paidCustomerCount = 0;
+  let advanceCustomerCount = 0;
+  let settledCustomerCount = 0;
 
   for (const s of summaries) {
     totalBilled = roundMoney(totalBilled + s.totalBilled);
@@ -193,8 +198,10 @@ export function computeUdhariTotals(summaries: UdhariCustomerSummary[]) {
     } else if (s.balance < 0) {
       totalAdvance = roundMoney(totalAdvance + Math.abs(s.balance));
       paidCustomerCount += 1;
+      advanceCustomerCount += 1;
     } else {
       paidCustomerCount += 1;
+      settledCustomerCount += 1;
     }
   }
 
@@ -205,6 +212,8 @@ export function computeUdhariTotals(summaries: UdhariCustomerSummary[]) {
     totalAdvance,
     pendingCustomerCount,
     paidCustomerCount,
+    advanceCustomerCount,
+    settledCustomerCount,
   };
 }
 
@@ -295,6 +304,14 @@ export function buildCustomerWhatsAppBill(
   lines.push(`Total Billed: ${formatINR(scopeBilled)}`);
   if (scopePaid > 0) {
     lines.push(`Paid: ${formatINR(scopePaid)}`);
+  }
+  if (scope === "cycle" && summary.currentCycleStartIndex > 0) {
+    const prior = summary.timeline[summary.currentCycleStartIndex - 1];
+    if (prior && prior.runningBalance < 0) {
+      lines.push(
+        `Prior Advance Credit: −${formatINR(Math.abs(prior.runningBalance))}`
+      );
+    }
   }
 
   if (summary.balance > 0) {
