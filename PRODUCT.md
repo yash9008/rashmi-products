@@ -8,7 +8,7 @@ web
 
 ## Stack
 
-Next.js (App Router) + Tailwind CSS + shadcn/ui (selected by the user; architected to scale later with Vercel deployment and Supabase backend; local-first persistence during the initial 2–3 day laptop run).
+Next.js 16 (App Router) + Tailwind CSS v4 + `@base-ui/react` shadcn/ui + **Supabase (PostgreSQL)** row-level sync + Shared Business PIN auth, deployed on **Vercel** (`https://rashmi-products.vercel.app`), with automatic local `data/ledger.json` fallback when Supabase env vars are unset.
 
 ## Users
 
@@ -27,7 +27,7 @@ Built around the exact daily ritual of an Indian delivery business's two-column 
 
 - **Business type:** Local delivery/supply business serving sweet shops and retail corners. Confirmed recurring income parties include **Anand Sweets** (`आनंद`), **Suruchi Sweets** (`सुरुची`), and **Hanuman Corner**.
 - **Payment channel reality:** Regular/fixed wholesale shops pay strictly in **Cash (`रोख`)**; **GPay/UPI income** comes from ordinary walk-in customers (logged cleanly without per-shop tagging). **Udhari (`उधारी`)** settlements can arrive in **either Cash or GPay/UPI**.
-- **Devices & anti-forgetting rules:** Mother uses **Android** (native Android app shipped and installed on her phone via `app-debug.apk` for initial offline trial; Phase 2 adds 2-tap fixed shop/expense buttons, home-screen widget, and evening close-day reminder — **no unreliable Android `NotificationListenerService` GPay scraping**); son uses **iPhone + Mac laptop** (synced website hosted on Vercel + Supabase, no iOS native app needed).
+- **Devices & anti-forgetting rules:** Mother uses **Android** (native Android app in `/Users/yashsawant/Documents/Projects/rashmi-products-android` synced to Vercel + Supabase via Bearer PIN auth and Room offline outbox; Phase 2 adds 2-tap fixed shop/expense buttons, home-screen widget, and evening close-day reminder — **no unreliable Android `NotificationListenerService` GPay scraping**); son uses **iPhone + Mac laptop** (`https://rashmi-products.vercel.app`, unlocked once per 90 days via Shared Business PIN, no iOS native app needed).
 - **Entry ritual:** Deliveries and cash collections happen on the road during the day; full-day entry happens in one focused laptop session at home in the evening (and eventually real-time 2-tap mobile entry synced across both devices).
 - **Accounting rules (mid-size cashbook standard):**
   - **Today's Net (`Income − Expenses`):** Always starts fresh at `₹0` every morning and measures only that day's business flow (can be positive or negative).
@@ -47,7 +47,7 @@ Built around the exact daily ritual of an Indian delivery business's two-column 
 - **Products Catalog:** Core 4 products seeded out of the box — **Puranpoli (`पुरणपोळी`)**, **Telpoli (`तेलपोळी`)**, and **Theple (`थेपले`)** sold primarily by packet (`2 pcs/pkt`, switchable to pieces), plus **Ukdiche Modak (`उकडीचे मोदक`)** sold strictly by piece (`pc` only); extensible with custom products and automatic per-customer rate memory.
 - **Udhari (`उधारी`) Credit Workflow:** Shared `UdhariOrderSheet` drawer (`460px` slide-over, triggered from either Daily Cashbook or `Udhari` tab) for non-cash credit orders without inflating daily Cash in Hand; per-customer accumulation in the dedicated **`Udhari`** tab; 1-click itemized **WhatsApp Bill** (`Current Unpaid` vs `Full History`, Copy + `wa.me` share, including prior advance credit lines) for customers; inline overpayment advance confirmation; Cashbook double-count guard when typing a customer with pending Udhari; recording full or partial payments (`Cash` or `UPI`) atomically imports a linked income entry (badged `Udhari`, with locked party name in Cashbook edits) into that day's Cashbook and updates remaining balance / `Paid`.
 - Keyboard-first desktop/laptop entry flow (rapid Tab/Enter entry without constant mouse switching), cleanly responsive for future mobile expansion, with inline confirmation + Undo guards on ledger resets/wipes and sync-conflict warnings.
-- **Business name:** **Rashmi Products** (product module: *Daily Cash Tally*). Cloud sync (Supabase) and deployment (Vercel) planned next after local trial.
+- **Business name:** **Rashmi Products** (product module: *Daily Cash Tally*). Live on **Vercel + Supabase** (`https://rashmi-products.vercel.app`) with row-level bidirectional sync across Mac, iPhone, and Android, Shared Business PIN auth, offline outbox queuing, and `data/ledger.json` local fallback.
 
 ## Evidence on Hand
 
