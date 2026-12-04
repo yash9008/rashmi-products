@@ -1,0 +1,174 @@
+import {
+  type CashAddedSource,
+  type CashBoxMode,
+  type CashDepositedTarget,
+  type LedgerEntry,
+  type LedgerStore,
+  type ProductItem,
+  type UdhariOrder,
+  type UdhariPayment,
+} from "@/types/ledger";
+
+export type SyncBackend = "supabase" | "local";
+
+export type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "error";
+
+export interface SyncRowMeta {
+  updatedAt: string;
+  clientUpdatedAt: number;
+  deletedAt: string | null;
+}
+
+export interface SyncLedgerEntryRow extends LedgerEntry, SyncRowMeta {
+  date: string;
+}
+
+export interface SyncDayReconciliationRow extends SyncRowMeta {
+  date: string;
+  openingCashOverride: number | null;
+  cashAdded: number;
+  cashAddedSource?: CashAddedSource;
+  cashDeposited: number;
+  cashDepositedTarget?: CashDepositedTarget;
+  actualCashCount: number | null;
+  note?: string;
+}
+
+export interface SyncProductRow extends ProductItem, SyncRowMeta {
+  sortOrder: number;
+}
+
+export interface SyncUdhariOrderRow extends UdhariOrder, SyncRowMeta {}
+
+export interface SyncUdhariPaymentRow extends UdhariPayment, SyncRowMeta {}
+
+export interface SyncSettingsRow {
+  cashBoxMode: CashBoxMode;
+  knownIncomeParties: string[];
+  knownExpenseLabels: string[];
+  knownUdhariCustomers: string[];
+  updatedAt: string;
+  clientUpdatedAt: number;
+}
+
+export type SyncOperation =
+  | {
+      kind: "upsert_entry";
+      opId: string;
+      clientTs: number;
+      date: string;
+      entry: LedgerEntry;
+      linkedUdhariPayment?: UdhariPayment;
+    }
+  | {
+      kind: "delete_entry";
+      opId: string;
+      clientTs: number;
+      id: string;
+      date: string;
+      linkedUdhariPaymentId?: string;
+    }
+  | {
+      kind: "upsert_day_reconciliation";
+      opId: string;
+      clientTs: number;
+      date: string;
+      openingCashOverride: number | null;
+      cashAdded: number;
+      cashAddedSource?: CashAddedSource;
+      cashDeposited: number;
+      cashDepositedTarget?: CashDepositedTarget;
+      actualCashCount: number | null;
+      note?: string;
+    }
+  | {
+      kind: "upsert_product";
+      opId: string;
+      clientTs: number;
+      product: ProductItem;
+      sortOrder?: number;
+    }
+  | {
+      kind: "delete_product";
+      opId: string;
+      clientTs: number;
+      id: string;
+    }
+  | {
+      kind: "upsert_udhari_order";
+      opId: string;
+      clientTs: number;
+      order: UdhariOrder;
+    }
+  | {
+      kind: "delete_udhari_order";
+      opId: string;
+      clientTs: number;
+      id: string;
+    }
+  | {
+      kind: "upsert_udhari_payment";
+      opId: string;
+      clientTs: number;
+      payment: UdhariPayment;
+      linkedEntry: LedgerEntry;
+    }
+  | {
+      kind: "delete_udhari_payment";
+      opId: string;
+      clientTs: number;
+      paymentId: string;
+      ledgerEntryIds: string[];
+    }
+  | {
+      kind: "update_settings";
+      opId: string;
+      clientTs: number;
+      cashBoxMode?: CashBoxMode;
+      knownIncomeParties?: string[];
+      knownExpenseLabels?: string[];
+      knownUdhariCustomers?: string[];
+    }
+  | {
+      kind: "replace_store";
+      opId: string;
+      clientTs: number;
+      store: LedgerStore;
+    };
+
+export interface SyncPullChanges {
+  ledgerEntries: SyncLedgerEntryRow[];
+  dayReconciliations: SyncDayReconciliationRow[];
+  products: SyncProductRow[];
+  udhariOrders: SyncUdhariOrderRow[];
+  udhariPayments: SyncUdhariPaymentRow[];
+  settings: SyncSettingsRow | null;
+}
+
+export interface SyncPullResponse {
+  backend: SyncBackend;
+  mode: "full" | "delta";
+  cursor: string;
+  isEmpty?: boolean;
+  changes: SyncPullChanges;
+}
+
+export interface SyncPushRequest {
+  deviceId: string;
+  operations: SyncOperation[];
+}
+
+export interface SyncPushResponse {
+  ok: true;
+  backend: SyncBackend;
+  appliedCount: number;
+  cursor: string;
+}
+
+export interface AuthSessionResponse {
+  backend: SyncBackend;
+  pinRequired: boolean;
+  authenticated: boolean;
+  deviceLabel: string | null;
+  misconfigured?: boolean;
+}

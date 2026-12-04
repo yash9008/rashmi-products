@@ -1,0 +1,308 @@
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  type CashAddedSource,
+  type CashBoxMode,
+  type CashDepositedTarget,
+  type ProductUnit,
+} from "@/types/ledger";
+import {
+  type SyncDayReconciliationRow,
+  type SyncLedgerEntryRow,
+  type SyncProductRow,
+  type SyncSettingsRow,
+  type SyncUdhariOrderRow,
+  type SyncUdhariPaymentRow,
+} from "@/types/sync";
+
+let cachedClient: SupabaseClient | null = null;
+let cachedKey = "";
+
+export function getSupabaseAdmin(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !serviceRoleKey) return null;
+
+  const cacheKey = `${url}::${serviceRoleKey}`;
+  if (cachedClient && cachedKey === cacheKey) {
+    return cachedClient;
+  }
+
+  cachedClient = createClient(url, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+  cachedKey = cacheKey;
+  return cachedClient;
+}
+
+function toFiniteNumber(value: unknown, fallback = 0): number {
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function toNullableNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function toOptionalNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const num = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(num) ? num : undefined;
+}
+
+function toOptionalString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export interface DbLedgerEntry {
+  id: string;
+  date: string;
+  type: "income" | "expense";
+  party: string;
+  note: string | null;
+  amount: number | string;
+  mode: "cash" | "upi";
+  udhari_payment_id: string | null;
+  created_at: string;
+  updated_at: string;
+  client_updated_at: number | string;
+  deleted_at: string | null;
+  updated_by_device?: string | null;
+}
+
+export interface DbDayReconciliation {
+  date: string;
+  opening_cash_override: number | string | null;
+  cash_added: number | string;
+  cash_added_source: string | null;
+  cash_deposited: number | string;
+  cash_deposited_target: string | null;
+  actual_cash_count: number | string | null;
+  note: string | null;
+  updated_at: string;
+  client_updated_at: number | string;
+  deleted_at: string | null;
+  updated_by_device?: string | null;
+}
+
+export interface DbProduct {
+  id: string;
+  name: string;
+  marathi_name: string | null;
+  default_unit: string;
+  allowed_units: string[] | null;
+  pieces_per_packet: number | null;
+  default_packet_rate: number | string | null;
+  default_piece_rate: number | string | null;
+  sort_order: number | null;
+  updated_at: string;
+  client_updated_at: number | string;
+  deleted_at: string | null;
+  updated_by_device?: string | null;
+}
+
+export interface DbUdhariOrder {
+  id: string;
+  date: string;
+  customer: string;
+  product_id: string | null;
+  product_name: string;
+  quantity: number | string;
+  unit: string;
+  pieces_per_packet: number | null;
+  unit_rate: number | string;
+  amount: number | string;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  client_updated_at: number | string;
+  deleted_at: string | null;
+  updated_by_device?: string | null;
+}
+
+export interface DbUdhariPayment {
+  id: string;
+  date: string;
+  customer: string;
+  amount: number | string;
+  mode: string;
+  note: string | null;
+  ledger_entry_id: string;
+  created_at: string;
+  updated_at: string;
+  client_updated_at: number | string;
+  deleted_at: string | null;
+  updated_by_device?: string | null;
+}
+
+export interface DbLedgerSettings {
+  id: string;
+  cash_box_mode: string;
+  known_income_parties: string[] | null;
+  known_expense_labels: string[] | null;
+  known_udhari_customers: string[] | null;
+  updated_at: string;
+  client_updated_at: number | string;
+  updated_by_device?: string | null;
+}
+
+export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
+  const note = toOptionalString(row.note);
+  const udhariPaymentId = toOptionalString(row.udhari_payment_id);
+  return {
+    id: row.id,
+    date: row.date,
+    type: row.type === "expense" ? "expense" : "income",
+    party: row.party ?? "",
+    ...(note !== undefined ? { note } : {}),
+    amount: toFiniteNumber(row.amount, 0),
+    mode: row.mode === "upi" ? "upi" : "cash",
+    ...(udhariPaymentId !== undefined ? { udhariPaymentId } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+    deletedAt: row.deleted_at ?? null,
+  };
+}
+
+export function dbToDayRow(
+  row: DbDayReconciliation
+): SyncDayReconciliationRow {
+  const cashAddedSource: CashAddedSource | undefined =
+    row.cash_added_source === "pocket" || row.cash_added_source === "bank"
+      ? row.cash_added_source
+      : undefined;
+  const cashDepositedTarget: CashDepositedTarget | undefined =
+    row.cash_deposited_target === "owner" ||
+    row.cash_deposited_target === "bank" ||
+    row.cash_deposited_target === "reimburse"
+      ? row.cash_deposited_target
+      : undefined;
+  const note = toOptionalString(row.note);
+
+  return {
+    date: row.date,
+    openingCashOverride: toNullableNumber(row.opening_cash_override),
+    cashAdded: toFiniteNumber(row.cash_added, 0),
+    ...(cashAddedSource !== undefined ? { cashAddedSource } : {}),
+    cashDeposited: toFiniteNumber(row.cash_deposited, 0),
+    ...(cashDepositedTarget !== undefined ? { cashDepositedTarget } : {}),
+    actualCashCount: toNullableNumber(row.actual_cash_count),
+    ...(note !== undefined ? { note } : {}),
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+    deletedAt: row.deleted_at ?? null,
+  };
+}
+
+export function dbToProductRow(row: DbProduct): SyncProductRow {
+  const marathiName = toOptionalString(row.marathi_name);
+  const allowedUnits = Array.isArray(row.allowed_units)
+    ? row.allowed_units.filter(
+        (u): u is ProductUnit => u === "pkt" || u === "pc"
+      )
+    : [];
+  const normalizedAllowed: ProductUnit[] =
+    allowedUnits.length > 0 ? Array.from(new Set(allowedUnits)) : ["pkt", "pc"];
+  const defaultUnit: ProductUnit =
+    row.default_unit === "pc" || row.default_unit === "pkt"
+      ? normalizedAllowed.includes(row.default_unit)
+        ? row.default_unit
+        : normalizedAllowed[0]
+      : normalizedAllowed[0];
+  const piecesPerPacket = toOptionalNumber(row.pieces_per_packet);
+  const defaultPacketRate = toOptionalNumber(row.default_packet_rate);
+  const defaultPieceRate = toOptionalNumber(row.default_piece_rate);
+
+  return {
+    id: row.id,
+    name: row.name,
+    ...(marathiName !== undefined ? { marathiName } : {}),
+    defaultUnit,
+    allowedUnits: normalizedAllowed,
+    ...(piecesPerPacket !== undefined && piecesPerPacket > 0
+      ? { piecesPerPacket: Math.round(piecesPerPacket) }
+      : {}),
+    ...(defaultPacketRate !== undefined && defaultPacketRate >= 0
+      ? { defaultPacketRate }
+      : {}),
+    ...(defaultPieceRate !== undefined && defaultPieceRate >= 0
+      ? { defaultPieceRate }
+      : {}),
+    sortOrder: toFiniteNumber(row.sort_order, 0),
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+    deletedAt: row.deleted_at ?? null,
+  };
+}
+
+export function dbToOrderRow(row: DbUdhariOrder): SyncUdhariOrderRow {
+  const productId = toOptionalString(row.product_id);
+  const piecesPerPacket = toOptionalNumber(row.pieces_per_packet);
+  const note = toOptionalString(row.note);
+  return {
+    id: row.id,
+    date: row.date,
+    customer: row.customer,
+    ...(productId !== undefined ? { productId } : {}),
+    productName: row.product_name,
+    quantity: toFiniteNumber(row.quantity, 0),
+    unit: row.unit === "pc" ? "pc" : "pkt",
+    ...(piecesPerPacket !== undefined && piecesPerPacket > 0
+      ? { piecesPerPacket: Math.round(piecesPerPacket) }
+      : {}),
+    unitRate: toFiniteNumber(row.unit_rate, 0),
+    amount: toFiniteNumber(row.amount, 0),
+    ...(note !== undefined ? { note } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+    deletedAt: row.deleted_at ?? null,
+  };
+}
+
+export function dbToPaymentRow(row: DbUdhariPayment): SyncUdhariPaymentRow {
+  const note = toOptionalString(row.note);
+  return {
+    id: row.id,
+    date: row.date,
+    customer: row.customer,
+    amount: toFiniteNumber(row.amount, 0),
+    mode: row.mode === "upi" ? "upi" : "cash",
+    ...(note !== undefined ? { note } : {}),
+    ledgerEntryId: row.ledger_entry_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+    deletedAt: row.deleted_at ?? null,
+  };
+}
+
+export function dbToSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
+  const cashBoxMode: CashBoxMode =
+    row.cash_box_mode === "daily-zero" ||
+    row.cash_box_mode === "continuous" ||
+    row.cash_box_mode === "monthly-reset"
+      ? row.cash_box_mode
+      : "monthly-reset";
+  return {
+    cashBoxMode,
+    knownIncomeParties: Array.isArray(row.known_income_parties)
+      ? row.known_income_parties
+      : [],
+    knownExpenseLabels: Array.isArray(row.known_expense_labels)
+      ? row.known_expense_labels
+      : [],
+    knownUdhariCustomers: Array.isArray(row.known_udhari_customers)
+      ? row.known_udhari_customers
+      : [],
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+  };
+}

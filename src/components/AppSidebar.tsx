@@ -2,11 +2,17 @@
 
 import * as React from "react";
 import {
+  AlertCircle,
   BookOpen,
+  Cloud,
+  CloudOff,
   DatabaseBackup,
   Download,
   FileText,
+  HardDrive,
+  Lock,
   ReceiptText,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Upload,
@@ -24,6 +30,7 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { formatINR, formatWeekdayShort } from "@/lib/format";
 import { type DaySummary } from "@/types/ledger";
+import { type SyncBackend, type SyncStatus } from "@/types/sync";
 
 export type AppView = "daily" | "udhari" | "statements";
 
@@ -36,11 +43,30 @@ interface SidebarBodyProps {
   statementBadgeLabel: string;
   totalUdhariPending: number;
   recordedSummaries: DaySummary[];
+  syncStatus: SyncStatus;
+  syncBackend: SyncBackend | null;
+  lastSyncedAt: number | null;
+  pendingSyncCount: number;
+  pinRequired: boolean;
+  onManualSync: () => void;
+  onLockSession: () => void;
   onExportJSON: () => void;
   onImportJSON: (file: File) => void;
   onResetSample: () => void;
   onClearAll: () => void;
   onNavigate?: () => void;
+}
+
+function formatSyncTime(ts: number | null): string {
+  if (!ts) return "Not synced yet";
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(ts));
+  } catch {
+    return "Recently";
+  }
 }
 
 function SidebarBody({
@@ -52,6 +78,13 @@ function SidebarBody({
   statementBadgeLabel,
   totalUdhariPending,
   recordedSummaries,
+  syncStatus,
+  syncBackend,
+  lastSyncedAt,
+  pendingSyncCount,
+  pinRequired,
+  onManualSync,
+  onLockSession,
   onExportJSON,
   onImportJSON,
   onResetSample,
@@ -59,10 +92,50 @@ function SidebarBody({
   onNavigate,
 }: SidebarBodyProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const [syncOpen, setSyncOpen] = React.useState(false);
   const [backupOpen, setBackupOpen] = React.useState(false);
   const [confirmAction, setConfirmAction] = React.useState<"sample" | "clear" | null>(
     null
   );
+
+  const syncDisplay = React.useMemo(() => {
+    if (syncStatus === "syncing") {
+      return {
+        label: "Syncing…",
+        dotClass: "bg-udhari",
+        icon: <RefreshCw data-icon="inline-start" className="animate-spin text-muted-foreground" />,
+      };
+    }
+    if (syncStatus === "error") {
+      return {
+        label: "Sync error",
+        dotClass: "bg-expense",
+        icon: <AlertCircle data-icon="inline-start" className="text-expense" />,
+      };
+    }
+    if (syncStatus === "offline" || pendingSyncCount > 0) {
+      return {
+        label:
+          pendingSyncCount > 0
+            ? `Offline · ${pendingSyncCount}`
+            : "Offline",
+        dotClass: "bg-udhari",
+        icon: <CloudOff data-icon="inline-start" className="text-udhari" />,
+      };
+    }
+    if (syncBackend === "local") {
+      return {
+        label: "Local mode",
+        dotClass: "bg-muted-foreground",
+        icon: <HardDrive data-icon="inline-start" className="text-muted-foreground" />,
+      };
+    }
+    return {
+      label: "Synced",
+      dotClass: "bg-income",
+      icon: <Cloud data-icon="inline-start" className="text-income" />,
+    };
+  }, [syncStatus, syncBackend, pendingSyncCount]);
 
   const hasTodayRecorded =
     Boolean(todayISO) && recordedSummaries.some((d) => d.date === todayISO);
@@ -227,8 +300,85 @@ function SidebarBody({
         </div>
       </div>
 
-      {/* Bottom Backup Utility */}
-      <div className="border-t border-sidebar-border px-3 py-3">
+      {/* Bottom Sync & Backup Utility */}
+      <div className="flex flex-col gap-1 border-t border-sidebar-border px-3 py-2.5">
+        <Popover open={syncOpen} onOpenChange={setSyncOpen}>
+          <PopoverTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                <span className="flex items-center gap-2">
+                  {syncDisplay.icon}
+                  <span>{syncDisplay.label}</span>
+                </span>
+                <span
+                  className={cn("size-1.5 rounded-full", syncDisplay.dotClass)}
+                  aria-hidden="true"
+                />
+              </Button>
+            }
+          />
+          <PopoverContent align="start" side="top" className="w-60 p-2.5">
+            <PopoverHeader className="px-1 pb-1.5">
+              <PopoverTitle className="text-xs font-semibold">
+                {syncBackend === "supabase" ? "Supabase Cloud Sync" : "Local File Sync"}
+              </PopoverTitle>
+            </PopoverHeader>
+            <div className="flex flex-col gap-2 px-1 pb-2 text-[11px] text-muted-foreground">
+              <div className="flex items-center justify-between">
+                <span>Last synced</span>
+                <span className="num-tabular font-medium text-foreground">
+                  {formatSyncTime(lastSyncedAt)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Pending changes</span>
+                <span className="num-tabular font-medium text-foreground">
+                  {pendingSyncCount}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={syncStatus === "syncing"}
+                className="justify-start"
+                onClick={() => {
+                  onManualSync();
+                  setSyncOpen(false);
+                }}
+              >
+                <RefreshCw
+                  data-icon="inline-start"
+                  className={cn(syncStatus === "syncing" && "animate-spin")}
+                />
+                Sync Now
+              </Button>
+              {pinRequired && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="justify-start text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setSyncOpen(false);
+                    onLockSession();
+                  }}
+                >
+                  <Lock data-icon="inline-start" />
+                  Lock / Sign Out
+                </Button>
+              )}
+            </div>
+          </PopoverContent>
+        </Popover>
+
         <Popover
           open={backupOpen}
           onOpenChange={(nextOpen) => {

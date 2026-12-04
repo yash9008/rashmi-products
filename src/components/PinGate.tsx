@@ -1,0 +1,151 @@
+"use client";
+
+import * as React from "react";
+import { AlertCircle, BookOpen, Lock } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { submitBusinessPin } from "@/lib/sync-client";
+
+interface PinGateProps {
+  misconfigured?: boolean;
+  onUnlocked: () => void;
+}
+
+export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
+  const [pin, setPin] = React.useState("");
+  const [deviceLabel, setDeviceLabel] = React.useState("Web Browser");
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const pinInputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    if (!misconfigured) {
+      pinInputRef.current?.focus();
+    }
+  }, [misconfigured]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (misconfigured || submitting) return;
+    const trimmed = pin.trim();
+    if (!trimmed) {
+      setError("Enter your business PIN");
+      pinInputRef.current?.focus();
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+    const result = await submitBusinessPin(trimmed, deviceLabel);
+    setSubmitting(false);
+
+    if (!result.ok) {
+      setError(result.error);
+      setPin("");
+      requestAnimationFrame(() => pinInputRef.current?.focus());
+      return;
+    }
+
+    onUnlocked();
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10 text-foreground">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-xs">
+        <div className="flex items-center gap-3 pb-5">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
+            <BookOpen className="size-4" />
+          </div>
+          <div className="flex min-w-0 flex-col leading-tight">
+            <h1 className="text-[15px] font-semibold tracking-tight text-foreground">
+              Rashmi Products
+            </h1>
+            <p className="text-xs font-medium text-muted-foreground">
+              Daily Cash Tally
+            </p>
+          </div>
+        </div>
+
+        {misconfigured ? (
+          <div className="flex flex-col gap-3 rounded-lg border border-expense/30 bg-expense-soft/60 p-3.5 text-xs text-foreground">
+            <div className="flex items-center gap-2 font-semibold text-expense">
+              <AlertCircle className="size-4 shrink-0" />
+              <span>Business PIN not configured</span>
+            </div>
+            <p className="leading-relaxed text-body-ink">
+              Set <code className="rounded bg-card px-1 py-0.5 font-mono text-[11px]">APP_PIN</code> in your Vercel environment variables before using cloud sync in production.
+            </p>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="business-pin-input"
+                className="flex items-center gap-1.5 text-xs font-medium text-body-ink"
+              >
+                <Lock className="size-3.5 text-muted-foreground" />
+                <span>Business PIN</span>
+              </label>
+              <Input
+                ref={pinInputRef}
+                id="business-pin-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="current-password"
+                placeholder="Enter PIN"
+                value={pin}
+                onChange={(e) => {
+                  setPin(e.target.value);
+                  if (error) setError(null);
+                }}
+                disabled={submitting}
+                className="h-10 bg-card text-sm tracking-[0.2em] placeholder:tracking-normal"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="device-label-input"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Device label (optional)
+              </label>
+              <Input
+                id="device-label-input"
+                type="text"
+                maxLength={40}
+                placeholder="e.g. MacBook, Yash iPhone"
+                value={deviceLabel}
+                onChange={(e) => setDeviceLabel(e.target.value)}
+                disabled={submitting}
+                className="h-9 bg-card text-xs"
+              />
+            </div>
+
+            {error && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-lg border border-expense/30 bg-expense-soft/60 px-3 py-2 text-xs font-medium text-expense"
+              >
+                <AlertCircle className="size-3.5 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <Button
+              type="submit"
+              disabled={submitting}
+              className="h-10 w-full bg-foreground text-xs font-semibold text-background hover:bg-foreground/90"
+            >
+              {submitting ? "Unlocking…" : "Unlock Ledger"}
+            </Button>
+
+            <p className="text-center text-[11px] text-muted-foreground">
+              Stays signed in on this device for 90 days.
+            </p>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

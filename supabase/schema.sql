@@ -1,0 +1,146 @@
+-- Rashmi Products (Rojmel Cashbook) — Supabase Row-Level Sync Schema
+-- Idempotent script: safe to run in Supabase SQL Editor.
+
+-- 1. Daily Cashbook Entries
+create table if not exists public.ledger_entries (
+  id text primary key,
+  date text not null,
+  type text not null check (type in ('income', 'expense')),
+  party text not null default '',
+  note text,
+  amount numeric(12,2) not null check (amount > 0),
+  mode text not null default 'cash' check (mode in ('cash', 'upi')),
+  udhari_payment_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  client_updated_at bigint not null default 0,
+  deleted_at timestamptz,
+  updated_by_device text
+);
+
+create index if not exists idx_ledger_entries_date
+  on public.ledger_entries (date);
+
+create index if not exists idx_ledger_entries_updated_at
+  on public.ledger_entries (updated_at);
+
+create index if not exists idx_ledger_entries_udhari_payment_id
+  on public.ledger_entries (udhari_payment_id)
+  where udhari_payment_id is not null;
+
+-- 2. Per-Day Cashbox Reconciliation Records
+create table if not exists public.day_reconciliations (
+  date text primary key,
+  opening_cash_override numeric(12,2) check (opening_cash_override is null or opening_cash_override >= 0),
+  cash_added numeric(12,2) not null default 0 check (cash_added >= 0),
+  cash_added_source text check (cash_added_source is null or cash_added_source in ('pocket', 'bank')),
+  cash_deposited numeric(12,2) not null default 0 check (cash_deposited >= 0),
+  cash_deposited_target text check (cash_deposited_target is null or cash_deposited_target in ('owner', 'bank', 'reimburse')),
+  actual_cash_count numeric(12,2) check (actual_cash_count is null or actual_cash_count >= 0),
+  note text,
+  updated_at timestamptz not null default now(),
+  client_updated_at bigint not null default 0,
+  deleted_at timestamptz,
+  updated_by_device text
+);
+
+create index if not exists idx_day_reconciliations_updated_at
+  on public.day_reconciliations (updated_at);
+
+-- 3. Products Catalog
+create table if not exists public.products (
+  id text primary key,
+  name text not null,
+  marathi_name text,
+  default_unit text not null default 'pkt' check (default_unit in ('pkt', 'pc')),
+  allowed_units text[] not null default array['pkt','pc']::text[],
+  pieces_per_packet integer check (pieces_per_packet is null or pieces_per_packet > 0),
+  default_packet_rate numeric(12,2) check (default_packet_rate is null or default_packet_rate >= 0),
+  default_piece_rate numeric(12,2) check (default_piece_rate is null or default_piece_rate >= 0),
+  sort_order integer not null default 0,
+  updated_at timestamptz not null default now(),
+  client_updated_at bigint not null default 0,
+  deleted_at timestamptz,
+  updated_by_device text
+);
+
+create index if not exists idx_products_updated_at
+  on public.products (updated_at);
+
+-- 4. Udhari Credit Orders
+create table if not exists public.udhari_orders (
+  id text primary key,
+  date text not null,
+  customer text not null,
+  product_id text,
+  product_name text not null,
+  quantity numeric(12,3) not null check (quantity > 0),
+  unit text not null default 'pkt' check (unit in ('pkt', 'pc')),
+  pieces_per_packet integer check (pieces_per_packet is null or pieces_per_packet > 0),
+  unit_rate numeric(12,2) not null default 0 check (unit_rate >= 0),
+  amount numeric(12,2) not null check (amount > 0),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  client_updated_at bigint not null default 0,
+  deleted_at timestamptz,
+  updated_by_device text
+);
+
+create index if not exists idx_udhari_orders_date
+  on public.udhari_orders (date);
+
+create index if not exists idx_udhari_orders_customer
+  on public.udhari_orders (customer);
+
+create index if not exists idx_udhari_orders_updated_at
+  on public.udhari_orders (updated_at);
+
+-- 5. Udhari Credit Payments (linked to ledger_entries)
+create table if not exists public.udhari_payments (
+  id text primary key,
+  date text not null,
+  customer text not null,
+  amount numeric(12,2) not null check (amount > 0),
+  mode text not null default 'cash' check (mode in ('cash', 'upi')),
+  note text,
+  ledger_entry_id text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  client_updated_at bigint not null default 0,
+  deleted_at timestamptz,
+  updated_by_device text
+);
+
+create index if not exists idx_udhari_payments_date
+  on public.udhari_payments (date);
+
+create index if not exists idx_udhari_payments_customer
+  on public.udhari_payments (customer);
+
+create index if not exists idx_udhari_payments_ledger_entry_id
+  on public.udhari_payments (ledger_entry_id);
+
+create index if not exists idx_udhari_payments_updated_at
+  on public.udhari_payments (updated_at);
+
+-- 6. Ledger Global Settings & Known Autocomplete Lists (1-row singleton)
+create table if not exists public.ledger_settings (
+  id text primary key default 'default' check (id = 'default'),
+  cash_box_mode text not null default 'monthly-reset' check (cash_box_mode in ('monthly-reset', 'continuous', 'daily-zero')),
+  known_income_parties text[] not null default '{}'::text[],
+  known_expense_labels text[] not null default '{}'::text[],
+  known_udhari_customers text[] not null default '{}'::text[],
+  updated_at timestamptz not null default now(),
+  client_updated_at bigint not null default 0,
+  updated_by_device text
+);
+
+-- Enable Row Level Security with no anon/authenticated policies:
+-- Only the Next.js server using SUPABASE_SERVICE_ROLE_KEY may access these tables.
+alter table public.ledger_entries enable row level security;
+alter table public.day_reconciliations enable row level security;
+alter table public.products enable row level security;
+alter table public.udhari_orders enable row level security;
+alter table public.udhari_payments enable row level security;
+alter table public.ledger_settings enable row level security;

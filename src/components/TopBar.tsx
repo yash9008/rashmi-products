@@ -6,8 +6,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudOff,
   Menu,
   Printer,
+  RefreshCw,
   Search,
   SlidersHorizontal,
 } from "lucide-react";
@@ -36,6 +39,7 @@ import {
   type AvailableMonthSummary,
   type MonthlyStatement,
 } from "@/types/ledger";
+import { type SyncStatus } from "@/types/sync";
 
 interface TopBarProps {
   activeView: AppView;
@@ -51,6 +55,9 @@ interface TopBarProps {
   onSearchChange: (value: string) => void;
   hasCashShortfall: boolean;
   countVariance: number | null;
+  syncStatus: SyncStatus;
+  pendingSyncCount: number;
+  onManualSync: () => void;
   onOpenMobileSidebar: () => void;
   onSelectDate: (date: string) => void;
   onShiftDate: (delta: number) => void;
@@ -74,6 +81,9 @@ export function TopBar({
   onSearchChange,
   hasCashShortfall,
   countVariance,
+  syncStatus,
+  pendingSyncCount,
+  onManualSync,
   onOpenMobileSidebar,
   onSelectDate,
   onShiftDate,
@@ -183,6 +193,33 @@ export function TopBar({
 
       {activeView === "daily" && (
         <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={
+              syncStatus === "syncing"
+                ? "Syncing ledger"
+                : pendingSyncCount > 0
+                  ? `Sync now (${pendingSyncCount} pending)`
+                  : "Sync ledger now"
+            }
+            onClick={onManualSync}
+            className="relative md:hidden"
+          >
+            {syncStatus === "syncing" ? (
+              <RefreshCw className="size-3.5 animate-spin text-muted-foreground" />
+            ) : syncStatus === "offline" || syncStatus === "error" || pendingSyncCount > 0 ? (
+              <CloudOff
+                className={cn(
+                  "size-3.5",
+                  syncStatus === "error" ? "text-expense" : "text-udhari"
+                )}
+              />
+            ) : (
+              <Cloud className="size-3.5 text-income" />
+            )}
+          </Button>
           <div className="flex items-center rounded-lg border border-border bg-card shadow-2xs">
             <Button
               type="button"

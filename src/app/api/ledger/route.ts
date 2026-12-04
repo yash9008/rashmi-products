@@ -1,35 +1,26 @@
-import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { connection } from "next/server";
 import { getStoreFreshness, normalizeStore } from "@/lib/storage";
+import { NO_STORE_HEADERS, requireSyncAuth } from "@/lib/server/auth";
+import {
+  readFullStoreFromBackend,
+  replaceFullStoreInBackend,
+} from "@/lib/server/sync-store";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const LEDGER_PATH = path.join(DATA_DIR, "ledger.json");
-const NO_STORE_HEADERS = { "cache-control": "no-store" } as const;
-
-let writeQueue: Promise<void> = Promise.resolve();
-
-function withWriteLock<T>(task: () => Promise<T>): Promise<T> {
-  const run = writeQueue.then(task, task);
-  writeQueue = run.then(
-    () => undefined,
-    () => undefined
-  );
-  return run;
-}
-
-export async function GET() {
+export async function GET(request: Request) {
   await connection();
 
+  const auth = await requireSyncAuth(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   try {
-    const raw = await fs.readFile(LEDGER_PATH, "utf8");
-    const parsed = normalizeStore(JSON.parse(raw));
-    return Response.json({ store: parsed }, { status: 200, headers: NO_STORE_HEADERS });
+    const store = await readFullStoreFromBackend();
+    return Response.json(
+      { store },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
   } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
-      return Response.json({ store: null }, { status: 200, headers: NO_STORE_HEADERS });
-    }
     console.error("[api/ledger] Failed to read ledger:", err);
     return Response.json(
       { error: "Failed to read ledger" },
@@ -39,6 +30,11 @@ export async function GET() {
 }
 
 async function handleSave(request: Request) {
+  const auth = await requireSyncAuth(request);
+  if (!auth.ok) {
+    return auth.response;
+  }
+
   try {
     const body = await request.json();
     const candidate =
@@ -51,48 +47,28 @@ async function handleSave(request: Request) {
       );
     }
 
-    return await withWriteLock(async () => {
-      let existing = null;
-      try {
-        const raw = await fs.readFile(LEDGER_PATH, "utf8");
-        existing = normalizeStore(JSON.parse(raw));
-      } catch (readErr) {
-        if ((readErr as NodeJS.ErrnoException)?.code !== "ENOENT") {
-          throw readErr;
-        }
-      }
+    if (
+      typeof parsed.updatedAt !== "number" ||
+      !Number.isFinite(parsed.updatedAt)
+    ) {
+      parsed.updatedAt = Math.max(Date.now(), getStoreFreshness(parsed));
+    }
 
-      if (
-        existing &&
-        typeof existing.updatedAt === "number" &&
-        typeof parsed.updatedAt === "number" &&
-        parsed.updatedAt < existing.updatedAt
-      ) {
-        return Response.json(
-          { error: "Stale ledger snapshot", store: existing },
-          { status: 409, headers: NO_STORE_HEADERS }
-        );
-      }
-
-      if (typeof parsed.updatedAt !== "number" || !Number.isFinite(parsed.updatedAt)) {
-        parsed.updatedAt = Math.max(Date.now(), getStoreFreshness(parsed));
-      }
-
-      await fs.mkdir(DATA_DIR, { recursive: true });
-      const tmpPath = `${LEDGER_PATH}.${process.pid}.${crypto.randomUUID()}.tmp`;
-      try {
-        await fs.writeFile(tmpPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
-        await fs.rename(tmpPath, LEDGER_PATH);
-      } catch (writeErr) {
-        await fs.unlink(tmpPath).catch(() => {});
-        throw writeErr;
-      }
-
+    const result = await replaceFullStoreInBackend(
+      parsed,
+      auth.deviceLabel ?? "web"
+    );
+    if (!result.ok) {
       return Response.json(
-        { ok: true, updatedAt: parsed.updatedAt },
-        { status: 200, headers: NO_STORE_HEADERS }
+        { error: "Stale ledger snapshot", store: result.existing },
+        { status: 409, headers: NO_STORE_HEADERS }
       );
-    });
+    }
+
+    return Response.json(
+      { ok: true, updatedAt: result.updatedAt },
+      { status: 200, headers: NO_STORE_HEADERS }
+    );
   } catch (err) {
     if (err instanceof SyntaxError) {
       return Response.json(

@@ -6,6 +6,7 @@ import { AppSidebar, type AppView } from "@/components/AppSidebar";
 import { CashMetricStrip } from "@/components/CashMetricStrip";
 import { LedgerWorkspace } from "@/components/LedgerWorkspace";
 import { MonthlyStatementView } from "@/components/MonthlyStatementView";
+import { PinGate } from "@/components/PinGate";
 import { ReconcileSheet } from "@/components/ReconcileSheet";
 import { TopBar } from "@/components/TopBar";
 import {
@@ -37,18 +38,27 @@ import {
   createSampleStore,
   DEFAULT_EXPENSE_LABELS,
   DEFAULT_INCOME_PARTIES,
-  fetchServerStore,
-  flushServerStoreOnUnload,
-  getStoreFreshness,
   loadLocalStoreRaw,
   normalizeStore,
-  persistServerStore,
-  readSyncMeta,
-  resolveHydratedStore,
   saveStore,
   stampStore,
   STORAGE_KEY,
 } from "@/lib/storage";
+import {
+  createSyncOp,
+  enqueueOutboxOps,
+  fetchAuthSession,
+  flushOutboxOnUnload,
+  getOrCreateDeviceId,
+  logoutSession,
+  pullSyncDelta,
+  pushOutboxBatch,
+  readClientSyncMeta,
+  readOutbox,
+  writeClientSyncMeta,
+  writeOutbox,
+} from "@/lib/sync-client";
+import { mergeSyncPullIntoStore } from "@/lib/sync-merge";
 import {
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
@@ -66,8 +76,16 @@ import {
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
+import {
+  type SyncBackend,
+  type SyncOperation,
+  type SyncStatus,
+} from "@/types/sync";
 
 const RETRY_DELAYS_MS = [500, 1500, 3000] as const;
+const POLL_INTERVAL_MS = 30_000;
+
+type AuthState = "checking" | "locked" | "misconfigured" | "unlocked";
 
 function prependUniqueLabel(list: string[], value: string): string[] {
   const trimmed = value.trim();
@@ -90,6 +108,12 @@ function extractUdhariPaymentNote(entryNote?: string): string | undefined {
 }
 
 export default function DailyCashTallyPage() {
+  const [authState, setAuthState] = React.useState<AuthState>("checking");
+  const [pinRequired, setPinRequired] = React.useState(false);
+  const [syncBackend, setSyncBackend] = React.useState<SyncBackend | null>(null);
+  const [syncStatus, setSyncStatus] = React.useState<SyncStatus>("idle");
+  const [lastSyncedAt, setLastSyncedAt] = React.useState<number | null>(null);
+  const [pendingSyncCount, setPendingSyncCount] = React.useState(0);
   const [hydrated, setHydrated] = React.useState(false);
   const [store, setStore] = React.useState<LedgerStore>(() => createSampleStore());
   const [activeView, setActiveView] = React.useState<AppView>("daily");
@@ -121,184 +145,397 @@ export default function DailyCashTallyPage() {
   const incomeInputRef = React.useRef<HTMLInputElement>(null);
   const expenseInputRef = React.useRef<HTMLInputElement>(null);
   const storeRef = React.useRef<LedgerStore>(store);
-  const pendingSaveRef = React.useRef<LedgerStore | null>(null);
-  const savingRef = React.useRef(false);
+  const deviceIdRef = React.useRef<string>("web");
+  const syncInFlightRef = React.useRef(false);
+  const resyncRequestedRef = React.useRef(false);
+  const debounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const retryTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = React.useRef(0);
+  const syncFnRef = React.useRef<
+    ((opts?: { pullAfter?: boolean; manual?: boolean }) => Promise<void>) | null
+  >(null);
 
-  const enqueueServerSave = React.useCallback((snapshot: LedgerStore) => {
-    pendingSaveRef.current = snapshot;
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
+  const syncOutboxAndPull = React.useCallback(
+    async (opts?: { pullAfter?: boolean; manual?: boolean }) => {
+      if (syncInFlightRef.current) {
+        resyncRequestedRef.current = true;
+        return;
+      }
 
-    async function flushQueue() {
-      if (savingRef.current) return;
-      savingRef.current = true;
+      syncInFlightRef.current = true;
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      setSyncStatus("syncing");
+
+      let keepRetrying = false;
+      let shouldPull = Boolean(opts?.pullAfter);
+      let isManual = Boolean(opts?.manual);
+
       try {
-        while (pendingSaveRef.current) {
-          const target = pendingSaveRef.current;
-          pendingSaveRef.current = null;
+        while (true) {
+          resyncRequestedRef.current = false;
+          const deviceId = deviceIdRef.current || getOrCreateDeviceId();
+          deviceIdRef.current = deviceId;
 
-          const result = await persistServerStore(target);
-          if (result.ok) {
-            retryCountRef.current = 0;
-            if (!pendingSaveRef.current) {
-              saveStore(storeRef.current, { dirty: false });
+          // 1. Push any queued local operations
+          const currentOutbox = readOutbox();
+          if (currentOutbox.length > 0) {
+            const pushRes = await pushOutboxBatch(currentOutbox, deviceId);
+            if (!pushRes.ok) {
+              if (pushRes.unauthorized) {
+                writeClientSyncMeta({ wasAuthenticated: false });
+                setAuthState("locked");
+                setSyncStatus("error");
+                return;
+              }
+              if (pushRes.status && pushRes.status >= 400 && pushRes.status < 500) {
+                setSyncStatus("error");
+                toast.error(pushRes.error || "Sync rejected by server");
+                return;
+              }
+              setSyncStatus("offline");
+              keepRetrying = true;
+              if (isManual) {
+                toast.error("Offline — changes saved in browser and queued to sync");
+              }
+              return;
             }
+
+            const pushedIds = new Set(currentOutbox.map((op) => op.opId));
+            const latestOutbox = readOutbox();
+            const remaining = latestOutbox.filter((op) => !pushedIds.has(op.opId));
+            writeOutbox(remaining);
+            setPendingSyncCount(remaining.length);
+            retryCountRef.current = 0;
+
+            const nowMs = Date.now();
+            setLastSyncedAt(nowMs);
+            setSyncBackend(pushRes.data.backend);
+            writeClientSyncMeta({
+              lastSyncedAt: nowMs,
+              backend: pushRes.data.backend,
+            });
+            saveStore(storeRef.current, { dirty: remaining.length > 0 });
+          }
+
+          // 2. Pull remote updates if requested
+          if (shouldPull) {
+            const meta = readClientSyncMeta();
+            const pullRes = await pullSyncDelta(meta.cursor);
+            if (!pullRes.ok) {
+              if (pullRes.unauthorized) {
+                writeClientSyncMeta({ wasAuthenticated: false });
+                setAuthState("locked");
+                setSyncStatus("error");
+                return;
+              }
+              setSyncStatus(readOutbox().length > 0 ? "offline" : "error");
+              if (isManual) {
+                toast.error("Could not reach server to refresh");
+              }
+              return;
+            }
+
+            const { data } = pullRes;
+            const hasChanges =
+              data.mode === "full" ||
+              data.changes.ledgerEntries.length > 0 ||
+              data.changes.dayReconciliations.length > 0 ||
+              data.changes.products.length > 0 ||
+              data.changes.udhariOrders.length > 0 ||
+              data.changes.udhariPayments.length > 0 ||
+              data.changes.settings !== null;
+
+            if (hasChanges) {
+              const pendingAfterPush = readOutbox();
+              const merged = mergeSyncPullIntoStore(
+                storeRef.current,
+                data,
+                pendingAfterPush
+              );
+              storeRef.current = merged;
+              setStore(merged);
+              saveStore(merged, { dirty: pendingAfterPush.length > 0 });
+            }
+
+            const nowMs = Date.now();
+            setLastSyncedAt(nowMs);
+            setSyncBackend(data.backend);
+            writeClientSyncMeta({
+              cursor: data.cursor,
+              lastSyncedAt: nowMs,
+              backend: data.backend,
+              wasAuthenticated: true,
+            });
+          }
+
+          if (resyncRequestedRef.current || readOutbox().length > 0) {
+            shouldPull = false;
+            isManual = false;
             continue;
           }
+          break;
+        }
 
-          if (result.conflict && result.serverStore) {
-            if (
-              getStoreFreshness(result.serverStore) >
-              getStoreFreshness(storeRef.current)
-            ) {
-              storeRef.current = result.serverStore;
-              setStore(result.serverStore);
-              saveStore(result.serverStore, { dirty: false });
-              toast.warning(
-                "Synced newer data from another tab or device — please verify your last entry"
-              );
-            }
-            pendingSaveRef.current = null;
-            retryCountRef.current = 0;
-            break;
-          }
-
-          pendingSaveRef.current ??= target;
+        const remainingCount = readOutbox().length;
+        setPendingSyncCount(remainingCount);
+        setSyncStatus(remainingCount > 0 ? "offline" : "synced");
+        if (isManual && remainingCount === 0) {
+          toast.success("Ledger synced");
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        if (keepRetrying) {
           if (retryCountRef.current < RETRY_DELAYS_MS.length) {
             const delay = RETRY_DELAYS_MS[retryCountRef.current];
             retryCountRef.current += 1;
             retryTimerRef.current = setTimeout(() => {
               retryTimerRef.current = null;
-              if (pendingSaveRef.current) {
-                void flushQueue();
+              if (readOutbox().length > 0) {
+                void syncFnRef.current?.({ pullAfter: true });
               }
             }, delay);
           } else {
             retryCountRef.current = 0;
-            toast.error("Saved in browser — couldn't reach local server yet");
           }
-          break;
         }
-      } finally {
-        savingRef.current = false;
       }
-    }
-
-    if (!savingRef.current) {
-      void flushQueue();
-    }
-  }, []);
-
-  const applyStoreChange = React.useCallback(
-    (updater: (prev: LedgerStore) => LedgerStore) => {
-      const current = storeRef.current;
-      const next = updater(current);
-      if (next === current) return;
-      const stamped = stampStore(next, current.updatedAt ?? 0);
-      storeRef.current = stamped;
-      saveStore(stamped, { dirty: true });
-      setStore(stamped);
-      void enqueueServerSave(stamped);
     },
-    [enqueueServerSave]
+    []
   );
 
   React.useEffect(() => {
-    let cancelled = false;
+    syncFnRef.current = syncOutboxAndPull;
+  }, [syncOutboxAndPull]);
 
-    async function hydrate() {
-      const today = getTodayISO();
-      const localStore = loadLocalStoreRaw();
-      const syncMeta = readSyncMeta();
-      const serverStore = await fetchServerStore();
-      if (cancelled) return;
+  const commitMutation = React.useCallback(
+    (
+      updater: (prev: LedgerStore) => LedgerStore,
+      ops: SyncOperation[],
+      opts?: { debounceMs?: number }
+    ) => {
+      const current = storeRef.current;
+      const next = updater(current);
+      if (next === current) return;
 
-      const { store: resolved, needsServerSync } = resolveHydratedStore(
-        serverStore,
-        localStore,
-        syncMeta
+      const maxOpTs = ops.reduce(
+        (max, op) => Math.max(max, op.clientTs),
+        current.updatedAt ?? 0
       );
+      const stamped = stampStore(next, maxOpTs - 1);
+      storeRef.current = stamped;
+      saveStore(stamped, { dirty: true });
+      setStore(stamped);
 
-      storeRef.current = resolved;
-      setTodayISO(today);
-      setStore(resolved);
-      saveStore(resolved, { dirty: needsServerSync });
-      setSelectedDate(today);
-      setStatementMode("monthly");
-      setStatementMonth(getCurrentYearMonth(today));
-      setCustomEnd(today);
-      setCustomStart(shiftDate(today, -2));
-      setHydrated(true);
+      const nextOutbox = enqueueOutboxOps(ops);
+      setPendingSyncCount(nextOutbox.length);
 
-      if (needsServerSync) {
-        void enqueueServerSave(resolved);
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+
+      const debounceMs = opts?.debounceMs ?? 0;
+      if (debounceMs > 0) {
+        debounceTimerRef.current = setTimeout(() => {
+          debounceTimerRef.current = null;
+          void syncOutboxAndPull({ pullAfter: false });
+        }, debounceMs);
+      } else {
+        void syncOutboxAndPull({ pullAfter: false });
+      }
+    },
+    [syncOutboxAndPull]
+  );
+
+  const initializeWorkspaceDates = React.useCallback((today: string) => {
+    setTodayISO(today);
+    setSelectedDate(today);
+    setStatementMode("monthly");
+    setStatementMonth(getCurrentYearMonth(today));
+    setCustomEnd(today);
+    setCustomStart(shiftDate(today, -2));
+  }, []);
+
+  const hydrateAndSync = React.useCallback(async () => {
+    deviceIdRef.current = getOrCreateDeviceId();
+    const today = getTodayISO();
+    const localStore = loadLocalStoreRaw();
+    const clientMeta = readClientSyncMeta();
+    const outbox = readOutbox();
+
+    const session = await fetchAuthSession();
+    setPendingSyncCount(outbox.length);
+    setLastSyncedAt(clientMeta.lastSyncedAt);
+
+    // Server unreachable — allow offline access only if device previously authenticated (or local mode)
+    if (!session) {
+      if (
+        (clientMeta.wasAuthenticated || clientMeta.backend === "local") &&
+        localStore
+      ) {
+        storeRef.current = localStore;
+        setStore(localStore);
+        setSyncBackend(clientMeta.backend);
+        setSyncStatus("offline");
+        setAuthState("unlocked");
+        initializeWorkspaceDates(today);
+        setHydrated(true);
+        return;
+      }
+      setSyncStatus("offline");
+      setAuthState("locked");
+      return;
+    }
+
+    setPinRequired(session.pinRequired);
+    setSyncBackend(session.backend);
+
+    if (session.misconfigured) {
+      setAuthState("misconfigured");
+      return;
+    }
+
+    if (session.pinRequired && !session.authenticated) {
+      setAuthState("locked");
+      return;
+    }
+
+    // Authenticated (or PIN not required in local mode)
+    setAuthState("unlocked");
+    const backendChanged =
+      clientMeta.backend !== null && clientMeta.backend !== session.backend;
+    let effectiveCursor = backendChanged ? null : clientMeta.cursor;
+    writeClientSyncMeta({
+      wasAuthenticated: true,
+      backend: session.backend,
+      ...(backendChanged ? { cursor: null } : {}),
+    });
+
+    // Push any pending outbox items before pulling
+    let pushFailedOffline = false;
+    if (outbox.length > 0) {
+      const pushRes = await pushOutboxBatch(outbox, deviceIdRef.current);
+      if (pushRes.ok) {
+        const pushedIds = new Set(outbox.map((op) => op.opId));
+        const remaining = readOutbox().filter((op) => !pushedIds.has(op.opId));
+        writeOutbox(remaining);
+        setPendingSyncCount(remaining.length);
+      } else if (pushRes.unauthorized) {
+        writeClientSyncMeta({ wasAuthenticated: false });
+        setAuthState("locked");
+        return;
+      } else {
+        pushFailedOffline = true;
       }
     }
 
-    void hydrate();
-    return () => {
-      cancelled = true;
-    };
-  }, [enqueueServerSave]);
+    const pullRes = await pullSyncDelta(effectiveCursor);
+    if (!pullRes.ok && pullRes.unauthorized) {
+      writeClientSyncMeta({ wasAuthenticated: false });
+      setAuthState("locked");
+      return;
+    }
+
+    if (pullRes.ok) {
+      const pullData = pullRes.data;
+      const pendingNow = readOutbox();
+
+      // If local store existed before full-pull cursor, verify empty state carefully
+      let resolved: LedgerStore;
+      if (pullData.isEmpty && pendingNow.length === 0) {
+        if (pullData.backend === "local") {
+          const initialLocal =
+            localStore ?? stampStore(createSampleStore());
+          resolved = initialLocal;
+          const seedOp = createSyncOp("replace_store", { store: initialLocal });
+          const seedRes = await pushOutboxBatch([seedOp], deviceIdRef.current);
+          if (seedRes.ok) {
+            effectiveCursor = seedRes.data.cursor;
+          }
+        } else {
+          // Brand-new empty Supabase DB: start clean rather than seeding fake 28 Nov sample
+          resolved = createEmptyStore();
+        }
+      } else {
+        resolved = mergeSyncPullIntoStore(localStore, pullData, pendingNow);
+        effectiveCursor = pullData.cursor;
+      }
+
+      storeRef.current = resolved;
+      setStore(resolved);
+      saveStore(resolved, { dirty: pendingNow.length > 0 });
+      const nowMs = Date.now();
+      setLastSyncedAt(nowMs);
+      setPendingSyncCount(pendingNow.length);
+      setSyncStatus(
+        pushFailedOffline || pendingNow.length > 0 ? "offline" : "synced"
+      );
+      writeClientSyncMeta({
+        cursor: effectiveCursor,
+        lastSyncedAt: nowMs,
+        backend: pullData.backend,
+        wasAuthenticated: true,
+      });
+    } else if (localStore) {
+      storeRef.current = localStore;
+      setStore(localStore);
+      setSyncStatus("offline");
+    } else {
+      const empty = createEmptyStore();
+      storeRef.current = empty;
+      setStore(empty);
+      setSyncStatus("offline");
+    }
+
+    initializeWorkspaceDates(today);
+    setHydrated(true);
+  }, [initializeWorkspaceDates]);
 
   React.useEffect(() => {
-    if (!hydrated) return;
-    let cancelled = false;
+    const timer = setTimeout(() => {
+      void hydrateAndSync();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [hydrateAndSync]);
 
-    const flushIfDirty = () => {
-      if (
-        pendingSaveRef.current ||
-        savingRef.current ||
-        readSyncMeta().dirty
-      ) {
-        flushServerStoreOnUnload(storeRef.current);
+  React.useEffect(() => {
+    if (!hydrated || authState !== "unlocked") return;
+
+    const flushIfPending = () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      const pending = readOutbox();
+      if (pending.length > 0) {
+        flushOutboxOnUnload(pending, deviceIdRef.current);
       }
     };
 
-    const resyncOnActive = async () => {
+    const resyncOnActive = () => {
       const currentToday = getTodayISO();
       setTodayISO((prev) => (prev === currentToday ? prev : currentToday));
-
-      if (pendingSaveRef.current || readSyncMeta().dirty) {
-        void enqueueServerSave(pendingSaveRef.current ?? storeRef.current);
-        return;
-      }
-
-      const serverStore = await fetchServerStore();
-      if (cancelled || !serverStore) return;
-      if (pendingSaveRef.current || readSyncMeta().dirty) return;
-      if (getStoreFreshness(serverStore) > getStoreFreshness(storeRef.current)) {
-        storeRef.current = serverStore;
-        setStore(serverStore);
-        saveStore(serverStore, { dirty: false });
-      }
+      void syncOutboxAndPull({ pullAfter: true });
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
-        flushIfDirty();
+        flushIfPending();
       } else if (document.visibilityState === "visible") {
-        void resyncOnActive();
+        resyncOnActive();
       }
-    };
-
-    const handleFocusOrOnline = () => {
-      void resyncOnActive();
     };
 
     const handleStorage = (e: StorageEvent) => {
       if (e.key !== STORAGE_KEY || !e.newValue) return;
       try {
         const parsed = normalizeStore(JSON.parse(e.newValue));
-        if (
-          parsed &&
-          getStoreFreshness(parsed) > getStoreFreshness(storeRef.current)
-        ) {
-          pendingSaveRef.current = null;
+        if (parsed && (parsed.updatedAt ?? 0) > (storeRef.current.updatedAt ?? 0)) {
           storeRef.current = parsed;
           setStore(parsed);
         }
@@ -307,25 +544,38 @@ export default function DailyCashTallyPage() {
       }
     };
 
-    window.addEventListener("pagehide", flushIfDirty);
+    const pollTimer = setInterval(() => {
+      if (
+        document.visibilityState === "visible" &&
+        (typeof navigator === "undefined" || navigator.onLine)
+      ) {
+        void syncOutboxAndPull({ pullAfter: true });
+      }
+    }, POLL_INTERVAL_MS);
+
+    window.addEventListener("pagehide", flushIfPending);
     document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("focus", handleFocusOrOnline);
-    window.addEventListener("online", handleFocusOrOnline);
+    window.addEventListener("focus", resyncOnActive);
+    window.addEventListener("online", resyncOnActive);
     window.addEventListener("storage", handleStorage);
 
     return () => {
-      cancelled = true;
+      clearInterval(pollTimer);
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
       }
-      window.removeEventListener("pagehide", flushIfDirty);
+      window.removeEventListener("pagehide", flushIfPending);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      window.removeEventListener("focus", handleFocusOrOnline);
-      window.removeEventListener("online", handleFocusOrOnline);
+      window.removeEventListener("focus", resyncOnActive);
+      window.removeEventListener("online", resyncOnActive);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [hydrated, enqueueServerSave]);
+  }, [hydrated, authState, syncOutboxAndPull]);
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -489,21 +739,47 @@ export default function DailyCashTallyPage() {
       createdAt: new Date().toISOString(),
     };
 
-    applyStoreChange((prev) => {
-      const existing = prev.days[targetDate] ?? createBlankDayRecord(targetDate);
-      const nextParties =
-        type === "income" && party
-          ? prependUniqueLabel(prev.knownIncomeParties, party)
-          : prev.knownIncomeParties;
-      const nextLabels =
-        type === "expense" && party
-          ? prependUniqueLabel(prev.knownExpenseLabels, party)
-          : prev.knownExpenseLabels;
+    const current = storeRef.current;
+    const nextParties =
+      type === "income" && party
+        ? prependUniqueLabel(current.knownIncomeParties, party)
+        : current.knownIncomeParties;
+    const nextLabels =
+      type === "expense" && party
+        ? prependUniqueLabel(current.knownExpenseLabels, party)
+        : current.knownExpenseLabels;
 
+    const ops: SyncOperation[] = [
+      createSyncOp("upsert_entry", { date: targetDate, entry: newEntry }),
+    ];
+    if (
+      nextParties !== current.knownIncomeParties ||
+      nextLabels !== current.knownExpenseLabels
+    ) {
+      ops.push(
+        createSyncOp("update_settings", {
+          ...(nextParties !== current.knownIncomeParties
+            ? { knownIncomeParties: nextParties }
+            : {}),
+          ...(nextLabels !== current.knownExpenseLabels
+            ? { knownExpenseLabels: nextLabels }
+            : {}),
+        })
+      );
+    }
+
+    commitMutation((prev) => {
+      const existing = prev.days[targetDate] ?? createBlankDayRecord(targetDate);
       return {
         ...prev,
-        knownIncomeParties: nextParties,
-        knownExpenseLabels: nextLabels,
+        knownIncomeParties:
+          type === "income" && party
+            ? prependUniqueLabel(prev.knownIncomeParties, party)
+            : prev.knownIncomeParties,
+        knownExpenseLabels:
+          type === "expense" && party
+            ? prependUniqueLabel(prev.knownExpenseLabels, party)
+            : prev.knownExpenseLabels,
         days: {
           ...prev.days,
           [targetDate]: {
@@ -512,7 +788,7 @@ export default function DailyCashTallyPage() {
           },
         },
       };
-    });
+    }, ops);
   };
 
   const handleUpdateEntry = (
@@ -520,55 +796,94 @@ export default function DailyCashTallyPage() {
     patch: { party: string; note?: string; amount: number; mode: PaymentMode }
   ) => {
     const targetDate = selectedDate;
-    applyStoreChange((prev) => {
+    const current = storeRef.current;
+    const existingDay = current.days[targetDate];
+    if (!existingDay) return;
+    const target = existingDay.entries.find((e) => e.id === id);
+    if (!target) return;
+
+    const isUdhariLinked = Boolean(target.udhariPaymentId);
+    const effectiveParty = isUdhariLinked ? target.party : patch.party;
+    const updatedEntry: LedgerEntry = {
+      ...target,
+      ...patch,
+      party: effectiveParty,
+    };
+    const linkedPayment = target.udhariPaymentId
+      ? current.udhariPayments.find((p) => p.id === target.udhariPaymentId)
+      : undefined;
+    const updatedLinkedPayment = linkedPayment
+      ? {
+          ...linkedPayment,
+          amount: patch.amount,
+          mode: patch.mode,
+          note: extractUdhariPaymentNote(patch.note),
+        }
+      : undefined;
+
+    const nextParties =
+      target.type === "income" && effectiveParty
+        ? prependUniqueLabel(current.knownIncomeParties, effectiveParty)
+        : current.knownIncomeParties;
+    const nextLabels =
+      target.type === "expense" && effectiveParty
+        ? prependUniqueLabel(current.knownExpenseLabels, effectiveParty)
+        : current.knownExpenseLabels;
+
+    const ops: SyncOperation[] = [
+      createSyncOp("upsert_entry", {
+        date: targetDate,
+        entry: updatedEntry,
+        ...(updatedLinkedPayment
+          ? { linkedUdhariPayment: updatedLinkedPayment }
+          : {}),
+      }),
+    ];
+    if (
+      nextParties !== current.knownIncomeParties ||
+      nextLabels !== current.knownExpenseLabels
+    ) {
+      ops.push(
+        createSyncOp("update_settings", {
+          ...(nextParties !== current.knownIncomeParties
+            ? { knownIncomeParties: nextParties }
+            : {}),
+          ...(nextLabels !== current.knownExpenseLabels
+            ? { knownExpenseLabels: nextLabels }
+            : {}),
+        })
+      );
+    }
+
+    commitMutation((prev) => {
       const existing = prev.days[targetDate];
       if (!existing) return prev;
-      const target = existing.entries.find((e) => e.id === id);
-      if (!target) return prev;
-
-      const isUdhariLinked = Boolean(target.udhariPaymentId);
-      const effectiveParty = isUdhariLinked ? target.party : patch.party;
-
-      const nextParties =
-        target.type === "income" && effectiveParty
-          ? prependUniqueLabel(prev.knownIncomeParties, effectiveParty)
-          : prev.knownIncomeParties;
-      const nextLabels =
-        target.type === "expense" && effectiveParty
-          ? prependUniqueLabel(prev.knownExpenseLabels, effectiveParty)
-          : prev.knownExpenseLabels;
-
-      const nextPayments = target.udhariPaymentId
-        ? prev.udhariPayments.map((p) =>
-            p.id === target.udhariPaymentId
-              ? {
-                  ...p,
-                  amount: patch.amount,
-                  mode: patch.mode,
-                  note: extractUdhariPaymentNote(patch.note),
-                }
-              : p
-          )
-        : prev.udhariPayments;
-
       return {
         ...prev,
-        knownIncomeParties: nextParties,
-        knownExpenseLabels: nextLabels,
-        udhariPayments: nextPayments,
+        knownIncomeParties:
+          target.type === "income" && effectiveParty
+            ? prependUniqueLabel(prev.knownIncomeParties, effectiveParty)
+            : prev.knownIncomeParties,
+        knownExpenseLabels:
+          target.type === "expense" && effectiveParty
+            ? prependUniqueLabel(prev.knownExpenseLabels, effectiveParty)
+            : prev.knownExpenseLabels,
+        udhariPayments: updatedLinkedPayment
+          ? prev.udhariPayments.map((p) =>
+              p.id === updatedLinkedPayment.id ? updatedLinkedPayment : p
+            )
+          : prev.udhariPayments,
         days: {
           ...prev.days,
           [targetDate]: {
             ...existing,
             entries: existing.entries.map((entry) =>
-              entry.id === id
-                ? { ...entry, ...patch, party: effectiveParty }
-                : entry
+              entry.id === id ? updatedEntry : entry
             ),
           },
         },
       };
-    });
+    }, ops);
   };
 
   const handleDeleteEntry = (id: string) => {
@@ -582,23 +897,32 @@ export default function DailyCashTallyPage() {
       ? storeRef.current.udhariPayments.find((p) => p.id === removed.udhariPaymentId)
       : undefined;
 
-    applyStoreChange((prev) => {
-      const day = prev.days[targetDate];
-      if (!day) return prev;
-      return {
-        ...prev,
-        udhariPayments: linkedPayment
-          ? prev.udhariPayments.filter((p) => p.id !== linkedPayment.id)
-          : prev.udhariPayments,
-        days: {
-          ...prev.days,
-          [targetDate]: {
-            ...day,
-            entries: day.entries.filter((e) => e.id !== id),
+    commitMutation(
+      (prev) => {
+        const day = prev.days[targetDate];
+        if (!day) return prev;
+        return {
+          ...prev,
+          udhariPayments: linkedPayment
+            ? prev.udhariPayments.filter((p) => p.id !== linkedPayment.id)
+            : prev.udhariPayments,
+          days: {
+            ...prev.days,
+            [targetDate]: {
+              ...day,
+              entries: day.entries.filter((e) => e.id !== id),
+            },
           },
-        },
-      };
-    });
+        };
+      },
+      [
+        createSyncOp("delete_entry", {
+          id,
+          date: targetDate,
+          ...(linkedPayment ? { linkedUdhariPaymentId: linkedPayment.id } : {}),
+        }),
+      ]
+    );
 
     toast(linkedPayment ? "Udhari payment & cashbook entry removed" : "Entry removed", {
       description:
@@ -606,32 +930,41 @@ export default function DailyCashTallyPage() {
       action: {
         label: "Undo",
         onClick: () => {
-          applyStoreChange((prev) => {
-            const day = prev.days[targetDate] ?? createBlankDayRecord(targetDate);
-            const nextEntries = day.entries.some((e) => e.id === removed.id)
-              ? day.entries
-              : (() => {
-                  const copy = [...day.entries];
-                  copy.splice(Math.min(index, copy.length), 0, removed);
-                  return copy;
-                })();
-            const nextPayments =
-              linkedPayment &&
-              !prev.udhariPayments.some((p) => p.id === linkedPayment.id)
-                ? [...prev.udhariPayments, linkedPayment]
-                : prev.udhariPayments;
-            return {
-              ...prev,
-              udhariPayments: nextPayments,
-              days: {
-                ...prev.days,
-                [targetDate]: {
-                  ...day,
-                  entries: nextEntries,
+          commitMutation(
+            (prev) => {
+              const day = prev.days[targetDate] ?? createBlankDayRecord(targetDate);
+              const nextEntries = day.entries.some((e) => e.id === removed.id)
+                ? day.entries
+                : (() => {
+                    const copy = [...day.entries];
+                    copy.splice(Math.min(index, copy.length), 0, removed);
+                    return copy;
+                  })();
+              const nextPayments =
+                linkedPayment &&
+                !prev.udhariPayments.some((p) => p.id === linkedPayment.id)
+                  ? [...prev.udhariPayments, linkedPayment]
+                  : prev.udhariPayments;
+              return {
+                ...prev,
+                udhariPayments: nextPayments,
+                days: {
+                  ...prev.days,
+                  [targetDate]: {
+                    ...day,
+                    entries: nextEntries,
+                  },
                 },
-              },
-            };
-          });
+              };
+            },
+            [
+              createSyncOp("upsert_entry", {
+                date: targetDate,
+                entry: removed,
+                ...(linkedPayment ? { linkedUdhariPayment: linkedPayment } : {}),
+              }),
+            ]
+          );
         },
       },
     });
@@ -670,13 +1003,30 @@ export default function DailyCashTallyPage() {
       createdAt: new Date().toISOString(),
     };
 
-    applyStoreChange((prev) => ({
-      ...prev,
-      knownUdhariCustomers: Array.from(
-        new Set([newOrder.customer, ...prev.knownUdhariCustomers])
-      ),
-      udhariOrders: [...prev.udhariOrders, newOrder],
-    }));
+    const nextCustomers = prependUniqueLabel(
+      storeRef.current.knownUdhariCustomers,
+      newOrder.customer
+    );
+    const ops: SyncOperation[] = [
+      createSyncOp("upsert_udhari_order", { order: newOrder }),
+    ];
+    if (nextCustomers !== storeRef.current.knownUdhariCustomers) {
+      ops.push(
+        createSyncOp("update_settings", { knownUdhariCustomers: nextCustomers })
+      );
+    }
+
+    commitMutation(
+      (prev) => ({
+        ...prev,
+        knownUdhariCustomers: prependUniqueLabel(
+          prev.knownUdhariCustomers,
+          newOrder.customer
+        ),
+        udhariOrders: [...prev.udhariOrders, newOrder],
+      }),
+      ops
+    );
 
     toast.success(`Added Udhari for ${newOrder.customer}`, {
       description: `${newOrder.quantity} ${newOrder.unit} ${newOrder.productName}`,
@@ -695,25 +1045,31 @@ export default function DailyCashTallyPage() {
     if (index === -1) return;
     const removed = storeRef.current.udhariOrders[index];
 
-    applyStoreChange((prev) => ({
-      ...prev,
-      udhariOrders: prev.udhariOrders.filter((o) => o.id !== id),
-    }));
+    commitMutation(
+      (prev) => ({
+        ...prev,
+        udhariOrders: prev.udhariOrders.filter((o) => o.id !== id),
+      }),
+      [createSyncOp("delete_udhari_order", { id })]
+    );
 
     toast("Udhari order removed", {
       description: `${removed.customer} · ${removed.productName}`,
       action: {
         label: "Undo",
         onClick: () => {
-          applyStoreChange((prev) => {
-            if (prev.udhariOrders.some((o) => o.id === removed.id)) return prev;
-            const nextOrders = [...prev.udhariOrders];
-            nextOrders.splice(Math.min(index, nextOrders.length), 0, removed);
-            return {
-              ...prev,
-              udhariOrders: nextOrders,
-            };
-          });
+          commitMutation(
+            (prev) => {
+              if (prev.udhariOrders.some((o) => o.id === removed.id)) return prev;
+              const nextOrders = [...prev.udhariOrders];
+              nextOrders.splice(Math.min(index, nextOrders.length), 0, removed);
+              return {
+                ...prev,
+                udhariOrders: nextOrders,
+              };
+            },
+            [createSyncOp("upsert_udhari_order", { order: removed })]
+          );
         },
       },
     });
@@ -759,28 +1115,36 @@ export default function DailyCashTallyPage() {
       createdAt: now,
     };
 
-    applyStoreChange((prev) => {
-      const day = prev.days[date] ?? createBlankDayRecord(date);
-      return {
-        ...prev,
-        knownUdhariCustomers: prependUniqueLabel(
-          prev.knownUdhariCustomers,
-          cleanCustomer
-        ),
-        knownIncomeParties: prependUniqueLabel(
-          prev.knownIncomeParties,
-          cleanCustomer
-        ),
-        udhariPayments: [...prev.udhariPayments, newPayment],
-        days: {
-          ...prev.days,
-          [date]: {
-            ...day,
-            entries: [...day.entries, linkedEntry],
+    commitMutation(
+      (prev) => {
+        const day = prev.days[date] ?? createBlankDayRecord(date);
+        return {
+          ...prev,
+          knownUdhariCustomers: prependUniqueLabel(
+            prev.knownUdhariCustomers,
+            cleanCustomer
+          ),
+          knownIncomeParties: prependUniqueLabel(
+            prev.knownIncomeParties,
+            cleanCustomer
+          ),
+          udhariPayments: [...prev.udhariPayments, newPayment],
+          days: {
+            ...prev.days,
+            [date]: {
+              ...day,
+              entries: [...day.entries, linkedEntry],
+            },
           },
-        },
-      };
-    });
+        };
+      },
+      [
+        createSyncOp("upsert_udhari_payment", {
+          payment: newPayment,
+          linkedEntry,
+        }),
+      ]
+    );
 
     toast.success(
       `Payment recorded & added to ${formatShortDate(date)} Cashbook`
@@ -808,33 +1172,66 @@ export default function DailyCashTallyPage() {
       });
     }
 
-    applyStoreChange((prev) => {
-      const nextDays = { ...prev.days };
-      for (const match of matchedEntries) {
-        const day = nextDays[match.date];
-        if (!day) continue;
-        nextDays[match.date] = {
-          ...day,
-          entries: day.entries.filter(
-            (e) =>
-              e.id !== removedPayment.ledgerEntryId &&
-              e.udhariPaymentId !== paymentId
-          ),
+    const ledgerEntryIds = Array.from(
+      new Set([
+        removedPayment.ledgerEntryId,
+        ...matchedEntries.map((m) => m.entry.id),
+      ])
+    );
+
+    commitMutation(
+      (prev) => {
+        const nextDays = { ...prev.days };
+        for (const match of matchedEntries) {
+          const day = nextDays[match.date];
+          if (!day) continue;
+          nextDays[match.date] = {
+            ...day,
+            entries: day.entries.filter(
+              (e) =>
+                e.id !== removedPayment.ledgerEntryId &&
+                e.udhariPaymentId !== paymentId
+            ),
+          };
+        }
+        return {
+          ...prev,
+          udhariPayments: prev.udhariPayments.filter((p) => p.id !== paymentId),
+          days: nextDays,
         };
-      }
-      return {
-        ...prev,
-        udhariPayments: prev.udhariPayments.filter((p) => p.id !== paymentId),
-        days: nextDays,
-      };
-    });
+      },
+      [
+        createSyncOp("delete_udhari_payment", {
+          paymentId,
+          ledgerEntryIds,
+        }),
+      ]
+    );
 
     toast("Udhari payment removed from Khata & Cashbook", {
       description: removedPayment.customer,
       action: {
         label: "Undo",
         onClick: () => {
-          applyStoreChange((prev) => {
+          const undoOps: SyncOperation[] = [];
+          if (matchedEntries.length > 0) {
+            undoOps.push(
+              createSyncOp("upsert_udhari_payment", {
+                payment: removedPayment,
+                linkedEntry: matchedEntries[0].entry,
+              })
+            );
+            for (const extra of matchedEntries.slice(1)) {
+              undoOps.push(
+                createSyncOp("upsert_entry", {
+                  date: extra.date,
+                  entry: extra.entry,
+                })
+              );
+            }
+          }
+
+          commitMutation((prev) => {
             const nextPayments = prev.udhariPayments.some(
               (p) => p.id === removedPayment.id
             )
@@ -867,7 +1264,7 @@ export default function DailyCashTallyPage() {
               udhariPayments: nextPayments,
               days: nextDays,
             };
-          });
+          }, undoOps);
         },
       },
     });
@@ -879,36 +1276,70 @@ export default function DailyCashTallyPage() {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
     const id = `${slug || "item"}-${Math.random().toString(36).slice(2, 6)}`;
-    applyStoreChange((prev) => ({
-      ...prev,
-      products: [...prev.products, { ...product, id }],
-    }));
+    const newProduct: ProductItem = { ...product, id };
+    const sortOrder = storeRef.current.products.length;
+
+    commitMutation(
+      (prev) => ({
+        ...prev,
+        products: [...prev.products, newProduct],
+      }),
+      [createSyncOp("upsert_product", { product: newProduct, sortOrder })]
+    );
     toast.success(`Added ${product.name}`);
   };
 
   const handleUpdateProduct = (id: string, patch: Partial<ProductItem>) => {
-    applyStoreChange((prev) => ({
-      ...prev,
-      products: prev.products.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    }));
+    const index = storeRef.current.products.findIndex((p) => p.id === id);
+    if (index === -1) return;
+    const updatedProduct: ProductItem = {
+      ...storeRef.current.products[index],
+      ...patch,
+    };
+
+    commitMutation(
+      (prev) => ({
+        ...prev,
+        products: prev.products.map((p) => (p.id === id ? updatedProduct : p)),
+      }),
+      [
+        createSyncOp("upsert_product", {
+          product: updatedProduct,
+          sortOrder: index,
+        }),
+      ]
+    );
   };
 
   const handleDeleteProduct = (id: string) => {
     if (storeRef.current.products.length <= 1) return;
-    const removed = storeRef.current.products.find((p) => p.id === id);
-    if (!removed) return;
-    applyStoreChange((prev) => ({
-      ...prev,
-      products: prev.products.filter((p) => p.id !== id),
-    }));
+    const index = storeRef.current.products.findIndex((p) => p.id === id);
+    if (index === -1) return;
+    const removed = storeRef.current.products[index];
+
+    commitMutation(
+      (prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => p.id !== id),
+      }),
+      [createSyncOp("delete_product", { id })]
+    );
+
     toast(`Removed ${removed.name}`, {
       action: {
         label: "Undo",
         onClick: () => {
-          applyStoreChange((prev) =>
-            prev.products.some((p) => p.id === removed.id)
-              ? prev
-              : { ...prev, products: [...prev.products, removed] }
+          commitMutation(
+            (prev) =>
+              prev.products.some((p) => p.id === removed.id)
+                ? prev
+                : { ...prev, products: [...prev.products, removed] },
+            [
+              createSyncOp("upsert_product", {
+                product: removed,
+                sortOrder: index,
+              }),
+            ]
           );
         },
       },
@@ -921,20 +1352,43 @@ export default function DailyCashTallyPage() {
     ) => ReturnType<typeof createBlankDayRecord>
   ) => {
     const targetDate = selectedDate;
-    applyStoreChange((prev) => {
-      const existing = prev.days[targetDate] ?? createBlankDayRecord(targetDate);
-      return {
-        ...prev,
-        days: {
-          ...prev.days,
-          [targetDate]: updater(existing),
-        },
-      };
-    });
+    const existing =
+      storeRef.current.days[targetDate] ?? createBlankDayRecord(targetDate);
+    const updatedDay = updater(existing);
+
+    commitMutation(
+      (prev) => {
+        const currentDayRecord =
+          prev.days[targetDate] ?? createBlankDayRecord(targetDate);
+        return {
+          ...prev,
+          days: {
+            ...prev.days,
+            [targetDate]: updater(currentDayRecord),
+          },
+        };
+      },
+      [
+        createSyncOp("upsert_day_reconciliation", {
+          date: targetDate,
+          openingCashOverride: updatedDay.openingCashOverride,
+          cashAdded: updatedDay.cashAdded,
+          cashAddedSource: updatedDay.cashAddedSource,
+          cashDeposited: updatedDay.cashDeposited,
+          cashDepositedTarget: updatedDay.cashDepositedTarget,
+          actualCashCount: updatedDay.actualCashCount,
+          note: updatedDay.note,
+        }),
+      ],
+      { debounceMs: 250 }
+    );
   };
 
   const handleChangeCashBoxMode = (cashBoxMode: CashBoxMode) => {
-    applyStoreChange((prev) => ({ ...prev, cashBoxMode }));
+    commitMutation(
+      (prev) => ({ ...prev, cashBoxMode }),
+      [createSyncOp("update_settings", { cashBoxMode })]
+    );
   };
 
   const handleExportJSON = () => {
@@ -958,7 +1412,10 @@ export default function DailyCashTallyPage() {
         toast.error("Invalid backup file format");
         return;
       }
-      applyStoreChange(() => parsed);
+      commitMutation(
+        () => parsed,
+        [createSyncOp("replace_store", { store: parsed })]
+      );
       toast.success("Restored ledger from backup");
     } catch {
       toast.error("Could not read JSON backup file");
@@ -970,7 +1427,12 @@ export default function DailyCashTallyPage() {
     const prevDate = selectedDate;
     const prevMode = statementMode;
     const prevMonth = statementMonth;
-    applyStoreChange(() => createSampleStore());
+    const sample = createSampleStore();
+
+    commitMutation(
+      () => sample,
+      [createSyncOp("replace_store", { store: sample })]
+    );
     setSelectedDate("2026-11-28");
     setStatementMode("monthly");
     setStatementMonth("2026-11");
@@ -978,7 +1440,10 @@ export default function DailyCashTallyPage() {
       action: {
         label: "Undo",
         onClick: () => {
-          applyStoreChange(() => prevSnapshot);
+          commitMutation(
+            () => prevSnapshot,
+            [createSyncOp("replace_store", { store: prevSnapshot })]
+          );
           setSelectedDate(prevDate);
           setStatementMode(prevMode);
           setStatementMonth(prevMonth);
@@ -990,18 +1455,65 @@ export default function DailyCashTallyPage() {
   const handleClearAll = () => {
     const prevSnapshot = storeRef.current;
     const prevDate = selectedDate;
-    applyStoreChange(() => createEmptyStore());
+    const empty = createEmptyStore();
+
+    commitMutation(
+      () => empty,
+      [createSyncOp("replace_store", { store: empty })]
+    );
     setSelectedDate(todayISO || getTodayISO());
     toast("Started a fresh empty ledger", {
       action: {
         label: "Undo",
         onClick: () => {
-          applyStoreChange(() => prevSnapshot);
+          commitMutation(
+            () => prevSnapshot,
+            [createSyncOp("replace_store", { store: prevSnapshot })]
+          );
           setSelectedDate(prevDate);
         },
       },
     });
   };
+
+  const handleManualSync = () => {
+    void syncOutboxAndPull({ pullAfter: true, manual: true });
+  };
+
+  const handleLockSession = async () => {
+    if (readOutbox().length > 0) {
+      await syncOutboxAndPull({ pullAfter: false });
+    }
+    await logoutSession();
+    writeClientSyncMeta({ wasAuthenticated: false });
+    setHydrated(false);
+    setAuthState("locked");
+  };
+
+  if (authState === "checking") {
+    return (
+      <div className="flex min-h-screen flex-col gap-4 bg-background p-6">
+        <Skeleton className="h-14 w-full rounded-xl" />
+        <Skeleton className="h-24 w-full rounded-xl" />
+        <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-2">
+          <Skeleton className="h-[460px] rounded-xl" />
+          <Skeleton className="h-[460px] rounded-xl" />
+        </div>
+      </div>
+    );
+  }
+
+  if (authState === "locked" || authState === "misconfigured") {
+    return (
+      <PinGate
+        misconfigured={authState === "misconfigured"}
+        onUnlocked={() => {
+          setHydrated(false);
+          void hydrateAndSync();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-background text-foreground lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible">
@@ -1016,6 +1528,15 @@ export default function DailyCashTallyPage() {
         statementBadgeLabel={statementBadgeLabel}
         totalUdhariPending={udhariTotals.totalPending}
         recordedSummaries={recordedSummaries}
+        syncStatus={syncStatus}
+        syncBackend={syncBackend}
+        lastSyncedAt={lastSyncedAt}
+        pendingSyncCount={pendingSyncCount}
+        pinRequired={pinRequired}
+        onManualSync={handleManualSync}
+        onLockSession={() => {
+          void handleLockSession();
+        }}
         onExportJSON={handleExportJSON}
         onImportJSON={handleImportJSON}
         onResetSample={handleResetSample}
@@ -1037,6 +1558,9 @@ export default function DailyCashTallyPage() {
           onSearchChange={setSearch}
           hasCashShortfall={currentSummary.hasCashShortfall}
           countVariance={currentSummary.countVariance}
+          syncStatus={syncStatus}
+          pendingSyncCount={pendingSyncCount}
+          onManualSync={handleManualSync}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
           onSelectDate={setSelectedDate}
           onShiftDate={(delta) => setSelectedDate((prev) => shiftDate(prev, delta))}

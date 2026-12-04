@@ -1,0 +1,1300 @@
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createEmptyStore,
+  getStoreFreshness,
+  normalizeStore,
+} from "@/lib/storage";
+import {
+  applySyncOperationToStore,
+  mergeSyncPullIntoStore,
+  storeToSyncRows,
+} from "@/lib/sync-merge";
+import { getSyncBackend } from "@/lib/server/auth";
+import {
+  dbToDayRow,
+  dbToEntryRow,
+  dbToOrderRow,
+  dbToPaymentRow,
+  dbToProductRow,
+  dbToSettingsRow,
+  getSupabaseAdmin,
+  type DbDayReconciliation,
+  type DbLedgerEntry,
+  type DbLedgerSettings,
+  type DbProduct,
+  type DbUdhariOrder,
+  type DbUdhariPayment,
+} from "@/lib/server/supabase";
+import { type LedgerStore } from "@/types/ledger";
+import {
+  type SyncOperation,
+  type SyncPullResponse,
+  type SyncPushResponse,
+} from "@/types/sync";
+
+let localWriteQueue: Promise<void> = Promise.resolve();
+
+function withLocalWriteLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = localWriteQueue.then(task, task);
+  localWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+function getLocalLedgerPath(): string {
+  const override = process.env.LEDGER_DATA_PATH?.trim();
+  if (override) {
+    return path.resolve(override);
+  }
+  return path.join(process.cwd(), "data", "ledger.json");
+}
+
+async function readLocalFileStore(): Promise<LedgerStore | null> {
+  const ledgerPath = getLocalLedgerPath();
+  try {
+    const raw = await fs.readFile(/*turbopackIgnore: true*/ ledgerPath, "utf8");
+    return normalizeStore(JSON.parse(raw));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+      return null;
+    }
+    throw err;
+  }
+}
+
+async function writeLocalFileStore(store: LedgerStore): Promise<void> {
+  const ledgerPath = getLocalLedgerPath();
+  await fs.mkdir(/*turbopackIgnore: true*/ path.dirname(ledgerPath), {
+    recursive: true,
+  });
+  const tmpPath = `${ledgerPath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    await fs.writeFile(
+      /*turbopackIgnore: true*/ tmpPath,
+      `${JSON.stringify(store, null, 2)}\n`,
+      "utf8"
+    );
+    await fs.rename(/*turbopackIgnore: true*/ tmpPath, ledgerPath);
+  } catch (err) {
+    await fs.unlink(/*turbopackIgnore: true*/ tmpPath).catch(() => {});
+    throw err;
+  }
+}
+
+function maxIsoCursor(timestamps: Array<string | null | undefined>, fallback: string): string {
+  let maxMs = -1;
+  for (const ts of timestamps) {
+    if (!ts) continue;
+    const ms = Date.parse(ts);
+    if (Number.isFinite(ms) && ms > maxMs) {
+      maxMs = ms;
+    }
+  }
+  return maxMs >= 0 ? new Date(maxMs).toISOString() : fallback;
+}
+
+function validateOperation(op: unknown): op is SyncOperation {
+  if (!op || typeof op !== "object") return false;
+  const candidate = op as Partial<SyncOperation>;
+  if (
+    typeof candidate.kind !== "string" ||
+    typeof candidate.opId !== "string" ||
+    !candidate.opId.trim() ||
+    typeof candidate.clientTs !== "number" ||
+    !Number.isFinite(candidate.clientTs) ||
+    candidate.clientTs <= 0
+  ) {
+    return false;
+  }
+
+  switch (candidate.kind) {
+    case "upsert_entry": {
+      const e = candidate.entry;
+      return Boolean(
+        typeof candidate.date === "string" &&
+          candidate.date.trim() &&
+          e &&
+          typeof e.id === "string" &&
+          e.id.trim() &&
+          (e.type === "income" || e.type === "expense") &&
+          typeof e.amount === "number" &&
+          Number.isFinite(e.amount) &&
+          e.amount > 0 &&
+          (e.mode === "cash" || e.mode === "upi")
+      );
+    }
+    case "delete_entry":
+      return Boolean(
+        typeof candidate.id === "string" &&
+          candidate.id.trim() &&
+          typeof candidate.date === "string"
+      );
+    case "upsert_day_reconciliation":
+      return Boolean(
+        typeof candidate.date === "string" &&
+          candidate.date.trim() &&
+          (candidate.openingCashOverride === null ||
+            (typeof candidate.openingCashOverride === "number" &&
+              Number.isFinite(candidate.openingCashOverride) &&
+              candidate.openingCashOverride >= 0)) &&
+          typeof candidate.cashAdded === "number" &&
+          Number.isFinite(candidate.cashAdded) &&
+          candidate.cashAdded >= 0 &&
+          typeof candidate.cashDeposited === "number" &&
+          Number.isFinite(candidate.cashDeposited) &&
+          candidate.cashDeposited >= 0 &&
+          (candidate.actualCashCount === null ||
+            (typeof candidate.actualCashCount === "number" &&
+              Number.isFinite(candidate.actualCashCount) &&
+              candidate.actualCashCount >= 0))
+      );
+    case "upsert_product":
+      return Boolean(
+        candidate.product &&
+          typeof candidate.product.id === "string" &&
+          candidate.product.id.trim() &&
+          typeof candidate.product.name === "string" &&
+          candidate.product.name.trim()
+      );
+    case "delete_product":
+      return Boolean(typeof candidate.id === "string" && candidate.id.trim());
+    case "upsert_udhari_order": {
+      const o = candidate.order;
+      return Boolean(
+        o &&
+          typeof o.id === "string" &&
+          o.id.trim() &&
+          typeof o.date === "string" &&
+          o.date.trim() &&
+          typeof o.customer === "string" &&
+          o.customer.trim() &&
+          typeof o.productName === "string" &&
+          o.productName.trim() &&
+          typeof o.quantity === "number" &&
+          Number.isFinite(o.quantity) &&
+          o.quantity > 0 &&
+          typeof o.amount === "number" &&
+          Number.isFinite(o.amount) &&
+          o.amount > 0
+      );
+    }
+    case "delete_udhari_order":
+      return Boolean(typeof candidate.id === "string" && candidate.id.trim());
+    case "upsert_udhari_payment": {
+      const p = candidate.payment;
+      const e = candidate.linkedEntry;
+      return Boolean(
+        p &&
+          e &&
+          typeof p.id === "string" &&
+          p.id.trim() &&
+          typeof p.date === "string" &&
+          p.date.trim() &&
+          typeof p.customer === "string" &&
+          p.customer.trim() &&
+          typeof p.amount === "number" &&
+          Number.isFinite(p.amount) &&
+          p.amount > 0 &&
+          typeof e.id === "string" &&
+          e.id.trim() &&
+          typeof e.amount === "number" &&
+          Number.isFinite(e.amount) &&
+          e.amount > 0
+      );
+    }
+    case "delete_udhari_payment":
+      return Boolean(
+        typeof candidate.paymentId === "string" &&
+          candidate.paymentId.trim() &&
+          Array.isArray(candidate.ledgerEntryIds)
+      );
+    case "update_settings":
+      return true;
+    case "replace_store":
+      return normalizeStore(candidate.store) !== null;
+    default:
+      return false;
+  }
+}
+
+export class InvalidSyncOperationError extends Error {}
+
+async function getExistingClientTs(
+  supabase: SupabaseClient,
+  table: string,
+  pkColumn: string,
+  pkValue: string
+): Promise<{ exists: boolean; clientUpdatedAt: number }> {
+  const { data, error } = await supabase
+    .from(table)
+    .select("client_updated_at")
+    .eq(pkColumn, pkValue)
+    .maybeSingle();
+  if (error) {
+    throw new Error(`[supabase] Failed to inspect ${table}: ${error.message}`);
+  }
+  if (!data) {
+    return { exists: false, clientUpdatedAt: 0 };
+  }
+  const ts = Number((data as { client_updated_at?: unknown }).client_updated_at);
+  return { exists: true, clientUpdatedAt: Number.isFinite(ts) ? ts : 0 };
+}
+
+async function applySupabaseOperation(
+  supabase: SupabaseClient,
+  op: SyncOperation,
+  deviceId: string,
+  serverNowIso: string
+): Promise<void> {
+  switch (op.kind) {
+    case "upsert_entry": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "ledger_entries",
+        "id",
+        op.entry.id
+      );
+      if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase.from("ledger_entries").upsert(
+          {
+            id: op.entry.id,
+            date: op.date,
+            type: op.entry.type,
+            party: op.entry.party ?? "",
+            note: op.entry.note ?? null,
+            amount: op.entry.amount,
+            mode: op.entry.mode,
+            udhari_payment_id: op.entry.udhariPaymentId ?? null,
+            created_at: op.entry.createdAt || serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            deleted_at: null,
+            updated_by_device: deviceId,
+          },
+          { onConflict: "id" }
+        );
+        if (error) {
+          throw new Error(`[supabase] upsert_entry failed: ${error.message}`);
+        }
+      }
+
+      if (op.linkedUdhariPayment) {
+        const pay = op.linkedUdhariPayment;
+        const existingPay = await getExistingClientTs(
+          supabase,
+          "udhari_payments",
+          "id",
+          pay.id
+        );
+        if (!existingPay.exists || existingPay.clientUpdatedAt <= op.clientTs) {
+          const { error: payError } = await supabase
+            .from("udhari_payments")
+            .upsert(
+              {
+                id: pay.id,
+                date: pay.date,
+                customer: pay.customer,
+                amount: pay.amount,
+                mode: pay.mode,
+                note: pay.note ?? null,
+                ledger_entry_id: pay.ledgerEntryId,
+                created_at: pay.createdAt || serverNowIso,
+                updated_at: serverNowIso,
+                client_updated_at: op.clientTs,
+                deleted_at: null,
+                updated_by_device: deviceId,
+              },
+              { onConflict: "id" }
+            );
+          if (payError) {
+            throw new Error(
+              `[supabase] upsert_entry linked payment failed: ${payError.message}`
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    case "delete_entry": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "ledger_entries",
+        "id",
+        op.id
+      );
+      if (existing.exists && existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase
+          .from("ledger_entries")
+          .update({
+            deleted_at: serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            updated_by_device: deviceId,
+          })
+          .eq("id", op.id);
+        if (error) {
+          throw new Error(`[supabase] delete_entry failed: ${error.message}`);
+        }
+      }
+
+      if (op.linkedUdhariPaymentId) {
+        const existingPay = await getExistingClientTs(
+          supabase,
+          "udhari_payments",
+          "id",
+          op.linkedUdhariPaymentId
+        );
+        if (existingPay.exists && existingPay.clientUpdatedAt <= op.clientTs) {
+          const { error: payError } = await supabase
+            .from("udhari_payments")
+            .update({
+              deleted_at: serverNowIso,
+              updated_at: serverNowIso,
+              client_updated_at: op.clientTs,
+              updated_by_device: deviceId,
+            })
+            .eq("id", op.linkedUdhariPaymentId);
+          if (payError) {
+            throw new Error(
+              `[supabase] delete_entry linked payment failed: ${payError.message}`
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    case "upsert_day_reconciliation": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "day_reconciliations",
+        "date",
+        op.date
+      );
+      if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase.from("day_reconciliations").upsert(
+          {
+            date: op.date,
+            opening_cash_override: op.openingCashOverride,
+            cash_added: op.cashAdded,
+            cash_added_source: op.cashAddedSource ?? null,
+            cash_deposited: op.cashDeposited,
+            cash_deposited_target: op.cashDepositedTarget ?? null,
+            actual_cash_count: op.actualCashCount,
+            note: op.note?.trim() ? op.note.trim() : null,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            deleted_at: null,
+            updated_by_device: deviceId,
+          },
+          { onConflict: "date" }
+        );
+        if (error) {
+          throw new Error(
+            `[supabase] upsert_day_reconciliation failed: ${error.message}`
+          );
+        }
+      }
+      return;
+    }
+
+    case "upsert_product": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "products",
+        "id",
+        op.product.id
+      );
+      if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase.from("products").upsert(
+          {
+            id: op.product.id,
+            name: op.product.name,
+            marathi_name: op.product.marathiName ?? null,
+            default_unit: op.product.defaultUnit,
+            allowed_units: op.product.allowedUnits,
+            pieces_per_packet: op.product.piecesPerPacket ?? null,
+            default_packet_rate: op.product.defaultPacketRate ?? null,
+            default_piece_rate: op.product.defaultPieceRate ?? null,
+            sort_order: op.sortOrder ?? 0,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            deleted_at: null,
+            updated_by_device: deviceId,
+          },
+          { onConflict: "id" }
+        );
+        if (error) {
+          throw new Error(`[supabase] upsert_product failed: ${error.message}`);
+        }
+      }
+      return;
+    }
+
+    case "delete_product": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "products",
+        "id",
+        op.id
+      );
+      if (existing.exists && existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase
+          .from("products")
+          .update({
+            deleted_at: serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            updated_by_device: deviceId,
+          })
+          .eq("id", op.id);
+        if (error) {
+          throw new Error(`[supabase] delete_product failed: ${error.message}`);
+        }
+      }
+      return;
+    }
+
+    case "upsert_udhari_order": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "udhari_orders",
+        "id",
+        op.order.id
+      );
+      if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase.from("udhari_orders").upsert(
+          {
+            id: op.order.id,
+            date: op.order.date,
+            customer: op.order.customer,
+            product_id: op.order.productId ?? null,
+            product_name: op.order.productName,
+            quantity: op.order.quantity,
+            unit: op.order.unit,
+            pieces_per_packet: op.order.piecesPerPacket ?? null,
+            unit_rate: op.order.unitRate,
+            amount: op.order.amount,
+            note: op.order.note ?? null,
+            created_at: op.order.createdAt || serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            deleted_at: null,
+            updated_by_device: deviceId,
+          },
+          { onConflict: "id" }
+        );
+        if (error) {
+          throw new Error(
+            `[supabase] upsert_udhari_order failed: ${error.message}`
+          );
+        }
+      }
+      return;
+    }
+
+    case "delete_udhari_order": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "udhari_orders",
+        "id",
+        op.id
+      );
+      if (existing.exists && existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase
+          .from("udhari_orders")
+          .update({
+            deleted_at: serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            updated_by_device: deviceId,
+          })
+          .eq("id", op.id);
+        if (error) {
+          throw new Error(
+            `[supabase] delete_udhari_order failed: ${error.message}`
+          );
+        }
+      }
+      return;
+    }
+
+    case "upsert_udhari_payment": {
+      const existingPay = await getExistingClientTs(
+        supabase,
+        "udhari_payments",
+        "id",
+        op.payment.id
+      );
+      if (!existingPay.exists || existingPay.clientUpdatedAt <= op.clientTs) {
+        const { error: payError } = await supabase
+          .from("udhari_payments")
+          .upsert(
+            {
+              id: op.payment.id,
+              date: op.payment.date,
+              customer: op.payment.customer,
+              amount: op.payment.amount,
+              mode: op.payment.mode,
+              note: op.payment.note ?? null,
+              ledger_entry_id: op.payment.ledgerEntryId,
+              created_at: op.payment.createdAt || serverNowIso,
+              updated_at: serverNowIso,
+              client_updated_at: op.clientTs,
+              deleted_at: null,
+              updated_by_device: deviceId,
+            },
+            { onConflict: "id" }
+          );
+        if (payError) {
+          throw new Error(
+            `[supabase] upsert_udhari_payment failed: ${payError.message}`
+          );
+        }
+      }
+
+      const existingEntry = await getExistingClientTs(
+        supabase,
+        "ledger_entries",
+        "id",
+        op.linkedEntry.id
+      );
+      if (!existingEntry.exists || existingEntry.clientUpdatedAt <= op.clientTs) {
+        const { error: entryError } = await supabase
+          .from("ledger_entries")
+          .upsert(
+            {
+              id: op.linkedEntry.id,
+              date: op.payment.date,
+              type: op.linkedEntry.type,
+              party: op.linkedEntry.party,
+              note: op.linkedEntry.note ?? null,
+              amount: op.linkedEntry.amount,
+              mode: op.linkedEntry.mode,
+              udhari_payment_id: op.linkedEntry.udhariPaymentId ?? op.payment.id,
+              created_at: op.linkedEntry.createdAt || serverNowIso,
+              updated_at: serverNowIso,
+              client_updated_at: op.clientTs,
+              deleted_at: null,
+              updated_by_device: deviceId,
+            },
+            { onConflict: "id" }
+          );
+        if (entryError) {
+          throw new Error(
+            `[supabase] upsert_udhari_payment linked entry failed: ${entryError.message}`
+          );
+        }
+      }
+      return;
+    }
+
+    case "delete_udhari_payment": {
+      const existingPay = await getExistingClientTs(
+        supabase,
+        "udhari_payments",
+        "id",
+        op.paymentId
+      );
+      if (existingPay.exists && existingPay.clientUpdatedAt <= op.clientTs) {
+        const { error: payError } = await supabase
+          .from("udhari_payments")
+          .update({
+            deleted_at: serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            updated_by_device: deviceId,
+          })
+          .eq("id", op.paymentId);
+        if (payError) {
+          throw new Error(
+            `[supabase] delete_udhari_payment failed: ${payError.message}`
+          );
+        }
+      }
+
+      const { error: byPayIdErr } = await supabase
+        .from("ledger_entries")
+        .update({
+          deleted_at: serverNowIso,
+          updated_at: serverNowIso,
+          client_updated_at: op.clientTs,
+          updated_by_device: deviceId,
+        })
+        .eq("udhari_payment_id", op.paymentId)
+        .lte("client_updated_at", op.clientTs);
+      if (byPayIdErr) {
+        throw new Error(
+          `[supabase] delete_udhari_payment linked entry cleanup failed: ${byPayIdErr.message}`
+        );
+      }
+
+      if (op.ledgerEntryIds.length > 0) {
+        const { error: byIdsErr } = await supabase
+          .from("ledger_entries")
+          .update({
+            deleted_at: serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            updated_by_device: deviceId,
+          })
+          .in("id", op.ledgerEntryIds)
+          .lte("client_updated_at", op.clientTs);
+        if (byIdsErr) {
+          throw new Error(
+            `[supabase] delete_udhari_payment ids cleanup failed: ${byIdsErr.message}`
+          );
+        }
+      }
+      return;
+    }
+
+    case "update_settings": {
+      const { data: existingRow, error: readErr } = await supabase
+        .from("ledger_settings")
+        .select("*")
+        .eq("id", "default")
+        .maybeSingle();
+      if (readErr) {
+        throw new Error(
+          `[supabase] update_settings read failed: ${readErr.message}`
+        );
+      }
+      const existing = existingRow as DbLedgerSettings | null;
+      const existingTs = existing ? Number(existing.client_updated_at) || 0 : 0;
+      if (existing && existingTs > op.clientTs) {
+        return;
+      }
+
+      const nextPayload = {
+        id: "default",
+        cash_box_mode: op.cashBoxMode ?? existing?.cash_box_mode ?? "monthly-reset",
+        known_income_parties:
+          op.knownIncomeParties ?? existing?.known_income_parties ?? [],
+        known_expense_labels:
+          op.knownExpenseLabels ?? existing?.known_expense_labels ?? [],
+        known_udhari_customers:
+          op.knownUdhariCustomers ?? existing?.known_udhari_customers ?? [],
+        updated_at: serverNowIso,
+        client_updated_at: op.clientTs,
+        updated_by_device: deviceId,
+      };
+      const { error: writeErr } = await supabase
+        .from("ledger_settings")
+        .upsert(nextPayload, { onConflict: "id" });
+      if (writeErr) {
+        throw new Error(
+          `[supabase] update_settings write failed: ${writeErr.message}`
+        );
+      }
+      return;
+    }
+
+    case "replace_store": {
+      await replaceStoreInSupabase(
+        supabase,
+        op.store,
+        op.clientTs,
+        deviceId,
+        serverNowIso
+      );
+      return;
+    }
+  }
+}
+
+async function replaceStoreInSupabase(
+  supabase: SupabaseClient,
+  rawStore: LedgerStore,
+  clientTs: number,
+  deviceId: string,
+  serverNowIso: string
+): Promise<void> {
+  const normalized = normalizeStore(rawStore);
+  if (!normalized) {
+    throw new InvalidSyncOperationError("Invalid store payload");
+  }
+  const rows = storeToSyncRows(normalized, serverNowIso);
+
+  // Fetch active PKs across all 5 tables so removed items receive tombstones
+  const [eRes, dRes, pRes, oRes, payRes] = await Promise.all([
+    supabase.from("ledger_entries").select("id").is("deleted_at", null),
+    supabase.from("day_reconciliations").select("date").is("deleted_at", null),
+    supabase.from("products").select("id").is("deleted_at", null),
+    supabase.from("udhari_orders").select("id").is("deleted_at", null),
+    supabase.from("udhari_payments").select("id").is("deleted_at", null),
+  ]);
+
+  for (const r of [eRes, dRes, pRes, oRes, payRes]) {
+    if (r.error) {
+      throw new Error(`[supabase] replace_store scan failed: ${r.error.message}`);
+    }
+  }
+
+  const incomingEntryIds = new Set(rows.ledgerEntries.map((r) => r.id));
+  const incomingDayDates = new Set(rows.dayReconciliations.map((r) => r.date));
+  const incomingProductIds = new Set(rows.products.map((r) => r.id));
+  const incomingOrderIds = new Set(rows.udhariOrders.map((r) => r.id));
+  const incomingPaymentIds = new Set(rows.udhariPayments.map((r) => r.id));
+
+  const softDeleteIds = async (
+    table: string,
+    pkCol: string,
+    idsToDelete: string[]
+  ) => {
+    if (idsToDelete.length === 0) return;
+    const { error } = await supabase
+      .from(table)
+      .update({
+        deleted_at: serverNowIso,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        updated_by_device: deviceId,
+      })
+      .in(pkCol, idsToDelete);
+    if (error) {
+      throw new Error(
+        `[supabase] replace_store tombstone ${table} failed: ${error.message}`
+      );
+    }
+  };
+
+  await Promise.all([
+    softDeleteIds(
+      "ledger_entries",
+      "id",
+      (eRes.data ?? [])
+        .map((r) => (r as { id: string }).id)
+        .filter((id) => !incomingEntryIds.has(id))
+    ),
+    softDeleteIds(
+      "day_reconciliations",
+      "date",
+      (dRes.data ?? [])
+        .map((r) => (r as { date: string }).date)
+        .filter((date) => !incomingDayDates.has(date))
+    ),
+    softDeleteIds(
+      "products",
+      "id",
+      (pRes.data ?? [])
+        .map((r) => (r as { id: string }).id)
+        .filter((id) => !incomingProductIds.has(id))
+    ),
+    softDeleteIds(
+      "udhari_orders",
+      "id",
+      (oRes.data ?? [])
+        .map((r) => (r as { id: string }).id)
+        .filter((id) => !incomingOrderIds.has(id))
+    ),
+    softDeleteIds(
+      "udhari_payments",
+      "id",
+      (payRes.data ?? [])
+        .map((r) => (r as { id: string }).id)
+        .filter((id) => !incomingPaymentIds.has(id))
+    ),
+  ]);
+
+  if (rows.products.length > 0) {
+    const { error } = await supabase.from("products").upsert(
+      rows.products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        marathi_name: p.marathiName ?? null,
+        default_unit: p.defaultUnit,
+        allowed_units: p.allowedUnits,
+        pieces_per_packet: p.piecesPerPacket ?? null,
+        default_packet_rate: p.defaultPacketRate ?? null,
+        default_piece_rate: p.defaultPieceRate ?? null,
+        sort_order: p.sortOrder,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        deleted_at: null,
+        updated_by_device: deviceId,
+      })),
+      { onConflict: "id" }
+    );
+    if (error) throw new Error(`[supabase] products upsert failed: ${error.message}`);
+  }
+
+  if (rows.dayReconciliations.length > 0) {
+    const { error } = await supabase.from("day_reconciliations").upsert(
+      rows.dayReconciliations.map((d) => ({
+        date: d.date,
+        opening_cash_override: d.openingCashOverride,
+        cash_added: d.cashAdded,
+        cash_added_source: d.cashAddedSource ?? null,
+        cash_deposited: d.cashDeposited,
+        cash_deposited_target: d.cashDepositedTarget ?? null,
+        actual_cash_count: d.actualCashCount,
+        note: d.note ?? null,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        deleted_at: null,
+        updated_by_device: deviceId,
+      })),
+      { onConflict: "date" }
+    );
+    if (error) {
+      throw new Error(
+        `[supabase] day_reconciliations upsert failed: ${error.message}`
+      );
+    }
+  }
+
+  if (rows.ledgerEntries.length > 0) {
+    const { error } = await supabase.from("ledger_entries").upsert(
+      rows.ledgerEntries.map((e) => ({
+        id: e.id,
+        date: e.date,
+        type: e.type,
+        party: e.party,
+        note: e.note ?? null,
+        amount: e.amount,
+        mode: e.mode,
+        udhari_payment_id: e.udhariPaymentId ?? null,
+        created_at: e.createdAt,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        deleted_at: null,
+        updated_by_device: deviceId,
+      })),
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(
+        `[supabase] ledger_entries upsert failed: ${error.message}`
+      );
+    }
+  }
+
+  if (rows.udhariOrders.length > 0) {
+    const { error } = await supabase.from("udhari_orders").upsert(
+      rows.udhariOrders.map((o) => ({
+        id: o.id,
+        date: o.date,
+        customer: o.customer,
+        product_id: o.productId ?? null,
+        product_name: o.productName,
+        quantity: o.quantity,
+        unit: o.unit,
+        pieces_per_packet: o.piecesPerPacket ?? null,
+        unit_rate: o.unitRate,
+        amount: o.amount,
+        note: o.note ?? null,
+        created_at: o.createdAt,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        deleted_at: null,
+        updated_by_device: deviceId,
+      })),
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(
+        `[supabase] udhari_orders upsert failed: ${error.message}`
+      );
+    }
+  }
+
+  if (rows.udhariPayments.length > 0) {
+    const { error } = await supabase.from("udhari_payments").upsert(
+      rows.udhariPayments.map((p) => ({
+        id: p.id,
+        date: p.date,
+        customer: p.customer,
+        amount: p.amount,
+        mode: p.mode,
+        note: p.note ?? null,
+        ledger_entry_id: p.ledgerEntryId,
+        created_at: p.createdAt,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        deleted_at: null,
+        updated_by_device: deviceId,
+      })),
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(
+        `[supabase] udhari_payments upsert failed: ${error.message}`
+      );
+    }
+  }
+
+  if (rows.settings) {
+    const { error } = await supabase.from("ledger_settings").upsert(
+      {
+        id: "default",
+        cash_box_mode: rows.settings.cashBoxMode,
+        known_income_parties: rows.settings.knownIncomeParties,
+        known_expense_labels: rows.settings.knownExpenseLabels,
+        known_udhari_customers: rows.settings.knownUdhariCustomers,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        updated_by_device: deviceId,
+      },
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(
+        `[supabase] ledger_settings upsert failed: ${error.message}`
+      );
+    }
+  }
+}
+
+export async function pullSyncChanges(
+  since?: string | null
+): Promise<SyncPullResponse> {
+  const backend = getSyncBackend();
+  const cleanSince =
+    since && Number.isFinite(Date.parse(since)) ? since : null;
+
+  if (backend === "supabase") {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      throw new Error("Supabase client unavailable");
+    }
+
+    if (!cleanSince) {
+      const [eRes, dRes, pRes, oRes, payRes, sRes] = await Promise.all([
+        supabase
+          .from("ledger_entries")
+          .select("*")
+          .is("deleted_at", null)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("day_reconciliations")
+          .select("*")
+          .is("deleted_at", null),
+        supabase
+          .from("products")
+          .select("*")
+          .is("deleted_at", null)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("udhari_orders")
+          .select("*")
+          .is("deleted_at", null)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("udhari_payments")
+          .select("*")
+          .is("deleted_at", null)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("ledger_settings")
+          .select("*")
+          .eq("id", "default")
+          .maybeSingle(),
+      ]);
+
+      for (const res of [eRes, dRes, pRes, oRes, payRes, sRes]) {
+        if (res.error) {
+          throw new Error(`[supabase] pull(full) failed: ${res.error.message}`);
+        }
+      }
+
+      const ledgerEntries = ((eRes.data ?? []) as DbLedgerEntry[]).map(
+        dbToEntryRow
+      );
+      const dayReconciliations = (
+        (dRes.data ?? []) as DbDayReconciliation[]
+      ).map(dbToDayRow);
+      const products = ((pRes.data ?? []) as DbProduct[]).map(dbToProductRow);
+      const udhariOrders = ((oRes.data ?? []) as DbUdhariOrder[]).map(
+        dbToOrderRow
+      );
+      const udhariPayments = ((payRes.data ?? []) as DbUdhariPayment[]).map(
+        dbToPaymentRow
+      );
+      const settings = sRes.data
+        ? dbToSettingsRow(sRes.data as DbLedgerSettings)
+        : null;
+
+      const isEmpty =
+        !settings &&
+        ledgerEntries.length === 0 &&
+        dayReconciliations.length === 0 &&
+        products.length === 0 &&
+        udhariOrders.length === 0 &&
+        udhariPayments.length === 0;
+
+      const nowIso = new Date().toISOString();
+      const cursor = maxIsoCursor(
+        [
+          settings?.updatedAt,
+          ...ledgerEntries.map((r) => r.updatedAt),
+          ...dayReconciliations.map((r) => r.updatedAt),
+          ...products.map((r) => r.updatedAt),
+          ...udhariOrders.map((r) => r.updatedAt),
+          ...udhariPayments.map((r) => r.updatedAt),
+        ],
+        nowIso
+      );
+
+      return {
+        backend: "supabase",
+        mode: "full",
+        cursor,
+        isEmpty,
+        changes: {
+          ledgerEntries,
+          dayReconciliations,
+          products,
+          udhariOrders,
+          udhariPayments,
+          settings,
+        },
+      };
+    }
+
+    // Incremental delta pull with 1-second overlap to avoid missing concurrent writes
+    const overlapSince = new Date(
+      Math.max(0, Date.parse(cleanSince) - 1000)
+    ).toISOString();
+
+    const [eRes, dRes, pRes, oRes, payRes, sRes] = await Promise.all([
+      supabase
+        .from("ledger_entries")
+        .select("*")
+        .gte("updated_at", overlapSince)
+        .order("updated_at", { ascending: true }),
+      supabase
+        .from("day_reconciliations")
+        .select("*")
+        .gte("updated_at", overlapSince),
+      supabase
+        .from("products")
+        .select("*")
+        .gte("updated_at", overlapSince)
+        .order("sort_order", { ascending: true }),
+      supabase
+        .from("udhari_orders")
+        .select("*")
+        .gte("updated_at", overlapSince)
+        .order("updated_at", { ascending: true }),
+      supabase
+        .from("udhari_payments")
+        .select("*")
+        .gte("updated_at", overlapSince)
+        .order("updated_at", { ascending: true }),
+      supabase
+        .from("ledger_settings")
+        .select("*")
+        .eq("id", "default")
+        .gte("updated_at", overlapSince)
+        .maybeSingle(),
+    ]);
+
+    for (const res of [eRes, dRes, pRes, oRes, payRes, sRes]) {
+      if (res.error) {
+        throw new Error(`[supabase] pull(delta) failed: ${res.error.message}`);
+      }
+    }
+
+    const ledgerEntries = ((eRes.data ?? []) as DbLedgerEntry[]).map(
+      dbToEntryRow
+    );
+    const dayReconciliations = ((dRes.data ?? []) as DbDayReconciliation[]).map(
+      dbToDayRow
+    );
+    const products = ((pRes.data ?? []) as DbProduct[]).map(dbToProductRow);
+    const udhariOrders = ((oRes.data ?? []) as DbUdhariOrder[]).map(
+      dbToOrderRow
+    );
+    const udhariPayments = ((payRes.data ?? []) as DbUdhariPayment[]).map(
+      dbToPaymentRow
+    );
+    const settings = sRes.data
+      ? dbToSettingsRow(sRes.data as DbLedgerSettings)
+      : null;
+
+    const cursor = maxIsoCursor(
+      [
+        settings?.updatedAt,
+        ...ledgerEntries.map((r) => r.updatedAt),
+        ...dayReconciliations.map((r) => r.updatedAt),
+        ...products.map((r) => r.updatedAt),
+        ...udhariOrders.map((r) => r.updatedAt),
+        ...udhariPayments.map((r) => r.updatedAt),
+      ],
+      cleanSince
+    );
+
+    return {
+      backend: "supabase",
+      mode: "delta",
+      cursor,
+      changes: {
+        ledgerEntries,
+        dayReconciliations,
+        products,
+        udhariOrders,
+        udhariPayments,
+        settings,
+      },
+    };
+  }
+
+  // Local file fallback
+  const localStore = await readLocalFileStore();
+  const nowIso = new Date().toISOString();
+  if (!localStore) {
+    return {
+      backend: "local",
+      mode: "full",
+      cursor: nowIso,
+      isEmpty: true,
+      changes: {
+        ledgerEntries: [],
+        dayReconciliations: [],
+        products: [],
+        udhariOrders: [],
+        udhariPayments: [],
+        settings: null,
+      },
+    };
+  }
+
+  const cursorIso =
+    typeof localStore.updatedAt === "number" && localStore.updatedAt > 0
+      ? new Date(localStore.updatedAt).toISOString()
+      : nowIso;
+
+  return {
+    backend: "local",
+    mode: "full",
+    cursor: cursorIso,
+    isEmpty: false,
+    changes: storeToSyncRows(localStore, cursorIso),
+  };
+}
+
+export async function pushSyncOperations(
+  operations: unknown[],
+  deviceId: string
+): Promise<SyncPushResponse> {
+  const validOps: SyncOperation[] = [];
+  for (const op of operations) {
+    if (!validateOperation(op)) {
+      throw new InvalidSyncOperationError("Invalid sync operation payload");
+    }
+    validOps.push(op);
+  }
+
+  const cleanDeviceId =
+    typeof deviceId === "string" && deviceId.trim()
+      ? deviceId.trim().slice(0, 64)
+      : "web";
+
+  const backend = getSyncBackend();
+  const serverNowIso = new Date().toISOString();
+
+  if (backend === "supabase") {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      throw new Error("Supabase client unavailable");
+    }
+
+    for (const op of validOps) {
+      await applySupabaseOperation(supabase, op, cleanDeviceId, serverNowIso);
+    }
+
+    return {
+      ok: true,
+      backend: "supabase",
+      appliedCount: validOps.length,
+      cursor: serverNowIso,
+    };
+  }
+
+  // Local file fallback
+  return withLocalWriteLock(async () => {
+    let store = (await readLocalFileStore()) ?? createEmptyStore();
+    for (const op of validOps) {
+      store = applySyncOperationToStore(store, op);
+    }
+    const stamped: LedgerStore = {
+      ...store,
+      updatedAt: Math.max(Date.now(), getStoreFreshness(store)),
+    };
+    await writeLocalFileStore(stamped);
+    return {
+      ok: true,
+      backend: "local",
+      appliedCount: validOps.length,
+      cursor: new Date(stamped.updatedAt ?? Date.now()).toISOString(),
+    };
+  });
+}
+
+export async function readFullStoreFromBackend(): Promise<LedgerStore | null> {
+  const backend = getSyncBackend();
+  if (backend === "local") {
+    return readLocalFileStore();
+  }
+  const pull = await pullSyncChanges(null);
+  if (pull.isEmpty) return null;
+  return mergeSyncPullIntoStore(null, pull, []);
+}
+
+export async function replaceFullStoreInBackend(
+  store: LedgerStore,
+  deviceId = "web"
+): Promise<
+  | { ok: true; updatedAt: number }
+  | { ok: false; conflict: true; existing: LedgerStore }
+> {
+  const backend = getSyncBackend();
+  if (backend === "local") {
+    return withLocalWriteLock(async () => {
+      const existing = await readLocalFileStore();
+      if (
+        existing &&
+        typeof existing.updatedAt === "number" &&
+        typeof store.updatedAt === "number" &&
+        store.updatedAt < existing.updatedAt
+      ) {
+        return { ok: false, conflict: true, existing };
+      }
+
+      const nextStore: LedgerStore = {
+        ...store,
+        updatedAt:
+          typeof store.updatedAt === "number" && Number.isFinite(store.updatedAt)
+            ? store.updatedAt
+            : Math.max(Date.now(), getStoreFreshness(store)),
+      };
+      await writeLocalFileStore(nextStore);
+      return { ok: true, updatedAt: nextStore.updatedAt! };
+    });
+  }
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    throw new Error("Supabase client unavailable");
+  }
+  const clientTs =
+    typeof store.updatedAt === "number" && Number.isFinite(store.updatedAt)
+      ? store.updatedAt
+      : Math.max(Date.now(), getStoreFreshness(store));
+  const serverNowIso = new Date().toISOString();
+  await replaceStoreInSupabase(
+    supabase,
+    store,
+    clientTs,
+    deviceId,
+    serverNowIso
+  );
+  return { ok: true, updatedAt: clientTs };
+}
