@@ -8,12 +8,18 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-## Session & "update" Rollover Protocol
+## Session Start
 
-- **On session start (when planning or implementing):** Read `HANDOVER.md` and `PRODUCT.md` first (and `DESIGN.md` before UI work) so confirmed business constraints and locked technical decisions carry across fresh sessions automatically.
-- **When the user says `"update"`:** Inspect the current conversation and `git status` / `git diff`, then update the appropriate files in one consolidated pass without asking which file to edit:
-  - `PRODUCT.md` — newly confirmed business rules, payment/device realities, product workflows, and capabilities/constraints.
-  - `DESIGN.md` — only if visual tokens, typography, layout rules, or UI component conventions changed.
-  - `HANDOVER.md` — `Current State` (what was shipped & verified), `Locked Decisions` (architectural choices future sessions must follow), and `Next Focus`.
-  - `PLAN.md` — check off completed milestones and keep upcoming release / Phase 2 items current.
-- **Milestone commits:** When a verified milestone is ready, create a clean `git commit` (always keeping `/data/ledger.json` and `.env*` ignored per `.gitignore`).
+- Before planning or implementing, read `HANDOVER.md` and `PRODUCT.md` first (and `DESIGN.md` before UI work) so confirmed business constraints and locked decisions carry across sessions.
+
+## Git & Update Rules
+
+- Never commit `.env` files, secrets, `node_modules/`, or `/data/ledger.json`.
+- For any new feature or risky refactor: switch to `main`, create a new branch (`feature/<short-name>`), and work there.
+- Never merge into `main` or push to GitHub without user confirmation.
+- When the user says `"update"`:
+  - Run build/tests to verify nothing is broken.
+  - Check off completed milestones in `PLAN.md`.
+  - Overwrite `HANDOVER.md` (`<60 lines`) with: Done this session, Current state/bugs, Exact next step.
+  - Only edit `AGENTS.md`, `DESIGN.md`, or `PRODUCT.md` if a rule, UI decision, or business/workflow decision actually changed.
+  - Commit all changes on the current branch with a clear message.
