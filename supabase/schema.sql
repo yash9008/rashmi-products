@@ -36,6 +36,7 @@ create table if not exists public.day_reconciliations (
   cash_added_source text check (cash_added_source is null or cash_added_source in ('pocket', 'bank')),
   cash_deposited numeric(12,2) not null default 0 check (cash_deposited >= 0),
   cash_deposited_target text check (cash_deposited_target is null or cash_deposited_target in ('owner', 'bank', 'reimburse')),
+  pouch_saved numeric(12,2) not null default 0 check (pouch_saved >= 0),
   actual_cash_count numeric(12,2) check (actual_cash_count is null or actual_cash_count >= 0),
   note text,
   updated_at timestamptz not null default now(),
@@ -128,6 +129,8 @@ create index if not exists idx_udhari_payments_updated_at
 create table if not exists public.ledger_settings (
   id text primary key default 'default' check (id = 'default'),
   cash_box_mode text not null default 'monthly-reset' check (cash_box_mode in ('monthly-reset', 'continuous', 'daily-zero')),
+  pouch_daily_target numeric(12,2) not null default 3000 check (pouch_daily_target >= 0),
+  pouch_start_date text not null default '2026-12-01',
   known_income_parties text[] not null default '{}'::text[],
   known_expense_labels text[] not null default '{}'::text[],
   known_udhari_customers text[] not null default '{}'::text[],
@@ -135,6 +138,36 @@ create table if not exists public.ledger_settings (
   client_updated_at bigint not null default 0,
   updated_by_device text
 );
+
+-- 7. Monthly Rent & Labour Pouch Settlements
+create table if not exists public.pouch_settlements (
+  year_month text primary key,
+  settled_date text not null,
+  rent_amount numeric(12,2) not null default 0 check (rent_amount >= 0),
+  labour_amount numeric(12,2) not null default 0 check (labour_amount >= 0),
+  other_amount numeric(12,2) not null default 0 check (other_amount >= 0),
+  leftover_action text check (leftover_action is null or leftover_action in ('owner', 'drawer', 'next-pouch')),
+  shortfall_source text check (shortfall_source is null or shortfall_source in ('drawer', 'upi', 'owner')),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  client_updated_at bigint not null default 0,
+  deleted_at timestamptz,
+  updated_by_device text
+);
+
+create index if not exists idx_pouch_settlements_updated_at
+  on public.pouch_settlements (updated_at);
+
+-- Additive idempotent column migrations for existing deployments
+alter table public.day_reconciliations
+  add column if not exists pouch_saved numeric(12,2) not null default 0 check (pouch_saved >= 0);
+
+alter table public.ledger_settings
+  add column if not exists pouch_daily_target numeric(12,2) not null default 3000 check (pouch_daily_target >= 0);
+
+alter table public.ledger_settings
+  add column if not exists pouch_start_date text not null default '2026-12-01';
 
 -- Enable Row Level Security with no anon/authenticated policies:
 -- Only the Next.js server using SUPABASE_SERVICE_ROLE_KEY may access these tables.
@@ -144,3 +177,4 @@ alter table public.products enable row level security;
 alter table public.udhari_orders enable row level security;
 alter table public.udhari_payments enable row level security;
 alter table public.ledger_settings enable row level security;
+alter table public.pouch_settlements enable row level security;

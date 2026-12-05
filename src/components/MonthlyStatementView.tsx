@@ -41,6 +41,7 @@ interface MonthlyStatementViewProps {
   onSelectMonth: (yearMonth: string) => void;
   onInspectDate: (date: string) => void;
   onOpenUdhari: () => void;
+  onOpenSettlePouch?: (yearMonth: string) => void;
 }
 
 function dayHasRecordedRow(day: DaySummary): boolean {
@@ -49,6 +50,8 @@ function dayHasRecordedRow(day: DaySummary): boolean {
     day.expenseCount > 0 ||
     day.cashAdded > 0 ||
     day.cashDeposited > 0 ||
+    day.pouchSaved > 0 ||
+    day.pouchDrawerAdjustment !== 0 ||
     day.openingSource === "manual" ||
     day.actualCashCount !== null
   );
@@ -61,6 +64,7 @@ export function MonthlyStatementView({
   onSelectMonth,
   onInspectDate,
   onOpenUdhari,
+  onOpenSettlePouch,
 }: MonthlyStatementViewProps) {
   const [hoveredDate, setHoveredDate] = React.useState<string | null>(null);
   const [showAllDays, setShowAllDays] = React.useState(false);
@@ -144,6 +148,7 @@ export function MonthlyStatementView({
   const tableRows = showAllDays ? statement.days : recordedRows;
   const showFloatColumn = statement.totalCashAdded > 0;
   const showDepositedColumn = statement.totalCashDeposited > 0;
+  const showPouchColumn = statement.totalPouchSaved > 0;
 
   const summaryLineParts: string[] = [];
   summaryLineParts.push(
@@ -261,6 +266,33 @@ export function MonthlyStatementView({
             <p className="num-tabular text-xs text-muted-foreground">
               {summaryLineParts.join(" · ")}
             </p>
+
+            {statement.pouchExpenseApplied > 0 && (
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                <span className="num-tabular">
+                  Operating{" "}
+                  <span className="font-medium text-foreground">
+                    {formatINR(statement.operatingProfit, { signed: true })}
+                  </span>{" "}
+                  ·{" "}
+                  {statement.pouchSettlement
+                    ? `Rent & Labour −${formatINR(statement.pouchActualTotal)} (settled ${formatShortDate(statement.pouchSettlement.settledDate)})`
+                    : `Rent & Labour reserve −${formatINR(statement.pouchAccruedReserve)} (pending settlement)`}
+                </span>
+                {statement.mode === "monthly" &&
+                  statement.yearMonth &&
+                  onOpenSettlePouch &&
+                  (statement.pouchSettlement || statement.totalPouchSaved > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettlePouch(statement.yearMonth!)}
+                      className="no-print font-medium text-udhari hover:underline"
+                    >
+                      {statement.pouchSettlement ? "Edit settlement" : "Settle pouch →"}
+                    </button>
+                  )}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 divide-y divide-border border-t border-border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
@@ -318,9 +350,16 @@ export function MonthlyStatementView({
               <span className="num-tabular text-lg font-semibold tracking-[-0.015em] text-foreground">
                 {formatINR(statement.totalExpenses)}
               </span>
+              {statement.pouchExpenseApplied > 0 && (
+                <span className="num-tabular text-[11px] text-muted-foreground">
+                  Daily {formatINR(statement.operatingExpenses)} ·{" "}
+                  {statement.pouchIsSettled ? "Rent & Labour" : "Pouch reserve"}{" "}
+                  {formatINR(statement.pouchExpenseApplied)}
+                </span>
+              )}
               {statement.upiExpenses > 0 && (
                 <span className="num-tabular text-[11px] text-muted-foreground">
-                  Cash {formatINR(statement.cashExpenses)} · UPI{" "}
+                  Daily Cash {formatINR(statement.cashExpenses)} · UPI{" "}
                   {formatINR(statement.upiExpenses)}
                 </span>
               )}
@@ -409,6 +448,24 @@ export function MonthlyStatementView({
                 </div>
               )}
 
+              {statement.totalPouchSaved > 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-ink">− Moved to Pouch</span>
+                  <span className="num-tabular font-medium text-body-ink">
+                    −{formatINR(statement.totalPouchSaved)}
+                  </span>
+                </div>
+              )}
+
+              {statement.pouchDrawerAdjustment !== 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-ink">Pouch settlement adj.</span>
+                  <span className="num-tabular font-medium text-foreground">
+                    {formatINR(statement.pouchDrawerAdjustment, { signed: true })}
+                  </span>
+                </div>
+              )}
+
               {statement.totalCountVariance !== 0 && (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">
@@ -490,6 +547,24 @@ export function MonthlyStatementView({
                   </span>
                   <span className="num-tabular font-semibold text-udhari">
                     {formatINR(Math.abs(statement.netPocketReimbursementDue))}
+                  </span>
+                </div>
+              )}
+
+              {(statement.pouchMonthTarget > 0 || statement.totalPouchSaved > 0) && (
+                <div className="flex items-center justify-between gap-3 pt-1 text-xs">
+                  <span className="text-muted-foreground">
+                    Rent &amp; Labour Pouch
+                    {statement.pouchIsSettled ? " (Settled)" : ""}
+                  </span>
+                  <span className="num-tabular font-semibold text-foreground">
+                    {formatINR(statement.totalPouchSaved + statement.pouchRolledIn)}
+                    {statement.pouchMonthTarget > 0 && (
+                      <span className="font-normal text-muted-foreground">
+                        {" "}
+                        / {formatINR(statement.pouchMonthTarget)}
+                      </span>
+                    )}
                   </span>
                 </div>
               )}
@@ -927,6 +1002,11 @@ export function MonthlyStatementView({
                     Deposited
                   </TableHead>
                 )}
+                {showPouchColumn && (
+                  <TableHead className="text-right text-xs text-muted-foreground">
+                    Pouch
+                  </TableHead>
+                )}
                 <TableHead className="text-right text-xs text-muted-foreground">
                   Income
                 </TableHead>
@@ -945,7 +1025,10 @@ export function MonthlyStatementView({
               {tableRows.map((day) => {
                 const isRecorded = dayHasRecordedRow(day);
                 const isFuture = Boolean(todayISO) && day.date > todayISO;
-                const hasFlows = day.incomeCount > 0 || day.expenseCount > 0;
+                const hasFlows =
+                  day.incomeCount > 0 ||
+                  day.expenseCount > 0 ||
+                  day.pouchSaved > 0;
                 return (
                   <TableRow
                     key={day.date}
@@ -969,6 +1052,11 @@ export function MonthlyStatementView({
                     {showDepositedColumn && (
                       <TableCell className="num-tabular text-right text-muted-foreground">
                         {day.cashDeposited > 0 ? formatINR(day.cashDeposited) : "—"}
+                      </TableCell>
+                    )}
+                    {showPouchColumn && (
+                      <TableCell className="num-tabular text-right text-muted-foreground">
+                        {day.pouchSaved > 0 ? formatINR(day.pouchSaved) : "—"}
                       </TableCell>
                     )}
                     <TableCell
@@ -1040,6 +1128,11 @@ export function MonthlyStatementView({
                 {showDepositedColumn && (
                   <TableCell className="num-tabular text-right text-foreground">
                     {formatINR(statement.totalCashDeposited)}
+                  </TableCell>
+                )}
+                {showPouchColumn && (
+                  <TableCell className="num-tabular text-right text-foreground">
+                    {formatINR(statement.totalPouchSaved)}
                   </TableCell>
                 )}
                 <TableCell className="num-tabular text-right text-income">

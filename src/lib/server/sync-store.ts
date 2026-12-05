@@ -18,12 +18,14 @@ import {
   dbToEntryRow,
   dbToOrderRow,
   dbToPaymentRow,
+  dbToPouchSettlementRow,
   dbToProductRow,
   dbToSettingsRow,
   getSupabaseAdmin,
   type DbDayReconciliation,
   type DbLedgerEntry,
   type DbLedgerSettings,
+  type DbPouchSettlement,
   type DbProduct,
   type DbUdhariOrder,
   type DbUdhariPayment,
@@ -148,6 +150,10 @@ function validateOperation(op: unknown): op is SyncOperation {
           typeof candidate.cashDeposited === "number" &&
           Number.isFinite(candidate.cashDeposited) &&
           candidate.cashDeposited >= 0 &&
+          (candidate.pouchSaved === undefined ||
+            (typeof candidate.pouchSaved === "number" &&
+              Number.isFinite(candidate.pouchSaved) &&
+              candidate.pouchSaved >= 0)) &&
           (candidate.actualCashCount === null ||
             (typeof candidate.actualCashCount === "number" &&
               Number.isFinite(candidate.actualCashCount) &&
@@ -214,7 +220,39 @@ function validateOperation(op: unknown): op is SyncOperation {
           Array.isArray(candidate.ledgerEntryIds)
       );
     case "update_settings":
-      return true;
+      return (
+        (candidate.pouchDailyTarget === undefined ||
+          (typeof candidate.pouchDailyTarget === "number" &&
+            Number.isFinite(candidate.pouchDailyTarget) &&
+            candidate.pouchDailyTarget >= 0)) &&
+        (candidate.pouchStartDate === undefined ||
+          (typeof candidate.pouchStartDate === "string" &&
+            /^\d{4}-\d{2}-\d{2}$/.test(candidate.pouchStartDate.trim())))
+      );
+    case "upsert_pouch_settlement": {
+      const s = candidate.settlement;
+      return Boolean(
+        s &&
+          typeof s.yearMonth === "string" &&
+          /^\d{4}-\d{2}$/.test(s.yearMonth.trim()) &&
+          typeof s.settledDate === "string" &&
+          /^\d{4}-\d{2}-\d{2}$/.test(s.settledDate.trim()) &&
+          typeof s.rentAmount === "number" &&
+          Number.isFinite(s.rentAmount) &&
+          s.rentAmount >= 0 &&
+          typeof s.labourAmount === "number" &&
+          Number.isFinite(s.labourAmount) &&
+          s.labourAmount >= 0 &&
+          typeof s.otherAmount === "number" &&
+          Number.isFinite(s.otherAmount) &&
+          s.otherAmount >= 0
+      );
+    }
+    case "delete_pouch_settlement":
+      return Boolean(
+        typeof candidate.yearMonth === "string" &&
+          /^\d{4}-\d{2}$/.test(candidate.yearMonth.trim())
+      );
     case "replace_store":
       return normalizeStore(candidate.store) !== null;
     default:
@@ -223,6 +261,22 @@ function validateOperation(op: unknown): op is SyncOperation {
 }
 
 export class InvalidSyncOperationError extends Error {}
+
+function isMissingSchemaError(
+  err: { code?: string | null; message?: string | null } | null | undefined
+): boolean {
+  if (!err) return false;
+  const code = err.code ?? "";
+  const msg = (err.message ?? "").toLowerCase();
+  return (
+    code === "42P01" ||
+    code === "42703" ||
+    code === "PGRST204" ||
+    code === "PGRST205" ||
+    msg.includes("does not exist") ||
+    msg.includes("schema cache")
+  );
+}
 
 async function getExistingClientTs(
   supabase: SupabaseClient,
@@ -378,27 +432,48 @@ async function applySupabaseOperation(
         op.date
       );
       if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
+        const pouchSaved = op.pouchSaved ?? 0;
+        const basePayload = {
+          date: op.date,
+          opening_cash_override: op.openingCashOverride,
+          cash_added: op.cashAdded,
+          cash_added_source: op.cashAddedSource ?? null,
+          cash_deposited: op.cashDeposited,
+          cash_deposited_target: op.cashDepositedTarget ?? null,
+          actual_cash_count: op.actualCashCount,
+          note: op.note?.trim() ? op.note.trim() : null,
+          updated_at: serverNowIso,
+          client_updated_at: op.clientTs,
+          deleted_at: null,
+          updated_by_device: deviceId,
+        };
         const { error } = await supabase.from("day_reconciliations").upsert(
           {
-            date: op.date,
-            opening_cash_override: op.openingCashOverride,
-            cash_added: op.cashAdded,
-            cash_added_source: op.cashAddedSource ?? null,
-            cash_deposited: op.cashDeposited,
-            cash_deposited_target: op.cashDepositedTarget ?? null,
-            actual_cash_count: op.actualCashCount,
-            note: op.note?.trim() ? op.note.trim() : null,
-            updated_at: serverNowIso,
-            client_updated_at: op.clientTs,
-            deleted_at: null,
-            updated_by_device: deviceId,
+            ...basePayload,
+            pouch_saved: pouchSaved,
           },
           { onConflict: "date" }
         );
         if (error) {
-          throw new Error(
-            `[supabase] upsert_day_reconciliation failed: ${error.message}`
-          );
+          if (isMissingSchemaError(error)) {
+            if (pouchSaved > 0) {
+              throw new Error(
+                "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+              );
+            }
+            const { error: fallbackErr } = await supabase
+              .from("day_reconciliations")
+              .upsert(basePayload, { onConflict: "date" });
+            if (fallbackErr) {
+              throw new Error(
+                `[supabase] upsert_day_reconciliation failed: ${fallbackErr.message}`
+              );
+            }
+          } else {
+            throw new Error(
+              `[supabase] upsert_day_reconciliation failed: ${error.message}`
+            );
+          }
         }
       }
       return;
@@ -672,7 +747,7 @@ async function applySupabaseOperation(
         return;
       }
 
-      const nextPayload = {
+      const basePayload = {
         id: "default",
         cash_box_mode: op.cashBoxMode ?? existing?.cash_box_mode ?? "monthly-reset",
         known_income_parties:
@@ -685,13 +760,132 @@ async function applySupabaseOperation(
         client_updated_at: op.clientTs,
         updated_by_device: deviceId,
       };
+      const nextPouchDailyTarget =
+        op.pouchDailyTarget !== undefined
+          ? op.pouchDailyTarget
+          : existing?.pouch_daily_target;
+      const nextPouchStartDate =
+        op.pouchStartDate !== undefined
+          ? op.pouchStartDate
+          : existing?.pouch_start_date;
+      const fullPayload = {
+        ...basePayload,
+        ...(nextPouchDailyTarget !== undefined
+          ? { pouch_daily_target: nextPouchDailyTarget }
+          : {}),
+        ...(nextPouchStartDate !== undefined
+          ? { pouch_start_date: nextPouchStartDate }
+          : {}),
+      };
       const { error: writeErr } = await supabase
         .from("ledger_settings")
-        .upsert(nextPayload, { onConflict: "id" });
+        .upsert(fullPayload, { onConflict: "id" });
       if (writeErr) {
+        if (
+          isMissingSchemaError(writeErr) &&
+          op.pouchDailyTarget === undefined &&
+          op.pouchStartDate === undefined
+        ) {
+          const { error: fallbackErr } = await supabase
+            .from("ledger_settings")
+            .upsert(basePayload, { onConflict: "id" });
+          if (fallbackErr) {
+            throw new Error(
+              `[supabase] update_settings write failed: ${fallbackErr.message}`
+            );
+          }
+          return;
+        }
+        if (isMissingSchemaError(writeErr)) {
+          throw new Error(
+            "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+          );
+        }
         throw new Error(
           `[supabase] update_settings write failed: ${writeErr.message}`
         );
+      }
+      return;
+    }
+
+    case "upsert_pouch_settlement": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "pouch_settlements",
+        "year_month",
+        op.settlement.yearMonth
+      ).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message.toLowerCase() : "";
+        if (msg.includes("does not exist") || msg.includes("schema cache")) {
+          throw new Error(
+            "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+          );
+        }
+        throw err;
+      });
+      if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase.from("pouch_settlements").upsert(
+          {
+            year_month: op.settlement.yearMonth,
+            settled_date: op.settlement.settledDate,
+            rent_amount: op.settlement.rentAmount,
+            labour_amount: op.settlement.labourAmount,
+            other_amount: op.settlement.otherAmount,
+            leftover_action: op.settlement.leftoverAction ?? null,
+            shortfall_source: op.settlement.shortfallSource ?? null,
+            note: op.settlement.note?.trim() ? op.settlement.note.trim() : null,
+            created_at: op.settlement.createdAt || serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            deleted_at: null,
+            updated_by_device: deviceId,
+          },
+          { onConflict: "year_month" }
+        );
+        if (error) {
+          if (isMissingSchemaError(error)) {
+            throw new Error(
+              "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+            );
+          }
+          throw new Error(
+            `[supabase] upsert_pouch_settlement failed: ${error.message}`
+          );
+        }
+      }
+      return;
+    }
+
+    case "delete_pouch_settlement": {
+      const existing = await getExistingClientTs(
+        supabase,
+        "pouch_settlements",
+        "year_month",
+        op.yearMonth
+      ).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message.toLowerCase() : "";
+        if (msg.includes("does not exist") || msg.includes("schema cache")) {
+          throw new Error(
+            "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+          );
+        }
+        throw err;
+      });
+      if (existing.exists && existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase
+          .from("pouch_settlements")
+          .update({
+            deleted_at: serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            updated_by_device: deviceId,
+          })
+          .eq("year_month", op.yearMonth);
+        if (error) {
+          throw new Error(
+            `[supabase] delete_pouch_settlement failed: ${error.message}`
+          );
+        }
       }
       return;
     }
@@ -722,13 +916,14 @@ async function replaceStoreInSupabase(
   }
   const rows = storeToSyncRows(normalized, serverNowIso);
 
-  // Fetch active PKs across all 5 tables so removed items receive tombstones
-  const [eRes, dRes, pRes, oRes, payRes] = await Promise.all([
+  // Fetch active PKs across tables so removed items receive tombstones
+  const [eRes, dRes, pRes, oRes, payRes, psRes] = await Promise.all([
     supabase.from("ledger_entries").select("id").is("deleted_at", null),
     supabase.from("day_reconciliations").select("date").is("deleted_at", null),
     supabase.from("products").select("id").is("deleted_at", null),
     supabase.from("udhari_orders").select("id").is("deleted_at", null),
     supabase.from("udhari_payments").select("id").is("deleted_at", null),
+    supabase.from("pouch_settlements").select("year_month").is("deleted_at", null),
   ]);
 
   for (const r of [eRes, dRes, pRes, oRes, payRes]) {
@@ -736,12 +931,21 @@ async function replaceStoreInSupabase(
       throw new Error(`[supabase] replace_store scan failed: ${r.error.message}`);
     }
   }
+  const hasPouchSettlementsTable = !psRes.error;
+  if (psRes.error && !isMissingSchemaError(psRes.error)) {
+    throw new Error(
+      `[supabase] replace_store scan failed: ${psRes.error.message}`
+    );
+  }
 
   const incomingEntryIds = new Set(rows.ledgerEntries.map((r) => r.id));
   const incomingDayDates = new Set(rows.dayReconciliations.map((r) => r.date));
   const incomingProductIds = new Set(rows.products.map((r) => r.id));
   const incomingOrderIds = new Set(rows.udhariOrders.map((r) => r.id));
   const incomingPaymentIds = new Set(rows.udhariPayments.map((r) => r.id));
+  const incomingSettlementMonths = new Set(
+    (rows.pouchSettlements ?? []).map((r) => r.yearMonth)
+  );
 
   const softDeleteIds = async (
     table: string,
@@ -801,6 +1005,17 @@ async function replaceStoreInSupabase(
         .map((r) => (r as { id: string }).id)
         .filter((id) => !incomingPaymentIds.has(id))
     ),
+    ...(hasPouchSettlementsTable
+      ? [
+          softDeleteIds(
+            "pouch_settlements",
+            "year_month",
+            (psRes.data ?? [])
+              .map((r) => (r as { year_month: string }).year_month)
+              .filter((ym) => !incomingSettlementMonths.has(ym))
+          ),
+        ]
+      : []),
   ]);
 
   if (rows.products.length > 0) {
@@ -826,27 +1041,47 @@ async function replaceStoreInSupabase(
   }
 
   if (rows.dayReconciliations.length > 0) {
-    const { error } = await supabase.from("day_reconciliations").upsert(
-      rows.dayReconciliations.map((d) => ({
-        date: d.date,
-        opening_cash_override: d.openingCashOverride,
-        cash_added: d.cashAdded,
-        cash_added_source: d.cashAddedSource ?? null,
-        cash_deposited: d.cashDeposited,
-        cash_deposited_target: d.cashDepositedTarget ?? null,
-        actual_cash_count: d.actualCashCount,
-        note: d.note ?? null,
-        updated_at: serverNowIso,
-        client_updated_at: clientTs,
-        deleted_at: null,
-        updated_by_device: deviceId,
-      })),
-      { onConflict: "date" }
-    );
+    const fullDayRows = rows.dayReconciliations.map((d) => ({
+      date: d.date,
+      opening_cash_override: d.openingCashOverride,
+      cash_added: d.cashAdded,
+      cash_added_source: d.cashAddedSource ?? null,
+      cash_deposited: d.cashDeposited,
+      cash_deposited_target: d.cashDepositedTarget ?? null,
+      pouch_saved: d.pouchSaved ?? 0,
+      actual_cash_count: d.actualCashCount,
+      note: d.note ?? null,
+      updated_at: serverNowIso,
+      client_updated_at: clientTs,
+      deleted_at: null,
+      updated_by_device: deviceId,
+    }));
+    const { error } = await supabase
+      .from("day_reconciliations")
+      .upsert(fullDayRows, { onConflict: "date" });
     if (error) {
-      throw new Error(
-        `[supabase] day_reconciliations upsert failed: ${error.message}`
-      );
+      if (
+        isMissingSchemaError(error) &&
+        rows.dayReconciliations.every((d) => (d.pouchSaved ?? 0) === 0)
+      ) {
+        const legacyRows = fullDayRows.map((row) => {
+          const rest = { ...row };
+          delete (rest as { pouch_saved?: number }).pouch_saved;
+          return rest;
+        });
+        const { error: legacyErr } = await supabase
+          .from("day_reconciliations")
+          .upsert(legacyRows, { onConflict: "date" });
+        if (legacyErr) {
+          throw new Error(
+            `[supabase] day_reconciliations upsert failed: ${legacyErr.message}`
+          );
+        }
+      } else {
+        throw new Error(
+          `[supabase] day_reconciliations upsert failed: ${error.message}`
+        );
+      }
     }
   }
 
@@ -930,24 +1165,71 @@ async function replaceStoreInSupabase(
     }
   }
 
-  if (rows.settings) {
-    const { error } = await supabase.from("ledger_settings").upsert(
-      {
-        id: "default",
-        cash_box_mode: rows.settings.cashBoxMode,
-        known_income_parties: rows.settings.knownIncomeParties,
-        known_expense_labels: rows.settings.knownExpenseLabels,
-        known_udhari_customers: rows.settings.knownUdhariCustomers,
+  if ((rows.pouchSettlements ?? []).length > 0) {
+    if (!hasPouchSettlementsTable) {
+      throw new Error(
+        "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+      );
+    }
+    const { error } = await supabase.from("pouch_settlements").upsert(
+      (rows.pouchSettlements ?? []).map((s) => ({
+        year_month: s.yearMonth,
+        settled_date: s.settledDate,
+        rent_amount: s.rentAmount,
+        labour_amount: s.labourAmount,
+        other_amount: s.otherAmount,
+        leftover_action: s.leftoverAction ?? null,
+        shortfall_source: s.shortfallSource ?? null,
+        note: s.note ?? null,
+        created_at: s.createdAt,
         updated_at: serverNowIso,
         client_updated_at: clientTs,
+        deleted_at: null,
         updated_by_device: deviceId,
+      })),
+      { onConflict: "year_month" }
+    );
+    if (error) {
+      throw new Error(
+        `[supabase] pouch_settlements upsert failed: ${error.message}`
+      );
+    }
+  }
+
+  if (rows.settings) {
+    const baseSettings = {
+      id: "default",
+      cash_box_mode: rows.settings.cashBoxMode,
+      known_income_parties: rows.settings.knownIncomeParties,
+      known_expense_labels: rows.settings.knownExpenseLabels,
+      known_udhari_customers: rows.settings.knownUdhariCustomers,
+      updated_at: serverNowIso,
+      client_updated_at: clientTs,
+      updated_by_device: deviceId,
+    };
+    const { error } = await supabase.from("ledger_settings").upsert(
+      {
+        ...baseSettings,
+        pouch_daily_target: rows.settings.pouchDailyTarget ?? 3000,
+        pouch_start_date: rows.settings.pouchStartDate ?? "2026-12-01",
       },
       { onConflict: "id" }
     );
     if (error) {
-      throw new Error(
-        `[supabase] ledger_settings upsert failed: ${error.message}`
-      );
+      if (isMissingSchemaError(error)) {
+        const { error: legacyErr } = await supabase
+          .from("ledger_settings")
+          .upsert(baseSettings, { onConflict: "id" });
+        if (legacyErr) {
+          throw new Error(
+            `[supabase] ledger_settings upsert failed: ${legacyErr.message}`
+          );
+        }
+      } else {
+        throw new Error(
+          `[supabase] ledger_settings upsert failed: ${error.message}`
+        );
+      }
     }
   }
 }
@@ -966,7 +1248,7 @@ export async function pullSyncChanges(
     }
 
     if (!cleanSince) {
-      const [eRes, dRes, pRes, oRes, payRes, sRes] = await Promise.all([
+      const [eRes, dRes, pRes, oRes, payRes, psRes, sRes] = await Promise.all([
         supabase
           .from("ledger_entries")
           .select("*")
@@ -992,6 +1274,11 @@ export async function pullSyncChanges(
           .is("deleted_at", null)
           .order("created_at", { ascending: true }),
         supabase
+          .from("pouch_settlements")
+          .select("*")
+          .is("deleted_at", null)
+          .order("year_month", { ascending: true }),
+        supabase
           .from("ledger_settings")
           .select("*")
           .eq("id", "default")
@@ -1002,6 +1289,9 @@ export async function pullSyncChanges(
         if (res.error) {
           throw new Error(`[supabase] pull(full) failed: ${res.error.message}`);
         }
+      }
+      if (psRes.error && !isMissingSchemaError(psRes.error)) {
+        throw new Error(`[supabase] pull(full) failed: ${psRes.error.message}`);
       }
 
       const ledgerEntries = ((eRes.data ?? []) as DbLedgerEntry[]).map(
@@ -1017,6 +1307,9 @@ export async function pullSyncChanges(
       const udhariPayments = ((payRes.data ?? []) as DbUdhariPayment[]).map(
         dbToPaymentRow
       );
+      const pouchSettlements = psRes.error
+        ? []
+        : ((psRes.data ?? []) as DbPouchSettlement[]).map(dbToPouchSettlementRow);
       const settings = sRes.data
         ? dbToSettingsRow(sRes.data as DbLedgerSettings)
         : null;
@@ -1027,7 +1320,8 @@ export async function pullSyncChanges(
         dayReconciliations.length === 0 &&
         products.length === 0 &&
         udhariOrders.length === 0 &&
-        udhariPayments.length === 0;
+        udhariPayments.length === 0 &&
+        pouchSettlements.length === 0;
 
       const nowIso = new Date().toISOString();
       const cursor = maxIsoCursor(
@@ -1038,6 +1332,7 @@ export async function pullSyncChanges(
           ...products.map((r) => r.updatedAt),
           ...udhariOrders.map((r) => r.updatedAt),
           ...udhariPayments.map((r) => r.updatedAt),
+          ...pouchSettlements.map((r) => r.updatedAt),
         ],
         nowIso
       );
@@ -1053,6 +1348,7 @@ export async function pullSyncChanges(
           products,
           udhariOrders,
           udhariPayments,
+          pouchSettlements,
           settings,
         },
       };
@@ -1063,7 +1359,7 @@ export async function pullSyncChanges(
       Math.max(0, Date.parse(cleanSince) - 1000)
     ).toISOString();
 
-    const [eRes, dRes, pRes, oRes, payRes, sRes] = await Promise.all([
+    const [eRes, dRes, pRes, oRes, payRes, psRes, sRes] = await Promise.all([
       supabase
         .from("ledger_entries")
         .select("*")
@@ -1089,6 +1385,11 @@ export async function pullSyncChanges(
         .gte("updated_at", overlapSince)
         .order("updated_at", { ascending: true }),
       supabase
+        .from("pouch_settlements")
+        .select("*")
+        .gte("updated_at", overlapSince)
+        .order("year_month", { ascending: true }),
+      supabase
         .from("ledger_settings")
         .select("*")
         .eq("id", "default")
@@ -1100,6 +1401,9 @@ export async function pullSyncChanges(
       if (res.error) {
         throw new Error(`[supabase] pull(delta) failed: ${res.error.message}`);
       }
+    }
+    if (psRes.error && !isMissingSchemaError(psRes.error)) {
+      throw new Error(`[supabase] pull(delta) failed: ${psRes.error.message}`);
     }
 
     const ledgerEntries = ((eRes.data ?? []) as DbLedgerEntry[]).map(
@@ -1115,6 +1419,9 @@ export async function pullSyncChanges(
     const udhariPayments = ((payRes.data ?? []) as DbUdhariPayment[]).map(
       dbToPaymentRow
     );
+    const pouchSettlements = psRes.error
+      ? []
+      : ((psRes.data ?? []) as DbPouchSettlement[]).map(dbToPouchSettlementRow);
     const settings = sRes.data
       ? dbToSettingsRow(sRes.data as DbLedgerSettings)
       : null;
@@ -1127,6 +1434,7 @@ export async function pullSyncChanges(
         ...products.map((r) => r.updatedAt),
         ...udhariOrders.map((r) => r.updatedAt),
         ...udhariPayments.map((r) => r.updatedAt),
+        ...pouchSettlements.map((r) => r.updatedAt),
       ],
       cleanSince
     );
@@ -1141,6 +1449,7 @@ export async function pullSyncChanges(
         products,
         udhariOrders,
         udhariPayments,
+        pouchSettlements,
         settings,
       },
     };
@@ -1161,6 +1470,7 @@ export async function pullSyncChanges(
         products: [],
         udhariOrders: [],
         udhariPayments: [],
+        pouchSettlements: [],
         settings: null,
       },
     };

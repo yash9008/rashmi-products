@@ -4,6 +4,7 @@ import {
   type CashDepositedTarget,
   type LedgerEntry,
   type LedgerStore,
+  type PouchSettlement,
   type ProductItem,
   type UdhariOrder,
   type UdhariPayment,
@@ -30,6 +31,7 @@ export interface SyncDayReconciliationRow extends SyncRowMeta {
   cashAddedSource?: CashAddedSource;
   cashDeposited: number;
   cashDepositedTarget?: CashDepositedTarget;
+  pouchSaved?: number;
   actualCashCount: number | null;
   note?: string;
 }
@@ -42,8 +44,12 @@ export interface SyncUdhariOrderRow extends UdhariOrder, SyncRowMeta {}
 
 export interface SyncUdhariPaymentRow extends UdhariPayment, SyncRowMeta {}
 
+export interface SyncPouchSettlementRow extends PouchSettlement, SyncRowMeta {}
+
 export interface SyncSettingsRow {
   cashBoxMode: CashBoxMode;
+  pouchDailyTarget?: number;
+  pouchStartDate?: string;
   knownIncomeParties: string[];
   knownExpenseLabels: string[];
   knownUdhariCustomers: string[];
@@ -78,6 +84,7 @@ export type SyncOperation =
       cashAddedSource?: CashAddedSource;
       cashDeposited: number;
       cashDepositedTarget?: CashDepositedTarget;
+      pouchSaved?: number;
       actualCashCount: number | null;
       note?: string;
     }
@@ -125,9 +132,23 @@ export type SyncOperation =
       opId: string;
       clientTs: number;
       cashBoxMode?: CashBoxMode;
+      pouchDailyTarget?: number;
+      pouchStartDate?: string;
       knownIncomeParties?: string[];
       knownExpenseLabels?: string[];
       knownUdhariCustomers?: string[];
+    }
+  | {
+      kind: "upsert_pouch_settlement";
+      opId: string;
+      clientTs: number;
+      settlement: PouchSettlement;
+    }
+  | {
+      kind: "delete_pouch_settlement";
+      opId: string;
+      clientTs: number;
+      yearMonth: string;
     }
   | {
       kind: "replace_store";
@@ -142,6 +163,7 @@ export interface SyncPullChanges {
   products: SyncProductRow[];
   udhariOrders: SyncUdhariOrderRow[];
   udhariPayments: SyncUdhariPaymentRow[];
+  pouchSettlements?: SyncPouchSettlementRow[];
   settings: SyncSettingsRow | null;
 }
 

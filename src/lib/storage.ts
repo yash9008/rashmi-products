@@ -1,6 +1,9 @@
 import {
   type LedgerEntry,
   type LedgerStore,
+  type PouchLeftoverAction,
+  type PouchSettlement,
+  type PouchShortfallSource,
   type ProductItem,
   type ProductUnit,
   type UdhariOrder,
@@ -9,6 +12,8 @@ import {
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
 export const STORAGE_SYNC_KEY = "rojmel.ledger.sync.v1";
+export const DEFAULT_POUCH_DAILY_TARGET = 3000;
+export const DEFAULT_POUCH_START_DATE = "2026-12-01";
 
 export interface LedgerSyncMeta {
   dirty: boolean;
@@ -81,6 +86,9 @@ export function createSampleStore(): LedgerStore {
   return {
     version: 1,
     cashBoxMode: "monthly-reset",
+    pouchDailyTarget: DEFAULT_POUCH_DAILY_TARGET,
+    pouchStartDate: DEFAULT_POUCH_START_DATE,
+    pouchSettlements: {},
     knownIncomeParties: [...DEFAULT_INCOME_PARTIES],
     knownExpenseLabels: [...DEFAULT_EXPENSE_LABELS],
     products: cloneDefaultProducts(),
@@ -209,6 +217,9 @@ export function createEmptyStore(): LedgerStore {
   return {
     version: 1,
     cashBoxMode: "monthly-reset",
+    pouchDailyTarget: DEFAULT_POUCH_DAILY_TARGET,
+    pouchStartDate: DEFAULT_POUCH_START_DATE,
+    pouchSettlements: {},
     knownIncomeParties: [...DEFAULT_INCOME_PARTIES],
     knownExpenseLabels: [...DEFAULT_EXPENSE_LABELS],
     products: cloneDefaultProducts(),
@@ -390,6 +401,72 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
   return result;
 }
 
+function normalizeLeftoverAction(value: unknown): PouchLeftoverAction | undefined {
+  return value === "owner" || value === "drawer" || value === "next-pouch"
+    ? value
+    : undefined;
+}
+
+function normalizeShortfallSource(value: unknown): PouchShortfallSource | undefined {
+  return value === "drawer" || value === "upi" || value === "owner"
+    ? value
+    : undefined;
+}
+
+export function normalizePouchSettlements(
+  raw: unknown
+): Record<string, PouchSettlement> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, PouchSettlement> = {};
+  for (const [key, item] of Object.entries(raw as Record<string, unknown>)) {
+    if (!item || typeof item !== "object") continue;
+    const s = item as Partial<PouchSettlement>;
+    const yearMonth =
+      typeof s.yearMonth === "string" && /^\d{4}-\d{2}$/.test(s.yearMonth.trim())
+        ? s.yearMonth.trim()
+        : /^\d{4}-\d{2}$/.test(key.trim())
+          ? key.trim()
+          : "";
+    if (!yearMonth) continue;
+    const settledDate =
+      typeof s.settledDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.settledDate.trim())
+        ? s.settledDate.trim()
+        : `${yearMonth}-01`;
+    const rentAmount =
+      typeof s.rentAmount === "number" && Number.isFinite(s.rentAmount) && s.rentAmount >= 0
+        ? Math.round(s.rentAmount * 100) / 100
+        : 0;
+    const labourAmount =
+      typeof s.labourAmount === "number" &&
+      Number.isFinite(s.labourAmount) &&
+      s.labourAmount >= 0
+        ? Math.round(s.labourAmount * 100) / 100
+        : 0;
+    const otherAmount =
+      typeof s.otherAmount === "number" && Number.isFinite(s.otherAmount) && s.otherAmount >= 0
+        ? Math.round(s.otherAmount * 100) / 100
+        : 0;
+    const leftoverAction = normalizeLeftoverAction(s.leftoverAction);
+    const shortfallSource = normalizeShortfallSource(s.shortfallSource);
+    const note = typeof s.note === "string" && s.note.trim() ? s.note.trim() : undefined;
+    result[yearMonth] = {
+      yearMonth,
+      settledDate,
+      rentAmount,
+      labourAmount,
+      otherAmount,
+      ...(leftoverAction ? { leftoverAction } : {}),
+      ...(shortfallSource ? { shortfallSource } : {}),
+      ...(note ? { note } : {}),
+      createdAt:
+        typeof s.createdAt === "string" && s.createdAt
+          ? s.createdAt
+          : new Date().toISOString(),
+    };
+  }
+  return result;
+}
+
 export function normalizeStore(raw: unknown): LedgerStore | null {
   if (!raw || typeof raw !== "object") return null;
   const candidate = raw as Partial<LedgerStore>;
@@ -429,6 +506,11 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
       record.cashDepositedTarget === "reimburse"
         ? { cashDepositedTarget: record.cashDepositedTarget }
         : {}),
+      ...(typeof record.pouchSaved === "number" &&
+      Number.isFinite(record.pouchSaved) &&
+      record.pouchSaved > 0
+        ? { pouchSaved: Math.round(record.pouchSaved * 100) / 100 }
+        : {}),
       actualCashCount:
         typeof record.actualCashCount === "number" &&
         Number.isFinite(record.actualCashCount) &&
@@ -463,6 +545,19 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
     ])
   );
 
+  const pouchSettlements = normalizePouchSettlements(candidate.pouchSettlements);
+  const pouchDailyTarget =
+    typeof candidate.pouchDailyTarget === "number" &&
+    Number.isFinite(candidate.pouchDailyTarget) &&
+    candidate.pouchDailyTarget >= 0
+      ? Math.round(candidate.pouchDailyTarget * 100) / 100
+      : DEFAULT_POUCH_DAILY_TARGET;
+  const pouchStartDate =
+    typeof candidate.pouchStartDate === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(candidate.pouchStartDate.trim())
+      ? candidate.pouchStartDate.trim()
+      : DEFAULT_POUCH_START_DATE;
+
   return {
     version: 1,
     ...(normalizedUpdatedAt !== undefined ? { updatedAt: normalizedUpdatedAt } : {}),
@@ -472,6 +567,9 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
       candidate.cashBoxMode === "monthly-reset"
         ? candidate.cashBoxMode
         : "monthly-reset",
+    pouchDailyTarget,
+    pouchStartDate,
+    pouchSettlements,
     knownIncomeParties: Array.isArray(candidate.knownIncomeParties)
       ? Array.from(new Set([...DEFAULT_INCOME_PARTIES, ...candidate.knownIncomeParties]))
       : [...DEFAULT_INCOME_PARTIES],
@@ -514,6 +612,12 @@ export function getStoreFreshness(store: LedgerStore): number {
   }
   for (const payment of store.udhariPayments ?? []) {
     const parsed = Date.parse(payment.createdAt);
+    if (Number.isFinite(parsed) && parsed > maxTs) {
+      maxTs = parsed;
+    }
+  }
+  for (const settlement of Object.values(store.pouchSettlements ?? {})) {
+    const parsed = Date.parse(settlement.createdAt);
     if (Number.isFinite(parsed) && parsed > maxTs) {
       maxTs = parsed;
     }

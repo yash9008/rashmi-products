@@ -8,6 +8,47 @@ export type CashAddedSource = "pocket" | "bank";
 
 export type CashDepositedTarget = "owner" | "bank" | "reimburse";
 
+export type PouchLeftoverAction = "owner" | "drawer" | "next-pouch";
+
+export type PouchShortfallSource = "drawer" | "upi" | "owner";
+
+export interface PouchSettlement {
+  yearMonth: string; // YYYY-MM (primary key)
+  settledDate: string; // YYYY-MM-DD
+  rentAmount: number;
+  labourAmount: number;
+  otherAmount: number;
+  leftoverAction?: PouchLeftoverAction;
+  shortfallSource?: PouchShortfallSource;
+  note?: string;
+  createdAt: string;
+}
+
+export interface PouchDayStatus {
+  yearMonth: string;
+  dailyTarget: number;
+  startDate: string;
+  isEligibleDate: boolean;
+  monthTarget: number;
+  rolledInFromPrevMonth: number;
+  savedBeforeDate: number;
+  savedToday: number;
+  savedThroughDate: number;
+  savedTotalThisMonth: number;
+  targetToDate: number;
+  dueToday: number;
+  remainingDueToday: number;
+  isMonthSettled: boolean;
+  settlement: PouchSettlement | null;
+}
+
+export interface PendingPouchSettlement {
+  yearMonth: string;
+  savedTotal: number;
+  rolledInFromPrevMonth: number;
+  monthTarget: number;
+}
+
 export type ProductUnit = "pkt" | "pc";
 
 export interface ProductItem {
@@ -84,6 +125,7 @@ export interface DayRecord {
   cashAddedSource?: CashAddedSource;
   cashDeposited: number;
   cashDepositedTarget?: CashDepositedTarget;
+  pouchSaved?: number;
   actualCashCount: number | null;
   note?: string;
 }
@@ -92,6 +134,9 @@ export interface LedgerStore {
   version: 1;
   updatedAt?: number;
   cashBoxMode: CashBoxMode;
+  pouchDailyTarget?: number;
+  pouchStartDate?: string;
+  pouchSettlements?: Record<string, PouchSettlement>;
   days: Record<string, DayRecord>;
   knownIncomeParties: string[];
   knownExpenseLabels: string[];
@@ -117,6 +162,10 @@ export interface DaySummary {
   cashExpenses: number;
   upiExpenses: number;
   totalExpenses: number;
+  operatingNet: number;
+  pouchSaved: number;
+  pouchReserveApplied: number;
+  pouchDrawerAdjustment: number;
   dayNet: number;
   closingCash: number;
   effectiveClosingCash: number;
@@ -169,8 +218,23 @@ export interface MonthlyStatement {
   recordedDays: DaySummary[];
   activeDaysCount: number;
   totalIncome: number;
+  operatingExpenses: number;
+  operatingProfit: number;
   totalExpenses: number;
   netProfit: number;
+  pouchDailyTarget: number;
+  pouchAccruedReserve: number;
+  pouchActualRent: number;
+  pouchActualLabour: number;
+  pouchActualOther: number;
+  pouchActualTotal: number;
+  pouchExpenseApplied: number;
+  pouchIsSettled: boolean;
+  pouchSettlement: PouchSettlement | null;
+  totalPouchSaved: number;
+  pouchRolledIn: number;
+  pouchMonthTarget: number;
+  pouchDrawerAdjustment: number;
   profitMarginPercent: number | null;
   avgDailyIncome: number;
   bestDay: DaySummary | null;

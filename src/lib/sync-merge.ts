@@ -5,6 +5,8 @@ import {
   createEmptyStore,
   DEFAULT_EXPENSE_LABELS,
   DEFAULT_INCOME_PARTIES,
+  DEFAULT_POUCH_DAILY_TARGET,
+  DEFAULT_POUCH_START_DATE,
   DEFAULT_PRODUCTS,
   getStoreFreshness,
   normalizeStore,
@@ -13,6 +15,7 @@ import {
   type DayRecord,
   type LedgerEntry,
   type LedgerStore,
+  type PouchSettlement,
   type ProductItem,
   type UdhariOrder,
   type UdhariPayment,
@@ -21,6 +24,7 @@ import {
   type SyncDayReconciliationRow,
   type SyncLedgerEntryRow,
   type SyncOperation,
+  type SyncPouchSettlementRow,
   type SyncProductRow,
   type SyncPullChanges,
   type SyncPullResponse,
@@ -36,6 +40,7 @@ function dayHasMeaningfulReconciliation(day: DayRecord): boolean {
     day.cashAddedSource !== undefined ||
     day.cashDeposited !== 0 ||
     day.cashDepositedTarget !== undefined ||
+    (day.pouchSaved ?? 0) > 0 ||
     day.actualCashCount !== null ||
     (typeof day.note === "string" && day.note.trim().length > 0)
   );
@@ -119,6 +124,20 @@ function stripPaymentMeta(row: SyncUdhariPaymentRow): UdhariPayment {
   };
 }
 
+function stripPouchSettlementMeta(row: SyncPouchSettlementRow): PouchSettlement {
+  return {
+    yearMonth: row.yearMonth,
+    settledDate: row.settledDate,
+    rentAmount: row.rentAmount,
+    labourAmount: row.labourAmount,
+    otherAmount: row.otherAmount,
+    ...(row.leftoverAction ? { leftoverAction: row.leftoverAction } : {}),
+    ...(row.shortfallSource ? { shortfallSource: row.shortfallSource } : {}),
+    ...(row.note ? { note: row.note } : {}),
+    createdAt: row.createdAt,
+  };
+}
+
 function cloneDefaultProducts(): ProductItem[] {
   return DEFAULT_PRODUCTS.map((p) => ({
     ...p,
@@ -165,6 +184,9 @@ export function storeToSyncRows(
         ...(day.cashDepositedTarget
           ? { cashDepositedTarget: day.cashDepositedTarget }
           : {}),
+        ...(typeof day.pouchSaved === "number" && day.pouchSaved > 0
+          ? { pouchSaved: day.pouchSaved }
+          : {}),
         actualCashCount: day.actualCashCount,
         ...(day.note ? { note: day.note } : {}),
         updatedAt: nowIso,
@@ -199,8 +221,19 @@ export function storeToSyncRows(
     })
   );
 
+  const pouchSettlements: SyncPouchSettlementRow[] = Object.values(
+    store.pouchSettlements ?? {}
+  ).map((settlement) => ({
+    ...settlement,
+    updatedAt: nowIso,
+    clientUpdatedAt,
+    deletedAt: null,
+  }));
+
   const settings: SyncSettingsRow = {
     cashBoxMode: store.cashBoxMode,
+    pouchDailyTarget: store.pouchDailyTarget ?? DEFAULT_POUCH_DAILY_TARGET,
+    pouchStartDate: store.pouchStartDate ?? DEFAULT_POUCH_START_DATE,
     knownIncomeParties: [...store.knownIncomeParties],
     knownExpenseLabels: [...store.knownExpenseLabels],
     knownUdhariCustomers: [...store.knownUdhariCustomers],
@@ -214,6 +247,7 @@ export function storeToSyncRows(
     products,
     udhariOrders,
     udhariPayments,
+    pouchSettlements,
     settings,
   };
 }
@@ -323,6 +357,11 @@ export function applySyncOperationToStore(
         ...(op.cashDepositedTarget
           ? { cashDepositedTarget: op.cashDepositedTarget }
           : {}),
+        ...(typeof op.pouchSaved === "number" && Number.isFinite(op.pouchSaved) && op.pouchSaved > 0
+          ? { pouchSaved: Math.round(op.pouchSaved * 100) / 100 }
+          : op.pouchSaved === undefined && (existing.pouchSaved ?? 0) > 0
+            ? { pouchSaved: existing.pouchSaved }
+            : {}),
         actualCashCount: op.actualCashCount,
         ...(op.note !== undefined && op.note.trim()
           ? { note: op.note }
@@ -330,6 +369,7 @@ export function applySyncOperationToStore(
       };
       if (!op.cashAddedSource) delete updated.cashAddedSource;
       if (!op.cashDepositedTarget) delete updated.cashDepositedTarget;
+      if (op.pouchSaved === 0) delete updated.pouchSaved;
       if (!op.note || !op.note.trim()) delete updated.note;
 
       const nextDays = { ...store.days };
@@ -451,6 +491,15 @@ export function applySyncOperationToStore(
         ...store,
         updatedAt: Math.max(store.updatedAt ?? 0, op.clientTs),
         ...(op.cashBoxMode ? { cashBoxMode: op.cashBoxMode } : {}),
+        ...(typeof op.pouchDailyTarget === "number" &&
+        Number.isFinite(op.pouchDailyTarget) &&
+        op.pouchDailyTarget >= 0
+          ? { pouchDailyTarget: op.pouchDailyTarget }
+          : {}),
+        ...(typeof op.pouchStartDate === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(op.pouchStartDate)
+          ? { pouchStartDate: op.pouchStartDate }
+          : {}),
         ...(op.knownIncomeParties
           ? {
               knownIncomeParties: dedupeStringsCaseInsensitive([
@@ -476,6 +525,27 @@ export function applySyncOperationToStore(
           : {}),
       };
     }
+
+    case "upsert_pouch_settlement": {
+      return {
+        ...store,
+        updatedAt: Math.max(store.updatedAt ?? 0, op.clientTs),
+        pouchSettlements: {
+          ...(store.pouchSettlements ?? {}),
+          [op.settlement.yearMonth]: op.settlement,
+        },
+      };
+    }
+
+    case "delete_pouch_settlement": {
+      const nextSettlements = { ...(store.pouchSettlements ?? {}) };
+      delete nextSettlements[op.yearMonth];
+      return {
+        ...store,
+        updatedAt: Math.max(store.updatedAt ?? 0, op.clientTs),
+        pouchSettlements: nextSettlements,
+      };
+    }
   }
 }
 
@@ -485,6 +555,7 @@ interface PendingTouchIndex {
   productTs: Map<string, number>;
   orderTs: Map<string, number>;
   paymentTs: Map<string, number>;
+  settlementTs: Map<string, number>;
   settingsTs: number;
   hasReplaceStore: boolean;
 }
@@ -496,6 +567,7 @@ function indexPendingOps(pendingOps: SyncOperation[]): PendingTouchIndex {
     productTs: new Map(),
     orderTs: new Map(),
     paymentTs: new Map(),
+    settlementTs: new Map(),
     settingsTs: 0,
     hasReplaceStore: false,
   };
@@ -591,6 +663,18 @@ function indexPendingOps(pendingOps: SyncOperation[]): PendingTouchIndex {
       case "update_settings":
         index.settingsTs = Math.max(index.settingsTs, op.clientTs);
         break;
+      case "upsert_pouch_settlement":
+        index.settlementTs.set(
+          op.settlement.yearMonth,
+          Math.max(index.settlementTs.get(op.settlement.yearMonth) ?? 0, op.clientTs)
+        );
+        break;
+      case "delete_pouch_settlement":
+        index.settlementTs.set(
+          op.yearMonth,
+          Math.max(index.settlementTs.get(op.yearMonth) ?? 0, op.clientTs)
+        );
+        break;
     }
   }
 
@@ -613,6 +697,9 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
       cashDeposited: recon.cashDeposited,
       ...(recon.cashDepositedTarget
         ? { cashDepositedTarget: recon.cashDepositedTarget }
+        : {}),
+      ...(typeof recon.pouchSaved === "number" && recon.pouchSaved > 0
+        ? { pouchSaved: recon.pouchSaved }
         : {}),
       actualCashCount: recon.actualCashCount,
       ...(recon.note ? { note: recon.note } : {}),
@@ -644,6 +731,12 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .map(stripPaymentMeta);
 
+  const activeSettlements: Record<string, PouchSettlement> = {};
+  for (const row of changes.pouchSettlements ?? []) {
+    if (row.deletedAt !== null) continue;
+    activeSettlements[row.yearMonth] = stripPouchSettlementMeta(row);
+  }
+
   const derivedIncomeParties = activeEntries
     .filter((e) => e.type === "income" && e.party.trim().length > 0)
     .map((e) => e.party.trim());
@@ -663,6 +756,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     ...changes.products.map((r) => r.clientUpdatedAt),
     ...changes.udhariOrders.map((r) => r.clientUpdatedAt),
     ...changes.udhariPayments.map((r) => r.clientUpdatedAt),
+    ...(changes.pouchSettlements ?? []).map((r) => r.clientUpdatedAt),
     0
   );
 
@@ -670,6 +764,9 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     version: 1,
     ...(maxClientTs > 0 ? { updatedAt: maxClientTs } : {}),
     cashBoxMode: settings?.cashBoxMode ?? "monthly-reset",
+    pouchDailyTarget: settings?.pouchDailyTarget ?? DEFAULT_POUCH_DAILY_TARGET,
+    pouchStartDate: settings?.pouchStartDate ?? DEFAULT_POUCH_START_DATE,
+    pouchSettlements: activeSettlements,
     knownIncomeParties: dedupeStringsCaseInsensitive([
       ...DEFAULT_INCOME_PARTIES,
       ...(settings?.knownIncomeParties ?? []),
@@ -713,6 +810,7 @@ export function mergeSyncPullIntoStore(
       products: [...currentStore.products],
       udhariOrders: [...currentStore.udhariOrders],
       udhariPayments: [...currentStore.udhariPayments],
+      pouchSettlements: { ...(currentStore.pouchSettlements ?? {}) },
       knownIncomeParties: [...currentStore.knownIncomeParties],
       knownExpenseLabels: [...currentStore.knownExpenseLabels],
       knownUdhariCustomers: [...currentStore.knownUdhariCustomers],
@@ -757,6 +855,9 @@ export function mergeSyncPullIntoStore(
             cashDeposited: recon.cashDeposited,
             ...(recon.cashDepositedTarget
               ? { cashDepositedTarget: recon.cashDepositedTarget }
+              : {}),
+            ...(typeof recon.pouchSaved === "number" && recon.pouchSaved > 0
+              ? { pouchSaved: recon.pouchSaved }
               : {}),
             actualCashCount: recon.actualCashCount,
             ...(recon.note ? { note: recon.note } : {}),
@@ -864,13 +965,34 @@ export function mergeSyncPullIntoStore(
         a.createdAt.localeCompare(b.createdAt)
       );
 
-      // 6. Apply settings
+      // 6. Apply pouch settlements
+      for (const row of pull.changes.pouchSettlements ?? []) {
+        maxTs = Math.max(maxTs, row.clientUpdatedAt);
+        const pendingTs = pendingIndex.settlementTs.get(row.yearMonth) ?? 0;
+        if (pendingTs > row.clientUpdatedAt) continue;
+
+        const nextMap = { ...(next.pouchSettlements ?? {}) };
+        if (row.deletedAt !== null) {
+          delete nextMap[row.yearMonth];
+        } else {
+          nextMap[row.yearMonth] = stripPouchSettlementMeta(row);
+        }
+        next.pouchSettlements = nextMap;
+      }
+
+      // 7. Apply settings
       if (
         pull.changes.settings &&
         pendingIndex.settingsTs <= pull.changes.settings.clientUpdatedAt
       ) {
         maxTs = Math.max(maxTs, pull.changes.settings.clientUpdatedAt);
         next.cashBoxMode = pull.changes.settings.cashBoxMode;
+        if (typeof pull.changes.settings.pouchDailyTarget === "number") {
+          next.pouchDailyTarget = pull.changes.settings.pouchDailyTarget;
+        }
+        if (pull.changes.settings.pouchStartDate) {
+          next.pouchStartDate = pull.changes.settings.pouchStartDate;
+        }
         next.knownIncomeParties = dedupeStringsCaseInsensitive([
           ...DEFAULT_INCOME_PARTIES,
           ...pull.changes.settings.knownIncomeParties,
@@ -963,6 +1085,8 @@ export function coalesceOutbox(
         opId: nextOp.opId,
         clientTs: nextOp.clientTs,
         cashBoxMode: nextOp.cashBoxMode ?? last.cashBoxMode,
+        pouchDailyTarget: nextOp.pouchDailyTarget ?? last.pouchDailyTarget,
+        pouchStartDate: nextOp.pouchStartDate ?? last.pouchStartDate,
         knownIncomeParties:
           nextOp.knownIncomeParties ?? last.knownIncomeParties,
         knownExpenseLabels:
@@ -971,6 +1095,14 @@ export function coalesceOutbox(
           nextOp.knownUdhariCustomers ?? last.knownUdhariCustomers,
       },
     ];
+  }
+
+  if (
+    nextOp.kind === "upsert_pouch_settlement" &&
+    last.kind === "upsert_pouch_settlement" &&
+    last.settlement.yearMonth === nextOp.settlement.yearMonth
+  ) {
+    return [...ops.slice(0, -1), nextOp];
   }
 
   return [...ops, nextOp];

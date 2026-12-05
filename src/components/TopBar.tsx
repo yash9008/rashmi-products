@@ -54,7 +54,6 @@ interface TopBarProps {
   search: string;
   onSearchChange: (value: string) => void;
   hasCashShortfall: boolean;
-  countVariance: number | null;
   syncStatus: SyncStatus;
   pendingSyncCount: number;
   onManualSync: () => void;
@@ -80,7 +79,6 @@ export function TopBar({
   search,
   onSearchChange,
   hasCashShortfall,
-  countVariance,
   syncStatus,
   pendingSyncCount,
   onManualSync,
@@ -318,21 +316,17 @@ export function TopBar({
 
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
             onClick={onOpenReconcile}
-            className="h-8 border-border bg-card text-xs font-medium text-foreground shadow-2xs"
+            aria-label="Drawer adjustments"
+            className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
           >
             <SlidersHorizontal data-icon="inline-start" />
-            <span>Reconcile</span>
-            {(hasCashShortfall || countVariance !== null) && (
+            <span className="hidden sm:inline">Adjust</span>
+            {hasCashShortfall && (
               <span
-                className={cn(
-                  "ml-1 size-1.5 rounded-full",
-                  hasCashShortfall || (countVariance !== null && countVariance !== 0)
-                    ? "bg-expense"
-                    : "bg-income"
-                )}
+                className="ml-1 size-1.5 rounded-full bg-expense"
                 aria-hidden="true"
               />
             )}

@@ -3,11 +3,14 @@ import {
   type CashAddedSource,
   type CashBoxMode,
   type CashDepositedTarget,
+  type PouchLeftoverAction,
+  type PouchShortfallSource,
   type ProductUnit,
 } from "@/types/ledger";
 import {
   type SyncDayReconciliationRow,
   type SyncLedgerEntryRow,
+  type SyncPouchSettlementRow,
   type SyncProductRow,
   type SyncSettingsRow,
   type SyncUdhariOrderRow,
@@ -83,6 +86,7 @@ export interface DbDayReconciliation {
   cash_added_source: string | null;
   cash_deposited: number | string;
   cash_deposited_target: string | null;
+  pouch_saved?: number | string | null;
   actual_cash_count: number | string | null;
   note: string | null;
   updated_at: string;
@@ -144,11 +148,29 @@ export interface DbUdhariPayment {
 export interface DbLedgerSettings {
   id: string;
   cash_box_mode: string;
+  pouch_daily_target?: number | string | null;
+  pouch_start_date?: string | null;
   known_income_parties: string[] | null;
   known_expense_labels: string[] | null;
   known_udhari_customers: string[] | null;
   updated_at: string;
   client_updated_at: number | string;
+  updated_by_device?: string | null;
+}
+
+export interface DbPouchSettlement {
+  year_month: string;
+  settled_date: string;
+  rent_amount: number | string;
+  labour_amount: number | string;
+  other_amount: number | string;
+  leftover_action: string | null;
+  shortfall_source: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  client_updated_at: number | string;
+  deleted_at: string | null;
   updated_by_device?: string | null;
 }
 
@@ -185,6 +207,7 @@ export function dbToDayRow(
       ? row.cash_deposited_target
       : undefined;
   const note = toOptionalString(row.note);
+  const pouchSaved = toFiniteNumber(row.pouch_saved, 0);
 
   return {
     date: row.date,
@@ -193,6 +216,7 @@ export function dbToDayRow(
     ...(cashAddedSource !== undefined ? { cashAddedSource } : {}),
     cashDeposited: toFiniteNumber(row.cash_deposited, 0),
     ...(cashDepositedTarget !== undefined ? { cashDepositedTarget } : {}),
+    ...(pouchSaved > 0 ? { pouchSaved } : {}),
     actualCashCount: toNullableNumber(row.actual_cash_count),
     ...(note !== undefined ? { note } : {}),
     updatedAt: row.updated_at,
@@ -291,8 +315,16 @@ export function dbToSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
     row.cash_box_mode === "monthly-reset"
       ? row.cash_box_mode
       : "monthly-reset";
+  const pouchDailyTarget = toOptionalNumber(row.pouch_daily_target);
+  const pouchStartDate = toOptionalString(row.pouch_start_date);
   return {
     cashBoxMode,
+    ...(pouchDailyTarget !== undefined && pouchDailyTarget >= 0
+      ? { pouchDailyTarget }
+      : {}),
+    ...(pouchStartDate && /^\d{4}-\d{2}-\d{2}$/.test(pouchStartDate)
+      ? { pouchStartDate }
+      : {}),
     knownIncomeParties: Array.isArray(row.known_income_parties)
       ? row.known_income_parties
       : [],
@@ -304,5 +336,37 @@ export function dbToSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
       : [],
     updatedAt: row.updated_at,
     clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+  };
+}
+
+export function dbToPouchSettlementRow(
+  row: DbPouchSettlement
+): SyncPouchSettlementRow {
+  const leftoverAction: PouchLeftoverAction | undefined =
+    row.leftover_action === "owner" ||
+    row.leftover_action === "drawer" ||
+    row.leftover_action === "next-pouch"
+      ? row.leftover_action
+      : undefined;
+  const shortfallSource: PouchShortfallSource | undefined =
+    row.shortfall_source === "drawer" ||
+    row.shortfall_source === "upi" ||
+    row.shortfall_source === "owner"
+      ? row.shortfall_source
+      : undefined;
+  const note = toOptionalString(row.note);
+  return {
+    yearMonth: row.year_month,
+    settledDate: row.settled_date,
+    rentAmount: toFiniteNumber(row.rent_amount, 0),
+    labourAmount: toFiniteNumber(row.labour_amount, 0),
+    otherAmount: toFiniteNumber(row.other_amount, 0),
+    ...(leftoverAction !== undefined ? { leftoverAction } : {}),
+    ...(shortfallSource !== undefined ? { shortfallSource } : {}),
+    ...(note !== undefined ? { note } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+    deletedAt: row.deleted_at ?? null,
   };
 }

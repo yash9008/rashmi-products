@@ -25,6 +25,7 @@
 - [x] **Install updated `app-debug.apk` on Mother's Android phone** and connect Cloud Sync to `https://rashmi-products.vercel.app`
 - [x] **Verify multi-device live sync** across Mother's Android, iPhone Safari, and Mac laptop
 - [ ] **Collect real field feedback** from ongoing daily usage (entry friction, reconciliation flow, WhatsApp bills)
+- [ ] **Rent & Labour Pouch + Reconcile Cleanup (`feature/rent-labour-pouch`):** Stage 1 Web + additive Supabase sync implemented; next: switch to Option 1 (Automatic Cash-Only Sweep with optional per-day Edit), test locally, run Supabase SQL migration, merge Web, and mirror to Android
 - [ ] **Ship signed Android Release APK** (export JSON backup from debug build first before switching to release-signed build)
 
 ---

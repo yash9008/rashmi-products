@@ -1,21 +1,26 @@
 # HANDOVER — Rashmi Products (*Rojmel* Cashbook)
 
-## Done This Session
-- Verified Git repository setup on `main` and `.gitignore` coverage (`.env*`, `*.pem`, `node_modules/`, `.next/`, `.DS_Store`, `/data/ledger.json`).
-- Updated `AGENTS.md` with new `Git & Update Rules` (feature-branch workflow `feature/<short-name>`, manual merge/push approval, `<60`-line `HANDOVER.md` rollovers, and verification before committing) while keeping existing session-start and data-safety safeguards.
-- Verified `npm run lint` and `npm run build` pass cleanly.
+**Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Current State / Bugs
-- **Production Web App:** Live at `https://rashmi-products.vercel.app` (Next.js 16 App Router + Tailwind v4 + `@base-ui/react` shadcn/ui + Supabase PostgreSQL row-level sync + Shared Business PIN auth; automatic local `data/ledger.json` fallback when Supabase env vars are unset).
-- **Android App:** Sibling repo `/Users/yashsawant/Documents/Projects/rashmi-products-android` (`7379698`) installed as `app-debug.apk` on Mother's phone; live bidirectional multi-device sync verified across Android, iPhone Safari, and Mac.
-- **Git Status:** Local `main` is ahead of `origin/main` (includes `PLAN.md`, updated `AGENTS.md`, and this handover; not pushed yet).
-- **Known Bugs:** None reported.
-- **Key Technical Constraints:**
-  - `cashBoxMode` defaults to `"monthly-reset"`; nightly `actualCashCount` carries forward as `effectiveClosingCash`.
-  - Row-level sync only (never full-JSON overwrite); `upsert_day_reconciliation` must explicitly send JSON `null` for nullable overrides/counts.
-  - Repo git `user.email` must match `yash.sawant207@gmail.com` for Vercel Hobby builds.
-  - See `PRODUCT.md` for full business rules, `DESIGN.md` for Warm Paper & Ink tokens, and `PLAN.md` for roadmap milestones.
+## Done This Session (`feature/rent-labour-pouch` off `main`, `main` untouched)
+- **Stage 1 Rent & Labour Pouch (Web + Additive Sync):** Implemented [PouchBar.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/PouchBar.tsx), [PouchSettlementSheet.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/PouchSettlementSheet.tsx), Pouch math in [accounting.ts](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/lib/accounting.ts), normalization in [storage.ts](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/lib/storage.ts), sync merge/API in [sync-merge.ts](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/lib/sync-merge.ts) / [supabase.ts](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/lib/server/supabase.ts) / [sync-store.ts](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/lib/server/sync-store.ts), [schema.sql](file:///Users/yashsawant/Documents/Projects/rashmi-products/supabase/schema.sql), and [migrate-ledger-to-supabase.mjs](file:///Users/yashsawant/Documents/Projects/rashmi-products/scripts/migrate-ledger-to-supabase.mjs).
+- **Reconcile Cleanup:** Removed Nightly Cash Count UI/variance alerts; renamed `ReconcileSheet` → **Drawer Adjustments**, tucked behind clicking `Opening cash` and a quiet `Adjust` button in [TopBar.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/TopBar.tsx).
+- **Daily & Statement Views:** Updated [CashMetricStrip.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/CashMetricStrip.tsx) (`Incl. −₹3,000/day pouch` under `Today's net`) and [MonthlyStatementView.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/MonthlyStatementView.tsx) (Operating Profit vs Rent & Labour reserve/settled, `− Moved to Pouch`, `Pouch settlement adj.`, Pouch progress, optional `Pouch` column).
+- **Verified:** `npm run lint` (`0` errors), `npm run build` (Next.js 16.4.6), `npm run migrate:supabase -- --dry-run`, and Pouch/Sync unit verification script all passed.
+
+## Current State & Important Notes
+- **Branch:** `feature/rent-labour-pouch` (Web + Supabase backend only; Android sibling repo `/Users/yashsawant/Documents/Projects/rashmi-products-android` untouched until Web is finalized).
+- **Supabase Migration Pending:** Live Supabase DB has **not** had the new additive SQL from `supabase/schema.sql` (`pouch_saved`, `pouch_daily_target`, `pouch_start_date`, `pouch_settlements`) run yet; server pull/push falls back gracefully on reads until migrated.
+- **Pending Design Pivot Before Testing:** Current `PouchBar` uses manual 1-tap `Put`. User clarified Mother sweeps **strictly physical Cash only (never GPay/UPI, never outside money)** automatically into the pouch and selected **Option 1 (Automatic Cash-Only Sweep)**.
+- **Production Baseline (`main`):** Deployed at `https://rashmi-products.vercel.app` + Android `app-debug.apk` (`7379698`) synced via Shared Business PIN & Supabase.
+
+## Locked Decisions (Do Not Override in New Sessions)
+- **Visual System:** Warm Paper & Ink (`#F7F6F2` / `#FFFFFF` / `#1C1B18` / `#116B48` / `#B45309` / `#BE3455`, zero purple, English-primary chrome) across Web and Android.
+- **Cash Box & Statements:** Default `cashBoxMode` is `"monthly-reset"`; Monthly Statements are fixed calendar months (`YYYY-MM`) with Print/PDF export only (WhatsApp billing stays in Udhari).
+- **Sync & Auth:** Row-level Supabase sync (`SUPABASE_SERVICE_ROLE_KEY` server-only) + Shared Business PIN (`APP_PIN` + `SESSION_SECRET`) via `/api/auth/pin`, `/api/sync/pull`, `/api/sync/push`; never full-JSON overwrite; repo git `user.email` must match `yash.sawant207@gmail.com` for Vercel builds.
+- **Devices & Boundaries:** Web on iPhone/Mac; native Android for Mother; **no Android `NotificationListenerService` GPay scraping**; multi-branch `भिडे` dispatch matrix deferred to Phase 2.
+- **Rent & Labour Pouch (Locked):** Active from `2026-12-01` (November untouched), `₹3,000/day` every calendar day (no closed days), **Option 1 Automatic Cash-Only Sweep** (`min(Due Today, Available Physical Cash)` — strictly physical Cash, excluding GPay/UPI, never negative closing cash, with optional per-day `Edit` override), `Today's net` deducts flat `₹3,000/day` on active days, Monthly Statements deduct accrued reserve while unsettled and replace with actual Rent + Labour on Week-1 settlement (leftover defaults to Owner Profit; zero double-counting). Nightly Cash Count UI removed; rare Drawer Adjustments tucked under `Opening cash` / `Adjust`.
 
 ## Exact Next Step
-- Collect real field feedback from daily usage across Mother's Android phone, iPhone Safari, and Mac laptop.
-- When ready, push local `main` commits to `origin/main` (with user confirmation) and prepare the signed Android Release APK (export JSON backup from the debug build first).
+1. On `feature/rent-labour-pouch`: switch Pouch from manual `pouchSaved` to **Option 1 (Automatic Cash-Only Sweep)** — auto-sweep `min(Due Today, max(0, Available Physical Cash))` each eligible day when per-day override is unset, with optional per-day `Edit` override (e.g. to keep loose change in drawer) — update `accounting.ts`, `PouchBar.tsx`, and verification tests.
+2. Verify locally on `localhost` with real Dec 1–5 data (`₹20,934` cash in − `₹11,663` cash out = `₹9,271` auto-swept, `₹2,729` rolling to Dec 5), then run additive SQL in Supabase, merge to `main` after user approval, and mirror to `rashmi-products-android` (Stage 4).

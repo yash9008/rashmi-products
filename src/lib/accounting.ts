@@ -5,8 +5,14 @@ import {
   type GroupedTotal,
   type LedgerStore,
   type MonthlyStatement,
+  type PendingPouchSettlement,
+  type PouchDayStatus,
   type StatementMoMComparison,
 } from "@/types/ledger";
+import {
+  DEFAULT_POUCH_DAILY_TARGET,
+  DEFAULT_POUCH_START_DATE,
+} from "@/lib/storage";
 import {
   formatCompactRangeLabel,
   formatMonthNameShort,
@@ -32,8 +38,27 @@ export function createBlankDayRecord(date: string): DayRecord {
     openingCashOverride: null,
     cashAdded: 0,
     cashDeposited: 0,
+    pouchSaved: 0,
     actualCashCount: null,
   };
+}
+
+export function getPouchConfig(store: LedgerStore): {
+  dailyTarget: number;
+  startDate: string;
+} {
+  const dailyTarget =
+    typeof store.pouchDailyTarget === "number" &&
+    Number.isFinite(store.pouchDailyTarget) &&
+    store.pouchDailyTarget >= 0
+      ? roundMoney(store.pouchDailyTarget)
+      : DEFAULT_POUCH_DAILY_TARGET;
+  const startDate =
+    typeof store.pouchStartDate === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(store.pouchStartDate.trim())
+      ? store.pouchStartDate.trim()
+      : DEFAULT_POUCH_START_DATE;
+  return { dailyTarget, startDate };
 }
 
 function roundMoney(value: number): number {
@@ -47,8 +72,75 @@ function dayHasData(day: DayRecord | undefined): boolean {
     day.openingCashOverride !== null ||
     day.cashAdded !== 0 ||
     (day.cashDeposited ?? 0) !== 0 ||
+    (day.pouchSaved ?? 0) > 0 ||
     day.actualCashCount !== null
   );
+}
+
+interface MonthlyPouchState {
+  savedByMonth: Map<string, number>;
+  rolledInByMonth: Map<string, number>;
+  drawerAdjByDate: Map<string, number>;
+}
+
+function computeMonthlyPouchState(store: LedgerStore): MonthlyPouchState {
+  const savedByMonth = new Map<string, number>();
+  const rolledInByMonth = new Map<string, number>();
+  const drawerAdjByDate = new Map<string, number>();
+  const monthSet = new Set<string>();
+
+  for (const [dateKey, day] of Object.entries(store.days)) {
+    const saved =
+      typeof day?.pouchSaved === "number" && Number.isFinite(day.pouchSaved) && day.pouchSaved > 0
+        ? day.pouchSaved
+        : 0;
+    if (saved > 0) {
+      const date = day.date || dateKey;
+      const ym = getYearMonth(date);
+      monthSet.add(ym);
+      savedByMonth.set(ym, roundMoney((savedByMonth.get(ym) ?? 0) + saved));
+    }
+  }
+
+  for (const ym of Object.keys(store.pouchSettlements ?? {})) {
+    monthSet.add(ym);
+  }
+
+  const sortedMonths = Array.from(monthSet).sort();
+  for (const ym of sortedMonths) {
+    const settlement = store.pouchSettlements?.[ym];
+    if (!settlement) continue;
+
+    const savedInMonth = savedByMonth.get(ym) ?? 0;
+    const rolledIn = rolledInByMonth.get(ym) ?? 0;
+    const totalAvailable = roundMoney(savedInMonth + rolledIn);
+    const actualTotal = roundMoney(
+      settlement.rentAmount + settlement.labourAmount + settlement.otherAmount
+    );
+    const diff = roundMoney(totalAvailable - actualTotal);
+
+    if (diff > 0) {
+      if (settlement.leftoverAction === "drawer") {
+        drawerAdjByDate.set(
+          settlement.settledDate,
+          roundMoney((drawerAdjByDate.get(settlement.settledDate) ?? 0) + diff)
+        );
+      } else if (settlement.leftoverAction === "next-pouch") {
+        const nextYM = shiftYearMonth(ym, 1);
+        rolledInByMonth.set(
+          nextYM,
+          roundMoney((rolledInByMonth.get(nextYM) ?? 0) + diff)
+        );
+      }
+    } else if (diff < 0 && settlement.shortfallSource === "drawer") {
+      drawerAdjByDate.set(
+        settlement.settledDate,
+        roundMoney((drawerAdjByDate.get(settlement.settledDate) ?? 0) + diff)
+      );
+    }
+  }
+
+  return { savedByMonth, rolledInByMonth, drawerAdjByDate };
 }
 
 /**
@@ -59,9 +151,17 @@ export function computeAllDaySummaries(
   store: LedgerStore,
   includeDate?: string
 ): Record<string, DaySummary> {
+  const { dailyTarget, startDate } = getPouchConfig(store);
+  const pouchState = computeMonthlyPouchState(store);
+
   const dateSet = new Set<string>(
     Object.keys(store.days).filter((d) => dayHasData(store.days[d]))
   );
+  for (const [adjDate, adjAmt] of pouchState.drawerAdjByDate.entries()) {
+    if (adjAmt !== 0) {
+      dateSet.add(adjDate);
+    }
+  }
   if (includeDate) {
     dateSet.add(includeDate);
   }
@@ -136,8 +236,20 @@ export function computeAllDaySummaries(
     upiExpenses = roundMoney(upiExpenses);
     const totalExpenses = roundMoney(cashExpenses + upiExpenses);
 
-    // Today's Net always reflects only today's business flow (never includes opening cash, float, or deposits).
-    const dayNet = roundMoney(totalIncome - totalExpenses);
+    // Today's Net reflects today's operating flow minus the daily Rent & Labour pouch reserve (when active).
+    const operatingNet = roundMoney(totalIncome - totalExpenses);
+    const pouchSaved = roundMoney(
+      typeof day.pouchSaved === "number" && Number.isFinite(day.pouchSaved) && day.pouchSaved > 0
+        ? day.pouchSaved
+        : 0
+    );
+    const pouchDrawerAdjustment = roundMoney(
+      pouchState.drawerAdjByDate.get(date) ?? 0
+    );
+    const hasActivity = incomeCount > 0 || expenseCount > 0 || pouchSaved > 0;
+    const pouchReserveApplied =
+      dailyTarget > 0 && date >= startDate && hasActivity ? dailyTarget : 0;
+    const dayNet = roundMoney(operatingNet - pouchReserveApplied);
 
     const cashAdded = roundMoney(Number.isFinite(day.cashAdded) ? day.cashAdded : 0);
     const cashDeposited = roundMoney(
@@ -146,9 +258,15 @@ export function computeAllDaySummaries(
     const cashAddedSource = day.cashAddedSource ?? "pocket";
     const cashDepositedTarget = day.cashDepositedTarget ?? "owner";
 
-    // Physical cash in hand = Opening + Cash Added - Cash Deposited + Cash Income - Cash Expenses.
+    // Physical cash in hand = Opening + Cash Added - Cash Deposited - Pouch Saved + Settlement Drawer Adj + Cash Income - Cash Expenses.
     const closingCash = roundMoney(
-      openingCash + cashAdded - cashDeposited + cashIncome - cashExpenses
+      openingCash +
+        cashAdded -
+        cashDeposited -
+        pouchSaved +
+        pouchDrawerAdjustment +
+        cashIncome -
+        cashExpenses
     );
 
     const hasCashShortfall = closingCash < 0;
@@ -179,6 +297,10 @@ export function computeAllDaySummaries(
       cashExpenses,
       upiExpenses,
       totalExpenses,
+      operatingNet,
+      pouchSaved,
+      pouchReserveApplied,
+      pouchDrawerAdjustment,
       dayNet,
       closingCash,
       effectiveClosingCash,
@@ -191,7 +313,7 @@ export function computeAllDaySummaries(
       ...(day.note ? { note: day.note } : {}),
     };
 
-    if (dayHasData(store.days[date])) {
+    if (dayHasData(store.days[date]) || pouchDrawerAdjustment !== 0) {
       lastClosingCash = effectiveClosingCash;
       lastRecordedDate = date;
       lastWasActualCount = actualCashCount !== null;
@@ -204,6 +326,133 @@ export function computeAllDaySummaries(
 export function computeDaySummary(date: string, store: LedgerStore): DaySummary {
   const summaries = computeAllDaySummaries(store, date);
   return summaries[date];
+}
+
+export function computePouchDayStatus(
+  date: string,
+  store: LedgerStore
+): PouchDayStatus {
+  const { dailyTarget, startDate } = getPouchConfig(store);
+  const yearMonth = getYearMonth(date);
+  const { startDate: monthStart, endDate: monthEnd } = getMonthDateBounds(yearMonth);
+  const isEligibleDate = dailyTarget > 0 && date >= startDate;
+
+  const eligibleStart = startDate > monthStart ? startDate : monthStart;
+  const eligibleDaysInMonth =
+    dailyTarget > 0 && eligibleStart <= monthEnd
+      ? getDateRange(eligibleStart, monthEnd).length
+      : 0;
+  const monthTarget = roundMoney(eligibleDaysInMonth * dailyTarget);
+
+  const dayIndexInEligible =
+    isEligibleDate && eligibleStart <= date
+      ? getDateRange(eligibleStart, date).length
+      : 0;
+  const targetToDate = roundMoney(dayIndexInEligible * dailyTarget);
+
+  const pouchState = computeMonthlyPouchState(store);
+  const rolledInFromPrevMonth = roundMoney(
+    pouchState.rolledInByMonth.get(yearMonth) ?? 0
+  );
+
+  let savedBeforeInMonth = 0;
+  let savedToday = 0;
+  let savedInMonth = 0;
+
+  for (const [dateKey, day] of Object.entries(store.days)) {
+    const d = day?.date || dateKey;
+    if (getYearMonth(d) !== yearMonth) continue;
+    const saved =
+      typeof day?.pouchSaved === "number" &&
+      Number.isFinite(day.pouchSaved) &&
+      day.pouchSaved > 0
+        ? roundMoney(day.pouchSaved)
+        : 0;
+    if (saved <= 0) continue;
+    savedInMonth = roundMoney(savedInMonth + saved);
+    if (d < date) {
+      savedBeforeInMonth = roundMoney(savedBeforeInMonth + saved);
+    } else if (d === date) {
+      savedToday = saved;
+    }
+  }
+
+  const savedBeforeDate = roundMoney(rolledInFromPrevMonth + savedBeforeInMonth);
+  const savedThroughDate = roundMoney(savedBeforeDate + savedToday);
+  const savedTotalThisMonth = roundMoney(rolledInFromPrevMonth + savedInMonth);
+
+  const dueToday = isEligibleDate
+    ? Math.max(0, roundMoney(targetToDate - savedBeforeDate))
+    : 0;
+  const remainingDueToday = isEligibleDate
+    ? Math.max(0, roundMoney(targetToDate - savedThroughDate))
+    : 0;
+  const settlement = store.pouchSettlements?.[yearMonth] ?? null;
+
+  return {
+    yearMonth,
+    dailyTarget,
+    startDate,
+    isEligibleDate,
+    monthTarget,
+    rolledInFromPrevMonth,
+    savedBeforeDate,
+    savedToday,
+    savedThroughDate,
+    savedTotalThisMonth,
+    targetToDate,
+    dueToday,
+    remainingDueToday,
+    isMonthSettled: settlement !== null,
+    settlement,
+  };
+}
+
+export function listPendingPouchSettlements(
+  store: LedgerStore,
+  referenceDate: string
+): PendingPouchSettlement[] {
+  const { dailyTarget, startDate } = getPouchConfig(store);
+  const refYM = getYearMonth(referenceDate);
+  const pouchState = computeMonthlyPouchState(store);
+
+  const monthCandidates = new Set<string>();
+  for (const ym of pouchState.savedByMonth.keys()) {
+    monthCandidates.add(ym);
+  }
+  for (const ym of pouchState.rolledInByMonth.keys()) {
+    monthCandidates.add(ym);
+  }
+
+  const pending: PendingPouchSettlement[] = [];
+  for (const ym of Array.from(monthCandidates).sort((a, b) => b.localeCompare(a))) {
+    if (ym >= refYM) continue;
+    if (store.pouchSettlements?.[ym]) continue;
+    const { startDate: monthStart, endDate: monthEnd } = getMonthDateBounds(ym);
+    if (monthEnd < startDate) continue;
+
+    const savedInMonth = pouchState.savedByMonth.get(ym) ?? 0;
+    const rolledInFromPrevMonth = roundMoney(
+      pouchState.rolledInByMonth.get(ym) ?? 0
+    );
+    const savedTotal = roundMoney(savedInMonth + rolledInFromPrevMonth);
+    if (savedTotal <= 0) continue;
+
+    const eligibleStart = startDate > monthStart ? startDate : monthStart;
+    const eligibleDaysInMonth =
+      dailyTarget > 0 && eligibleStart <= monthEnd
+        ? getDateRange(eligibleStart, monthEnd).length
+        : 0;
+
+    pending.push({
+      yearMonth: ym,
+      savedTotal,
+      rolledInFromPrevMonth,
+      monthTarget: roundMoney(eligibleDaysInMonth * dailyTarget),
+    });
+  }
+
+  return pending;
 }
 
 function computePercentDelta(current: number, previous: number): number | null {
@@ -275,6 +524,10 @@ function synthesizeEmptyDaySummary(
     cashExpenses: 0,
     upiExpenses: 0,
     totalExpenses: 0,
+    operatingNet: 0,
+    pouchSaved: 0,
+    pouchReserveApplied: 0,
+    pouchDrawerAdjustment: 0,
     dayNet: 0,
     closingCash: roundedOpening,
     effectiveClosingCash: roundedOpening,
@@ -360,19 +613,25 @@ function buildStatementRange({
   let upiExpenses = 0;
   let totalCashAdded = 0;
   let totalCashDeposited = 0;
+  let totalPouchSaved = 0;
+  let pouchDrawerAdjustment = 0;
   let totalCountVariance = 0;
   let varianceDaysCount = 0;
   let pocketFloatAdded = 0;
   let bankWithdrawalAdded = 0;
   let reimbursedToPocket = 0;
 
+  const { dailyTarget, startDate: pouchStartDate } = getPouchConfig(store);
+  const pouchState = computeMonthlyPouchState(store);
+
   const incomeMap = new Map<string, GroupedStatBucket>();
   const expenseMap = new Map<string, GroupedStatBucket>();
 
   for (const date of datesInRange) {
     const dayRecord = store.days[date];
-    const hasData = dayHasData(dayRecord);
     const existingSummary = allSummaries[date];
+    const hasData =
+      dayHasData(dayRecord) || (existingSummary?.pouchDrawerAdjustment ?? 0) !== 0;
     const currentYM = getYearMonth(date);
 
     let summary: DaySummary;
@@ -425,7 +684,7 @@ function buildStatementRange({
       }
     }
 
-    if (summary.incomeCount > 0 || summary.expenseCount > 0) {
+    if (summary.incomeCount > 0 || summary.expenseCount > 0 || summary.pouchSaved > 0) {
       activeDaysCount += 1;
       if (
         !bestDay ||
@@ -442,6 +701,8 @@ function buildStatementRange({
     upiExpenses += summary.upiExpenses;
     totalCashAdded += summary.cashAdded;
     totalCashDeposited += summary.cashDeposited;
+    totalPouchSaved += summary.pouchSaved;
+    pouchDrawerAdjustment += summary.pouchDrawerAdjustment;
 
     if (summary.countVariance !== null && summary.countVariance !== 0) {
       totalCountVariance += summary.countVariance;
@@ -489,11 +750,93 @@ function buildStatementRange({
 
   const roundedCashExpenses = roundMoney(cashExpenses);
   const roundedUpiExpenses = roundMoney(upiExpenses);
-  const totalExpenses = roundMoney(roundedCashExpenses + roundedUpiExpenses);
+  const operatingExpenses = roundMoney(roundedCashExpenses + roundedUpiExpenses);
 
   const cashNet = roundMoney(roundedCashIncome - roundedCashExpenses);
   const upiNet = roundMoney(roundedUpiIncome - roundedUpiExpenses);
 
+  const operatingProfit = roundMoney(totalIncome - operatingExpenses);
+
+  const pouchSettlement =
+    mode === "monthly" && yearMonth
+      ? store.pouchSettlements?.[yearMonth] ?? null
+      : null;
+
+  let pouchMonthTarget = 0;
+  let pouchRolledIn = 0;
+  if (mode === "monthly" && yearMonth) {
+    const bounds = getMonthDateBounds(yearMonth);
+    const eligibleStart =
+      pouchStartDate > bounds.startDate ? pouchStartDate : bounds.startDate;
+    const eligibleDays =
+      dailyTarget > 0 && eligibleStart <= bounds.endDate
+        ? getDateRange(eligibleStart, bounds.endDate).length
+        : 0;
+    pouchMonthTarget = roundMoney(eligibleDays * dailyTarget);
+    pouchRolledIn = roundMoney(pouchState.rolledInByMonth.get(yearMonth) ?? 0);
+  }
+
+  let pouchAccruedReserve = 0;
+  let pouchActualRent = 0;
+  let pouchActualLabour = 0;
+  let pouchActualOther = 0;
+  let pouchActualTotal = 0;
+  let pouchExpenseApplied = 0;
+  const pouchIsSettled = pouchSettlement !== null;
+
+  if (pouchSettlement) {
+    pouchActualRent = roundMoney(pouchSettlement.rentAmount);
+    pouchActualLabour = roundMoney(pouchSettlement.labourAmount);
+    pouchActualOther = roundMoney(pouchSettlement.otherAmount);
+    pouchActualTotal = roundMoney(
+      pouchActualRent + pouchActualLabour + pouchActualOther
+    );
+    pouchExpenseApplied = pouchActualTotal;
+
+    const addFixedBucket = (label: string, amt: number) => {
+      if (amt <= 0) return;
+      const key = label.toLowerCase();
+      const existing = expenseMap.get(key) ?? {
+        displayName: label,
+        total: 0,
+        cashTotal: 0,
+        upiTotal: 0,
+        count: 0,
+      };
+      existing.total = roundMoney(existing.total + amt);
+      existing.cashTotal = roundMoney(existing.cashTotal + amt);
+      existing.count += 1;
+      expenseMap.set(key, existing);
+    };
+
+    addFixedBucket("Rent (Pouch)", pouchActualRent);
+    addFixedBucket("Labour (Pouch)", pouchActualLabour);
+    addFixedBucket("Other Fixed (Pouch)", pouchActualOther);
+  } else {
+    pouchAccruedReserve = roundMoney(
+      days.reduce((sum, d) => sum + d.pouchReserveApplied, 0)
+    );
+    const reserveDaysCount = days.filter((d) => d.pouchReserveApplied > 0).length;
+    pouchExpenseApplied = pouchAccruedReserve;
+
+    if (pouchAccruedReserve > 0) {
+      const label = "Rent & Labour (Reserve)";
+      const key = label.toLowerCase();
+      const existing = expenseMap.get(key) ?? {
+        displayName: label,
+        total: 0,
+        cashTotal: 0,
+        upiTotal: 0,
+        count: 0,
+      };
+      existing.total = roundMoney(existing.total + pouchAccruedReserve);
+      existing.cashTotal = roundMoney(existing.cashTotal + pouchAccruedReserve);
+      existing.count += reserveDaysCount;
+      expenseMap.set(key, existing);
+    }
+  }
+
+  const totalExpenses = roundMoney(operatingExpenses + pouchExpenseApplied);
   const netProfit = roundMoney(totalIncome - totalExpenses);
   const profitMarginPercent =
     totalIncome > 0 ? Math.round((netProfit / totalIncome) * 1000) / 10 : null;
@@ -502,6 +845,8 @@ function buildStatementRange({
 
   const roundedCashAdded = roundMoney(totalCashAdded);
   const roundedCashDeposited = roundMoney(totalCashDeposited);
+  const roundedTotalPouchSaved = roundMoney(totalPouchSaved);
+  const roundedPouchDrawerAdjustment = roundMoney(pouchDrawerAdjustment);
   const roundedTotalCountVariance = roundMoney(totalCountVariance);
   const roundedPocketFloatAdded = roundMoney(pocketFloatAdded);
   const roundedBankWithdrawalAdded = roundMoney(bankWithdrawalAdded);
@@ -531,7 +876,12 @@ function buildStatementRange({
   if (store.cashBoxMode === "daily-zero") {
     openingCash = 0;
     closingCash = roundMoney(
-      roundedCashIncome - roundedCashExpenses + roundedCashAdded - roundedCashDeposited
+      roundedCashIncome -
+        roundedCashExpenses +
+        roundedCashAdded -
+        roundedCashDeposited -
+        roundedTotalPouchSaved +
+        roundedPouchDrawerAdjustment
     );
     monthResetAdjustment = 0;
     manualOpeningAdjustment = 0;
@@ -543,7 +893,9 @@ function buildStatementRange({
         roundedCashIncome -
         roundedCashExpenses +
         roundedCashAdded -
-        roundedCashDeposited +
+        roundedCashDeposited -
+        roundedTotalPouchSaved +
+        roundedPouchDrawerAdjustment +
         roundedTotalCountVariance +
         monthResetAdjustment
     );
@@ -580,8 +932,23 @@ function buildStatementRange({
     recordedDays,
     activeDaysCount,
     totalIncome,
+    operatingExpenses,
+    operatingProfit,
     totalExpenses,
     netProfit,
+    pouchDailyTarget: dailyTarget,
+    pouchAccruedReserve,
+    pouchActualRent,
+    pouchActualLabour,
+    pouchActualOther,
+    pouchActualTotal,
+    pouchExpenseApplied,
+    pouchIsSettled,
+    pouchSettlement,
+    totalPouchSaved: roundedTotalPouchSaved,
+    pouchRolledIn,
+    pouchMonthTarget,
+    pouchDrawerAdjustment: roundedPouchDrawerAdjustment,
     profitMarginPercent,
     avgDailyIncome,
     bestDay,
@@ -776,6 +1143,9 @@ export function listAvailableMonths(store: LedgerStore): AvailableMonthSummary[]
     if (payment.date) {
       monthSet.add(getYearMonth(payment.date));
     }
+  }
+  for (const ym of Object.keys(store.pouchSettlements ?? {})) {
+    monthSet.add(ym);
   }
 
   const allSummaries = computeAllDaySummaries(store);

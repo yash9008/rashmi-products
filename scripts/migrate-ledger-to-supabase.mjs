@@ -46,6 +46,7 @@ function dayHasMeaningfulReconciliation(day) {
     Boolean(day.cashAddedSource) ||
     (Number(day.cashDeposited) || 0) !== 0 ||
     Boolean(day.cashDepositedTarget) ||
+    (Number(day.pouchSaved) || 0) > 0 ||
     (day.actualCashCount !== null && day.actualCashCount !== undefined) ||
     (typeof day.note === "string" && day.note.trim().length > 0)
   );
@@ -104,6 +105,7 @@ async function main() {
         cash_added_source: day.cashAddedSource ?? null,
         cash_deposited: Number(day.cashDeposited) || 0,
         cash_deposited_target: day.cashDepositedTarget ?? null,
+        pouch_saved: Number(day.pouchSaved) || 0,
         actual_cash_count: day.actualCashCount ?? null,
         note: typeof day.note === "string" && day.note.trim() ? day.note.trim() : null,
         updated_at: nowIso,
@@ -167,6 +169,26 @@ async function main() {
     updated_by_device: "migration-script",
   }));
 
+  const pouchSettlements = Object.values(
+    store.pouchSettlements && typeof store.pouchSettlements === "object"
+      ? store.pouchSettlements
+      : {}
+  ).map((s) => ({
+    year_month: s.yearMonth,
+    settled_date: s.settledDate,
+    rent_amount: Number(s.rentAmount) || 0,
+    labour_amount: Number(s.labourAmount) || 0,
+    other_amount: Number(s.otherAmount) || 0,
+    leftover_action: s.leftoverAction ?? null,
+    shortfall_source: s.shortfallSource ?? null,
+    note: typeof s.note === "string" && s.note.trim() ? s.note.trim() : null,
+    created_at: s.createdAt || nowIso,
+    updated_at: nowIso,
+    client_updated_at: clientTs,
+    deleted_at: null,
+    updated_by_device: "migration-script",
+  }));
+
   const settings = {
     id: "default",
     cash_box_mode:
@@ -175,6 +197,14 @@ async function main() {
       store.cashBoxMode === "monthly-reset"
         ? store.cashBoxMode
         : "monthly-reset",
+    pouch_daily_target:
+      typeof store.pouchDailyTarget === "number" && Number.isFinite(store.pouchDailyTarget)
+        ? store.pouchDailyTarget
+        : 3000,
+    pouch_start_date:
+      typeof store.pouchStartDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(store.pouchStartDate)
+        ? store.pouchStartDate
+        : "2026-12-01",
     known_income_parties: Array.isArray(store.knownIncomeParties) ? store.knownIncomeParties : [],
     known_expense_labels: Array.isArray(store.knownExpenseLabels) ? store.knownExpenseLabels : [],
     known_udhari_customers: Array.isArray(store.knownUdhariCustomers) ? store.knownUdhariCustomers : [],
@@ -189,6 +219,7 @@ async function main() {
     ledger_entries: ledgerEntries.length,
     udhari_orders: udhariOrders.length,
     udhari_payments: udhariPayments.length,
+    pouch_settlements: pouchSettlements.length,
     ledger_settings: 1,
   };
 
@@ -218,6 +249,7 @@ async function main() {
     { table: "ledger_entries", rows: ledgerEntries, conflict: "id" },
     { table: "udhari_orders", rows: udhariOrders, conflict: "id" },
     { table: "udhari_payments", rows: udhariPayments, conflict: "id" },
+    { table: "pouch_settlements", rows: pouchSettlements, conflict: "year_month" },
     { table: "ledger_settings", rows: [settings], conflict: "id" },
   ];
 

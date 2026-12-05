@@ -19,7 +19,7 @@ interface CashMetricStripProps {
   todayUdhariCount?: number;
   onOpenUdhari?: () => void;
   onOpenReconcile: (
-    focusField?: "opening" | "added" | "deposited" | "count"
+    focusField?: "opening" | "added" | "deposited"
   ) => void;
 }
 
@@ -129,6 +129,11 @@ export function CashMetricStrip({
           >
             {formatINR(summary.dayNet, { signed: true })}
           </span>
+          {summary.pouchReserveApplied > 0 && (
+            <span className="num-tabular text-[11px] text-muted-foreground">
+              Incl. −{formatINR(summary.pouchReserveApplied)}/day pouch
+            </span>
+          )}
         </div>
 
         <div className="col-span-2 flex flex-col gap-0.5 bg-muted/30 px-4 py-3.5 sm:col-span-1 sm:items-end sm:text-right">
@@ -179,20 +184,23 @@ export function CashMetricStrip({
                 Add float
               </button>
             </div>
-          ) : summary.countVariance !== null && summary.countVariance !== 0 ? (
-            <button
-              type="button"
-              onClick={() => onOpenReconcile("count")}
-              className="num-tabular text-[11px] font-medium text-expense hover:underline"
-            >
-              {summary.countVariance > 0
-                ? `Excess ${formatINR(summary.countVariance)} vs count`
-                : `Short ${formatINR(Math.abs(summary.countVariance))} vs count`}
-            </button>
-          ) : (summary.cashAdded > 0 || summary.cashDeposited > 0) ? (
+          ) : (summary.pouchSaved > 0 ||
+              summary.cashAdded > 0 ||
+              summary.cashDeposited > 0) ? (
             <span className="num-tabular text-[11px] text-muted-foreground">
-              Float {formatINR(summary.cashAdded)} · Dep{" "}
-              {formatINR(summary.cashDeposited)}
+              {[
+                summary.pouchSaved > 0
+                  ? `Pouch −${formatINR(summary.pouchSaved)}`
+                  : null,
+                summary.cashAdded > 0
+                  ? `Float +${formatINR(summary.cashAdded)}`
+                  : null,
+                summary.cashDeposited > 0
+                  ? `Dep −${formatINR(summary.cashDeposited)}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           ) : null}
         </div>

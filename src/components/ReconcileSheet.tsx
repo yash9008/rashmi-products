@@ -3,7 +3,6 @@
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
 import { cn } from "cn";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -25,7 +24,7 @@ import {
 
 interface ReconcileSheetProps {
   open: boolean;
-  focusTarget: "opening" | "added" | "deposited" | "count" | null;
+  focusTarget: "opening" | "added" | "deposited" | null;
   onOpenChange: (open: boolean) => void;
   summary: DaySummary;
   cashBoxMode: CashBoxMode;
@@ -35,7 +34,6 @@ interface ReconcileSheetProps {
   onSetCashAddedSource: (source: CashAddedSource) => void;
   onSetCashDeposited: (value: number) => void;
   onSetCashDepositedTarget: (target: CashDepositedTarget) => void;
-  onSetActualCashCount: (value: number | null) => void;
   onSetDayNote: (note: string) => void;
 }
 
@@ -55,13 +53,11 @@ function ReconcileSheetInner({
   onSetCashAddedSource,
   onSetCashDeposited,
   onSetCashDepositedTarget,
-  onSetActualCashCount,
   onSetDayNote,
 }: ReconcileSheetProps) {
   const [openingDraft, setOpeningDraft] = React.useState<string | null>(null);
   const [cashAddedDraft, setCashAddedDraft] = React.useState<string | null>(null);
   const [cashDepositedDraft, setCashDepositedDraft] = React.useState<string | null>(null);
-  const [actualCountDraft, setActualCountDraft] = React.useState<string | null>(null);
   const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
 
   const openingValue = openingDraft ?? String(summary.openingCash);
@@ -70,15 +66,11 @@ function ReconcileSheetInner({
   const cashDepositedValue =
     cashDepositedDraft ??
     (summary.cashDeposited > 0 ? String(summary.cashDeposited) : "");
-  const actualCountValue =
-    actualCountDraft ??
-    (summary.actualCashCount !== null ? String(summary.actualCashCount) : "");
   const noteValue = noteDraft ?? (summary.note ?? "");
 
   const openingRef = React.useRef<HTMLInputElement>(null);
   const addedRef = React.useRef<HTMLInputElement>(null);
   const depositedRef = React.useRef<HTMLInputElement>(null);
-  const countRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     if (!open || !focusTarget) return;
@@ -87,7 +79,6 @@ function ReconcileSheetInner({
         opening: openingRef.current,
         added: addedRef.current,
         deposited: depositedRef.current,
-        count: countRef.current,
       };
       const el = map[focusTarget];
       el?.focus();
@@ -157,26 +148,6 @@ function ReconcileSheetInner({
     }
   };
 
-  const commitActualCount = () => {
-    if (actualCountDraft === null) return;
-    const trimmed = actualCountDraft.trim();
-    setActualCountDraft(null);
-    if (trimmed === "") {
-      if (summary.actualCashCount !== null) {
-        onSetActualCashCount(null);
-      }
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      return;
-    }
-    const rounded = Math.round(parsed * 100) / 100;
-    if (rounded !== summary.actualCashCount) {
-      onSetActualCashCount(rounded);
-    }
-  };
-
   const commitNote = () => {
     if (noteDraft === null) return;
     const nextNote = noteDraft.trim();
@@ -192,9 +163,7 @@ function ReconcileSheetInner({
       : summary.openingSource === "month-reset"
         ? "New month reset (₹0)"
         : summary.openingSource === "carried" && summary.carriedFromDate
-          ? summary.carriedFromActualCount
-            ? `From counted cash · ${formatShortDate(summary.carriedFromDate)}`
-            : `Carried from ${formatShortDate(summary.carriedFromDate)}`
+          ? `Carried from ${formatShortDate(summary.carriedFromDate)}`
           : cashBoxMode === "daily-zero"
             ? "Fresh ₹0"
             : "Start of ledger";
@@ -204,7 +173,6 @@ function ReconcileSheetInner({
       commitOpening();
       commitAdded();
       commitDeposited();
-      commitActualCount();
       commitNote();
     }
     onOpenChange(nextOpen);
@@ -218,11 +186,11 @@ function ReconcileSheetInner({
       >
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle className="text-base font-semibold text-foreground">
-            Reconcile Cash
+            Drawer Adjustments
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
-            {formatDisplayDate(summary.date)} · Physical drawer adjustments &amp;
-            nightly count
+            {formatDisplayDate(summary.date)} · Opening float, pocket cash &amp;
+            bank deposits
           </SheetDescription>
         </SheetHeader>
 
@@ -514,6 +482,26 @@ function ReconcileSheetInner({
                 </span>
               </div>
             )}
+            {summary.pouchSaved > 0 && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">
+                  − Moved to Rent &amp; Labour Pouch
+                </span>
+                <span className="num-tabular font-medium">
+                  {formatINR(summary.pouchSaved)}
+                </span>
+              </div>
+            )}
+            {summary.pouchDrawerAdjustment !== 0 && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">
+                  Pouch settlement adj.
+                </span>
+                <span className="num-tabular font-medium">
+                  {formatINR(summary.pouchDrawerAdjustment, { signed: true })}
+                </span>
+              </div>
+            )}
             <Separator />
             <div className="flex items-center justify-between text-sm font-semibold">
               <span>Book Closing Cash</span>
@@ -526,62 +514,6 @@ function ReconcileSheetInner({
                 {formatINR(summary.closingCash)}
               </span>
             </div>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="sheet-actual-count"
-                className="text-xs font-medium text-foreground"
-              >
-                Nightly Cash Count
-              </label>
-              {summary.countVariance !== null && (
-                <Badge
-                  variant="secondary"
-                  className={cn(
-                    "num-tabular text-[11px] font-semibold",
-                    summary.countVariance === 0
-                      ? "bg-income-soft text-income"
-                      : "bg-expense-soft text-expense"
-                  )}
-                >
-                  {summary.countVariance === 0
-                    ? "Matched"
-                    : summary.countVariance > 0
-                      ? `Excess ${formatINR(summary.countVariance)}`
-                      : `Short ${formatINR(Math.abs(summary.countVariance))}`}
-                </Badge>
-              )}
-            </div>
-            <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-medium text-muted-foreground">
-                ₹
-              </span>
-              <Input
-                ref={countRef}
-                id="sheet-actual-count"
-                type="number"
-                min="0"
-                step="any"
-                placeholder="Actual cash counted in pocket..."
-                value={actualCountValue}
-                onChange={(e) => setActualCountDraft(e.target.value)}
-                onBlur={commitActualCount}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    commitActualCount();
-                  }
-                }}
-                className="num-tabular pl-6 text-right font-semibold"
-              />
-            </div>
-            {summary.countVariance !== null && summary.countVariance !== 0 && (
-              <p className="text-[11px] text-muted-foreground">
-                Tomorrow opens with counted cash ({formatINR(summary.effectiveClosingCash)}); this variance is logged in Monthly Statements.
-              </p>
-            )}
           </div>
 
           <div className="flex flex-col gap-1.5">
