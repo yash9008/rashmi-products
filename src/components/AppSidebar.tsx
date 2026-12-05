@@ -14,6 +14,7 @@ import {
   ReceiptText,
   RefreshCw,
   RotateCcw,
+  Smartphone,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -32,7 +33,7 @@ import { formatINR, formatWeekdayShort } from "@/lib/format";
 import { type DaySummary } from "@/types/ledger";
 import { type SyncBackend, type SyncStatus } from "@/types/sync";
 
-export type AppView = "daily" | "udhari" | "statements";
+export type AppView = "daily" | "online" | "udhari" | "statements";
 
 interface SidebarBodyProps {
   activeView: AppView;
@@ -40,6 +41,7 @@ interface SidebarBodyProps {
   selectedDate: string;
   todayISO: string;
   onSelectDate: (date: string) => void;
+  monthUpiNet?: number;
   statementBadgeLabel: string;
   totalUdhariPending: number;
   recordedSummaries: DaySummary[];
@@ -75,6 +77,7 @@ function SidebarBody({
   selectedDate,
   todayISO,
   onSelectDate,
+  monthUpiNet = 0,
   statementBadgeLabel,
   totalUdhariPending,
   recordedSummaries,
@@ -180,6 +183,35 @@ function SidebarBody({
           <button
             type="button"
             onClick={() => {
+              onChangeView("online");
+              onNavigate?.();
+            }}
+            className={cn(
+              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-all",
+              activeView === "online"
+                ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
+                : "border-transparent font-medium text-body-ink hover:bg-card/60 hover:text-foreground"
+            )}
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <Smartphone className="size-4 shrink-0" />
+              <span>Online / UPI</span>
+            </span>
+            {monthUpiNet !== 0 && (
+              <span
+                className={cn(
+                  "num-tabular shrink-0 whitespace-nowrap text-[11px] font-medium",
+                  monthUpiNet > 0 ? "text-income" : "text-muted-foreground"
+                )}
+              >
+                {formatINR(monthUpiNet, { signed: true })}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               onChangeView("udhari");
               onNavigate?.();
             }}
@@ -243,12 +275,13 @@ function SidebarBody({
                 type="button"
                 onClick={() => {
                   onSelectDate(todayISO);
-                  onChangeView("daily");
+                  onChangeView(activeView === "online" ? "online" : "daily");
                   onNavigate?.();
                 }}
                 className={cn(
                   "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-all",
-                  activeView === "daily" && selectedDate === todayISO
+                  (activeView === "daily" || activeView === "online") &&
+                    selectedDate === todayISO
                     ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
                     : "border-transparent text-body-ink hover:bg-card/60 hover:text-foreground"
                 )}
@@ -263,15 +296,19 @@ function SidebarBody({
             )}
 
             {recordedSummaries.map((day) => {
-              const isSelected = activeView === "daily" && day.date === selectedDate;
+              const isSelected =
+                (activeView === "daily" || activeView === "online") &&
+                day.date === selectedDate;
               const isToday = Boolean(todayISO) && day.date === todayISO;
+              const daySidebarNet =
+                activeView === "online" ? day.upiNet : day.cashDayNet;
               return (
                 <button
                   key={day.date}
                   type="button"
                   onClick={() => {
                     onSelectDate(day.date);
-                    onChangeView("daily");
+                    onChangeView(activeView === "online" ? "online" : "daily");
                     onNavigate?.();
                   }}
                   className={cn(
@@ -288,10 +325,12 @@ function SidebarBody({
                   <span
                     className={cn(
                       "num-tabular shrink-0 font-medium",
-                      day.dayNet >= 0 ? "text-income" : "text-muted-foreground"
+                      daySidebarNet >= 0
+                        ? "text-income"
+                        : "text-muted-foreground"
                     )}
                   >
-                    {formatINR(day.dayNet, { signed: true })}
+                    {formatINR(daySidebarNet, { signed: true })}
                   </span>
                 </button>
               );

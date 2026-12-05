@@ -6,6 +6,7 @@ import { AppSidebar, type AppView } from "@/components/AppSidebar";
 import { CashMetricStrip } from "@/components/CashMetricStrip";
 import { LedgerWorkspace } from "@/components/LedgerWorkspace";
 import { MonthlyStatementView } from "@/components/MonthlyStatementView";
+import { OnlineMetricStrip } from "@/components/OnlineMetricStrip";
 import { PinGate } from "@/components/PinGate";
 import { PouchBar } from "@/components/PouchBar";
 import { PouchSettlementSheet } from "@/components/PouchSettlementSheet";
@@ -28,6 +29,7 @@ import {
 } from "@/lib/accounting";
 import {
   formatCompactRangeLabel,
+  formatMonthNameShort,
   formatMonthShort,
   formatShortDate,
   getCurrentYearMonth,
@@ -592,19 +594,22 @@ export default function DailyCashTallyPage() {
       const key = e.key.toLowerCase();
       if (key === "i") {
         e.preventDefault();
-        setActiveView("daily");
+        setActiveView((prev) => (prev === "online" ? "online" : "daily"));
         requestAnimationFrame(() => incomeInputRef.current?.focus());
       } else if (key === "e") {
         e.preventDefault();
-        setActiveView("daily");
+        setActiveView((prev) => (prev === "online" ? "online" : "daily"));
         requestAnimationFrame(() => expenseInputRef.current?.focus());
       } else if (key === "1") {
         e.preventDefault();
         setActiveView("daily");
       } else if (key === "2") {
         e.preventDefault();
-        setActiveView("udhari");
+        setActiveView("online");
       } else if (key === "3") {
+        e.preventDefault();
+        setActiveView("udhari");
+      } else if (key === "4") {
         e.preventDefault();
         setActiveView("statements");
       }
@@ -638,6 +643,24 @@ export default function DailyCashTallyPage() {
 
   const currentDay = store.days[selectedDate] ?? createBlankDayRecord(selectedDate);
   const currentSummary = allSummaries[selectedDate];
+
+  const selectedYearMonth = getYearMonth(selectedDate);
+  const currentMonthUpiTotals = React.useMemo(() => {
+    let income = 0;
+    let expenses = 0;
+    for (const summary of Object.values(allSummaries)) {
+      if (getYearMonth(summary.date) !== selectedYearMonth) continue;
+      income += summary.upiIncome;
+      expenses += summary.upiExpenses;
+    }
+    const roundedIncome = Math.round(income * 100) / 100;
+    const roundedExpenses = Math.round(expenses * 100) / 100;
+    return {
+      income: roundedIncome,
+      expenses: roundedExpenses,
+      net: Math.round((roundedIncome - roundedExpenses) * 100) / 100,
+    };
+  }, [allSummaries, selectedYearMonth]);
 
   const pouchStatus = React.useMemo(
     () => computePouchDayStatus(selectedDate, store),
@@ -1403,19 +1426,12 @@ export default function DailyCashTallyPage() {
           cashAddedSource: updatedDay.cashAddedSource,
           cashDeposited: updatedDay.cashDeposited,
           cashDepositedTarget: updatedDay.cashDepositedTarget,
-          pouchSaved: updatedDay.pouchSaved ?? 0,
+          pouchSaved: updatedDay.pouchSaved ?? null,
           actualCashCount: updatedDay.actualCashCount,
           note: updatedDay.note,
         }),
       ],
       { debounceMs: opts?.debounceMs ?? 250 }
-    );
-  };
-
-  const handleSetPouchSaved = (pouchSaved: number) => {
-    updateCurrentDayFields(
-      (day) => ({ ...day, pouchSaved }),
-      { debounceMs: 0 }
     );
   };
 
@@ -1612,6 +1628,7 @@ export default function DailyCashTallyPage() {
         selectedDate={selectedDate}
         todayISO={todayISO}
         onSelectDate={setSelectedDate}
+        monthUpiNet={currentMonthUpiTotals.net}
         statementBadgeLabel={statementBadgeLabel}
         totalUdhariPending={udhariTotals.totalPending}
         recordedSummaries={recordedSummaries}
@@ -1679,21 +1696,56 @@ export default function DailyCashTallyPage() {
               selectedDate={selectedDate}
               pouchStatus={pouchStatus}
               pendingSettlements={pendingPouchSettlements}
-              onSetPouchSaved={handleSetPouchSaved}
               onUpdatePouchSettings={handleUpdatePouchSettings}
               onOpenSettlePouch={setSettlePouchMonth}
             />
             <LedgerWorkspace
+              key="daily-cash"
+              fixedMode="cash"
               entries={currentDay.entries}
               search={search}
               onClearSearch={() => setSearch("")}
-              totalIncome={currentSummary.totalIncome}
-              totalExpenses={currentSummary.totalExpenses}
+              totalIncome={currentSummary.cashIncome}
+              totalExpenses={currentSummary.cashExpenses}
               incomeSuggestions={store.knownIncomeParties}
               expenseSuggestions={store.knownExpenseLabels}
               incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 3)}
               expenseQuickPick={DEFAULT_EXPENSE_LABELS.slice(0, 4)}
               dayUdhariOrders={dayUdhariOrders}
+              pendingUdhariByCustomer={pendingUdhariByCustomer}
+              incomeInputRef={incomeInputRef}
+              expenseInputRef={expenseInputRef}
+              onAddEntry={handleAddEntry}
+              onUpdateEntry={handleUpdateEntry}
+              onDeleteEntry={handleDeleteEntry}
+              onOpenUdhariDrawer={(cust) => openUdhariDrawer(cust, selectedDate)}
+              onDeleteUdhariOrder={handleDeleteUdhariOrder}
+              onOpenCustomerUdhari={openCustomerUdhari}
+            />
+          </main>
+        ) : activeView === "online" ? (
+          <main className="flex min-h-0 flex-1 flex-col">
+            <OnlineMetricStrip
+              summary={currentSummary}
+              todayISO={todayISO}
+              monthShortName={formatMonthNameShort(selectedYearMonth)}
+              monthUpiIncome={currentMonthUpiTotals.income}
+              monthUpiExpenses={currentMonthUpiTotals.expenses}
+              monthUpiNet={currentMonthUpiTotals.net}
+            />
+            <LedgerWorkspace
+              key="online-upi"
+              fixedMode="upi"
+              entries={currentDay.entries}
+              search={search}
+              onClearSearch={() => setSearch("")}
+              totalIncome={currentSummary.upiIncome}
+              totalExpenses={currentSummary.upiExpenses}
+              incomeSuggestions={store.knownIncomeParties}
+              expenseSuggestions={store.knownExpenseLabels}
+              incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 3)}
+              expenseQuickPick={DEFAULT_EXPENSE_LABELS.slice(0, 4)}
+              dayUdhariOrders={[]}
               pendingUdhariByCustomer={pendingUdhariByCustomer}
               incomeInputRef={incomeInputRef}
               expenseInputRef={expenseInputRef}

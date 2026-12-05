@@ -508,7 +508,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
         : {}),
       ...(typeof record.pouchSaved === "number" &&
       Number.isFinite(record.pouchSaved) &&
-      record.pouchSaved > 0
+      record.pouchSaved >= 0
         ? { pouchSaved: Math.round(record.pouchSaved * 100) / 100 }
         : {}),
       actualCashCount:

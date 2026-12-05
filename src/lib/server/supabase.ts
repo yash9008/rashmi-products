@@ -207,7 +207,7 @@ export function dbToDayRow(
       ? row.cash_deposited_target
       : undefined;
   const note = toOptionalString(row.note);
-  const pouchSaved = toFiniteNumber(row.pouch_saved, 0);
+  const pouchSaved = toNullableNumber(row.pouch_saved);
 
   return {
     date: row.date,
@@ -216,7 +216,7 @@ export function dbToDayRow(
     ...(cashAddedSource !== undefined ? { cashAddedSource } : {}),
     cashDeposited: toFiniteNumber(row.cash_deposited, 0),
     ...(cashDepositedTarget !== undefined ? { cashDepositedTarget } : {}),
-    ...(pouchSaved > 0 ? { pouchSaved } : {}),
+    pouchSaved: pouchSaved !== null && pouchSaved >= 0 ? pouchSaved : null,
     actualCashCount: toNullableNumber(row.actual_cash_count),
     ...(note !== undefined ? { note } : {}),
     updatedAt: row.updated_at,

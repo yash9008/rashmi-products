@@ -33,6 +33,10 @@ import {
   type SyncUdhariPaymentRow,
 } from "@/types/sync";
 
+function isManualPouchValue(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 function dayHasMeaningfulReconciliation(day: DayRecord): boolean {
   return (
     day.openingCashOverride !== null ||
@@ -40,7 +44,7 @@ function dayHasMeaningfulReconciliation(day: DayRecord): boolean {
     day.cashAddedSource !== undefined ||
     day.cashDeposited !== 0 ||
     day.cashDepositedTarget !== undefined ||
-    (day.pouchSaved ?? 0) > 0 ||
+    isManualPouchValue(day.pouchSaved) ||
     day.actualCashCount !== null ||
     (typeof day.note === "string" && day.note.trim().length > 0)
   );
@@ -184,9 +188,9 @@ export function storeToSyncRows(
         ...(day.cashDepositedTarget
           ? { cashDepositedTarget: day.cashDepositedTarget }
           : {}),
-        ...(typeof day.pouchSaved === "number" && day.pouchSaved > 0
-          ? { pouchSaved: day.pouchSaved }
-          : {}),
+        pouchSaved: isManualPouchValue(day.pouchSaved)
+          ? Math.round(day.pouchSaved * 100) / 100
+          : null,
         actualCashCount: day.actualCashCount,
         ...(day.note ? { note: day.note } : {}),
         updatedAt: nowIso,
@@ -357,9 +361,9 @@ export function applySyncOperationToStore(
         ...(op.cashDepositedTarget
           ? { cashDepositedTarget: op.cashDepositedTarget }
           : {}),
-        ...(typeof op.pouchSaved === "number" && Number.isFinite(op.pouchSaved) && op.pouchSaved > 0
+        ...(isManualPouchValue(op.pouchSaved)
           ? { pouchSaved: Math.round(op.pouchSaved * 100) / 100 }
-          : op.pouchSaved === undefined && (existing.pouchSaved ?? 0) > 0
+          : op.pouchSaved === undefined && isManualPouchValue(existing.pouchSaved)
             ? { pouchSaved: existing.pouchSaved }
             : {}),
         actualCashCount: op.actualCashCount,
@@ -369,7 +373,7 @@ export function applySyncOperationToStore(
       };
       if (!op.cashAddedSource) delete updated.cashAddedSource;
       if (!op.cashDepositedTarget) delete updated.cashDepositedTarget;
-      if (op.pouchSaved === 0) delete updated.pouchSaved;
+      if (op.pouchSaved === null) delete updated.pouchSaved;
       if (!op.note || !op.note.trim()) delete updated.note;
 
       const nextDays = { ...store.days };
@@ -698,8 +702,8 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
       ...(recon.cashDepositedTarget
         ? { cashDepositedTarget: recon.cashDepositedTarget }
         : {}),
-      ...(typeof recon.pouchSaved === "number" && recon.pouchSaved > 0
-        ? { pouchSaved: recon.pouchSaved }
+      ...(isManualPouchValue(recon.pouchSaved)
+        ? { pouchSaved: Math.round(recon.pouchSaved * 100) / 100 }
         : {}),
       actualCashCount: recon.actualCashCount,
       ...(recon.note ? { note: recon.note } : {}),
@@ -856,8 +860,8 @@ export function mergeSyncPullIntoStore(
             ...(recon.cashDepositedTarget
               ? { cashDepositedTarget: recon.cashDepositedTarget }
               : {}),
-            ...(typeof recon.pouchSaved === "number" && recon.pouchSaved > 0
-              ? { pouchSaved: recon.pouchSaved }
+            ...(isManualPouchValue(recon.pouchSaved)
+              ? { pouchSaved: Math.round(recon.pouchSaved * 100) / 100 }
               : {}),
             actualCashCount: recon.actualCashCount,
             ...(recon.note ? { note: recon.note } : {}),

@@ -151,6 +151,7 @@ function validateOperation(op: unknown): op is SyncOperation {
           Number.isFinite(candidate.cashDeposited) &&
           candidate.cashDeposited >= 0 &&
           (candidate.pouchSaved === undefined ||
+            candidate.pouchSaved === null ||
             (typeof candidate.pouchSaved === "number" &&
               Number.isFinite(candidate.pouchSaved) &&
               candidate.pouchSaved >= 0)) &&
@@ -432,7 +433,12 @@ async function applySupabaseOperation(
         op.date
       );
       if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
-        const pouchSaved = op.pouchSaved ?? 0;
+        const pouchSaved =
+          typeof op.pouchSaved === "number" &&
+          Number.isFinite(op.pouchSaved) &&
+          op.pouchSaved >= 0
+            ? Math.round(op.pouchSaved * 100) / 100
+            : null;
         const basePayload = {
           date: op.date,
           opening_cash_override: op.openingCashOverride,
@@ -456,7 +462,7 @@ async function applySupabaseOperation(
         );
         if (error) {
           if (isMissingSchemaError(error)) {
-            if (pouchSaved > 0) {
+            if (pouchSaved !== null) {
               throw new Error(
                 "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
               );
@@ -1048,7 +1054,12 @@ async function replaceStoreInSupabase(
       cash_added_source: d.cashAddedSource ?? null,
       cash_deposited: d.cashDeposited,
       cash_deposited_target: d.cashDepositedTarget ?? null,
-      pouch_saved: d.pouchSaved ?? 0,
+      pouch_saved:
+        typeof d.pouchSaved === "number" &&
+        Number.isFinite(d.pouchSaved) &&
+        d.pouchSaved >= 0
+          ? Math.round(d.pouchSaved * 100) / 100
+          : null,
       actual_cash_count: d.actualCashCount,
       note: d.note ?? null,
       updated_at: serverNowIso,
@@ -1062,11 +1073,13 @@ async function replaceStoreInSupabase(
     if (error) {
       if (
         isMissingSchemaError(error) &&
-        rows.dayReconciliations.every((d) => (d.pouchSaved ?? 0) === 0)
+        rows.dayReconciliations.every(
+          (d) => d.pouchSaved === null || d.pouchSaved === undefined
+        )
       ) {
         const legacyRows = fullDayRows.map((row) => {
           const rest = { ...row };
-          delete (rest as { pouch_saved?: number }).pouch_saved;
+          delete (rest as { pouch_saved?: number | null }).pouch_saved;
           return rest;
         });
         const { error: legacyErr } = await supabase

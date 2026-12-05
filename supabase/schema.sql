@@ -36,7 +36,7 @@ create table if not exists public.day_reconciliations (
   cash_added_source text check (cash_added_source is null or cash_added_source in ('pocket', 'bank')),
   cash_deposited numeric(12,2) not null default 0 check (cash_deposited >= 0),
   cash_deposited_target text check (cash_deposited_target is null or cash_deposited_target in ('owner', 'bank', 'reimburse')),
-  pouch_saved numeric(12,2) not null default 0 check (pouch_saved >= 0),
+  pouch_saved numeric(12,2) check (pouch_saved is null or pouch_saved >= 0),
   actual_cash_count numeric(12,2) check (actual_cash_count is null or actual_cash_count >= 0),
   note text,
   updated_at timestamptz not null default now(),
@@ -161,7 +161,11 @@ create index if not exists idx_pouch_settlements_updated_at
 
 -- Additive idempotent column migrations for existing deployments
 alter table public.day_reconciliations
-  add column if not exists pouch_saved numeric(12,2) not null default 0 check (pouch_saved >= 0);
+  add column if not exists pouch_saved numeric(12,2) check (pouch_saved is null or pouch_saved >= 0);
+
+alter table public.day_reconciliations
+  alter column pouch_saved drop default,
+  alter column pouch_saved drop not null;
 
 alter table public.ledger_settings
   add column if not exists pouch_daily_target numeric(12,2) not null default 3000 check (pouch_daily_target >= 0);

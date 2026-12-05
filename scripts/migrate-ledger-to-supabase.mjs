@@ -46,7 +46,9 @@ function dayHasMeaningfulReconciliation(day) {
     Boolean(day.cashAddedSource) ||
     (Number(day.cashDeposited) || 0) !== 0 ||
     Boolean(day.cashDepositedTarget) ||
-    (Number(day.pouchSaved) || 0) > 0 ||
+    (typeof day.pouchSaved === "number" &&
+      Number.isFinite(day.pouchSaved) &&
+      day.pouchSaved >= 0) ||
     (day.actualCashCount !== null && day.actualCashCount !== undefined) ||
     (typeof day.note === "string" && day.note.trim().length > 0)
   );
@@ -105,7 +107,12 @@ async function main() {
         cash_added_source: day.cashAddedSource ?? null,
         cash_deposited: Number(day.cashDeposited) || 0,
         cash_deposited_target: day.cashDepositedTarget ?? null,
-        pouch_saved: Number(day.pouchSaved) || 0,
+        pouch_saved:
+          typeof day.pouchSaved === "number" &&
+          Number.isFinite(day.pouchSaved) &&
+          day.pouchSaved >= 0
+            ? Math.round(day.pouchSaved * 100) / 100
+            : null,
         actual_cash_count: day.actualCashCount ?? null,
         note: typeof day.note === "string" && day.note.trim() ? day.note.trim() : null,
         updated_at: nowIso,

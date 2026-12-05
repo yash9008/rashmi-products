@@ -39,6 +39,7 @@ type TypeFilter = "all" | EntryType;
 
 interface ComposerProps {
   type: EntryType;
+  fixedMode?: PaymentMode;
   suggestions: string[];
   quickPickOptions: string[];
   partyInputRef: React.RefObject<HTMLInputElement | null>;
@@ -56,6 +57,7 @@ interface ComposerProps {
 
 function QuickAddComposer({
   type,
+  fixedMode,
   suggestions,
   quickPickOptions,
   partyInputRef,
@@ -69,12 +71,13 @@ function QuickAddComposer({
   const [note, setNote] = React.useState("");
   const [showNote, setShowNote] = React.useState(false);
   const [amountRaw, setAmountRaw] = React.useState("");
-  const [mode, setMode] = React.useState<PaymentMode>("cash");
+  const [mode, setMode] = React.useState<PaymentMode>(fixedMode ?? "cash");
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [amountError, setAmountError] = React.useState(false);
 
   const amountInputRef = React.useRef<HTMLInputElement>(null);
+  const activeMode = fixedMode ?? mode;
 
   const filteredSuggestions = React.useMemo(() => {
     const q = party.trim().toLowerCase();
@@ -109,13 +112,13 @@ function QuickAddComposer({
       party: party.trim(),
       note: note.trim() || undefined,
       amount: Math.round(parsed * 100) / 100,
-      mode,
+      mode: activeMode,
     });
     setParty("");
     setNote("");
     setShowNote(false);
     setAmountRaw("");
-    setMode("cash");
+    setMode(fixedMode ?? "cash");
     setAmountError(false);
     setDropdownOpen(false);
     partyInputRef.current?.focus();
@@ -211,31 +214,33 @@ function QuickAddComposer({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-            <ToggleGroup
-              value={[mode]}
-              onValueChange={(vals) => {
-                const next = vals[vals.length - 1];
-                if (next === "cash" || next === "upi") {
-                  setMode(next);
-                }
-              }}
-              spacing={0}
-              className="rounded-lg bg-muted p-0.5"
-              aria-label="Payment mode"
-            >
-              <ToggleGroupItem
-                value="cash"
-                className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+            {!fixedMode && (
+              <ToggleGroup
+                value={[mode]}
+                onValueChange={(vals) => {
+                  const next = vals[vals.length - 1];
+                  if (next === "cash" || next === "upi") {
+                    setMode(next);
+                  }
+                }}
+                spacing={0}
+                className="rounded-lg bg-muted p-0.5"
+                aria-label="Payment mode"
               >
-                Cash
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="upi"
-                className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-              >
-                UPI
-              </ToggleGroupItem>
-            </ToggleGroup>
+                <ToggleGroupItem
+                  value="cash"
+                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Cash
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="upi"
+                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  UPI
+                </ToggleGroupItem>
+              </ToggleGroup>
+            )}
 
             <div className="relative min-w-24 flex-1 sm:w-28 sm:flex-none">
               <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
@@ -295,7 +300,7 @@ function QuickAddComposer({
           </div>
 
           <div className="flex items-center gap-3">
-            {isIncome && onOpenUdhariDrawer && (
+            {isIncome && fixedMode !== "upi" && onOpenUdhariDrawer && (
               <button
                 type="button"
                 onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
@@ -355,6 +360,7 @@ function QuickAddComposer({
 
 interface LedgerWorkspaceProps {
   entries: LedgerEntry[];
+  fixedMode?: PaymentMode;
   search: string;
   onClearSearch: () => void;
   totalIncome: number;
@@ -386,6 +392,7 @@ interface LedgerWorkspaceProps {
 
 export function LedgerWorkspace({
   entries,
+  fixedMode,
   search,
   onClearSearch,
   totalIncome,
@@ -416,10 +423,14 @@ export function LedgerWorkspace({
   const [editAmount, setEditAmount] = React.useState("");
   const [editMode, setEditMode] = React.useState<PaymentMode>("cash");
 
+  const effectiveModeFilter: ModeFilter = fixedMode ?? modeFilter;
+
   const filteredEntries = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return entries.filter((entry) => {
-      if (modeFilter !== "all" && entry.mode !== modeFilter) return false;
+      if (effectiveModeFilter !== "all" && entry.mode !== effectiveModeFilter) {
+        return false;
+      }
       if (
         viewMode === "table" &&
         typeFilter !== "all" &&
@@ -436,7 +447,7 @@ export function LedgerWorkspace({
         String(entry.amount).includes(q)
       );
     });
-  }, [entries, modeFilter, search, typeFilter, viewMode]);
+  }, [entries, effectiveModeFilter, search, typeFilter, viewMode]);
 
   const incomeEntries = React.useMemo(
     () => filteredEntries.filter((e) => e.type === "income"),
@@ -448,7 +459,8 @@ export function LedgerWorkspace({
     [filteredEntries]
   );
 
-  const isFiltered = modeFilter !== "all" || search.trim().length > 0;
+  const isFiltered =
+    (!fixedMode && modeFilter !== "all") || search.trim().length > 0;
 
   const displayedIncomeTotal = React.useMemo(
     () =>
@@ -517,6 +529,32 @@ export function LedgerWorkspace({
     columnTotal: number
   ) => {
     const isIncome = type === "income";
+    const columnHeading =
+      fixedMode === "cash"
+        ? isIncome
+          ? "Cash Income"
+          : "Cash Expenses"
+        : fixedMode === "upi"
+          ? isIncome
+            ? "UPI Income"
+            : "UPI Expenses"
+          : isIncome
+            ? "Income"
+            : "Expenses";
+    const columnMarathi =
+      fixedMode === "cash"
+        ? isIncome
+          ? "रोख जमा"
+          : "रोख खर्च"
+        : fixedMode === "upi"
+          ? isIncome
+            ? "जि पे जमा"
+            : "जि पे खर्च"
+          : isIncome
+            ? "जमा"
+            : "नावे";
+    const hasFilter = search.trim().length > 0 || (!fixedMode && modeFilter !== "all");
+
     return (
       <section
         aria-label={isIncome ? "Income ledger column" : "Expenses ledger column"}
@@ -532,10 +570,10 @@ export function LedgerWorkspace({
               aria-hidden="true"
             />
             <h2 className="text-[13px] font-semibold text-foreground">
-              {isIncome ? "Income" : "Expenses"}
+              {columnHeading}
             </h2>
             <span className="text-xs text-muted-foreground">
-              {isIncome ? "जमा" : "नावे"}
+              {columnMarathi}
             </span>
             <span className="num-tabular rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
               {columnEntries.length}
@@ -553,6 +591,7 @@ export function LedgerWorkspace({
 
         <QuickAddComposer
           type={type}
+          fixedMode={fixedMode}
           suggestions={isIncome ? incomeSuggestions : expenseSuggestions}
           quickPickOptions={isIncome ? incomeQuickPick : expenseQuickPick}
           partyInputRef={isIncome ? incomeInputRef : expenseInputRef}
@@ -566,18 +605,28 @@ export function LedgerWorkspace({
           {columnEntries.length === 0 ? (
             <div className="flex h-full min-h-36 flex-col items-center justify-center gap-1 py-10 text-center">
               <p className="text-sm font-medium text-foreground">
-                {search || modeFilter !== "all"
+                {hasFilter
                   ? "No matching entries"
-                  : isIncome
-                    ? "No income entries yet"
-                    : "No expenses yet"}
+                  : fixedMode === "upi"
+                    ? isIncome
+                      ? "No UPI income yet"
+                      : "No UPI expenses yet"
+                    : isIncome
+                      ? "No income entries yet"
+                      : "No expenses yet"}
               </p>
               <p className="max-w-xs text-xs text-muted-foreground">
-                {search || modeFilter !== "all"
-                  ? "Clear the active search or payment mode filter."
-                  : isIncome
-                    ? "Pick a shop above or enter an amount directly."
-                    : "Enter a label and amount above."}
+                {hasFilter
+                  ? fixedMode
+                    ? "Clear the active search."
+                    : "Clear the active search or payment mode filter."
+                  : fixedMode === "upi"
+                    ? isIncome
+                      ? "Enter a walk-in GPay amount or party above."
+                      : "Enter an online expense label and amount above."
+                    : isIncome
+                      ? "Pick a shop above or enter an amount directly."
+                      : "Enter a label and amount above."}
               </p>
               {search && (
                 <button
@@ -710,7 +759,7 @@ export function LedgerWorkspace({
                             Udhari
                           </Badge>
                         )}
-                        {entry.mode === "upi" && (
+                        {!fixedMode && entry.mode === "upi" && (
                           <Badge
                             variant="outline"
                             className="text-[10px] font-medium text-muted-foreground"
@@ -765,7 +814,7 @@ export function LedgerWorkspace({
           )}
         </div>
 
-        {isIncome && filteredDayUdhariOrders.length > 0 && (
+        {isIncome && fixedMode !== "upi" && filteredDayUdhariOrders.length > 0 && (
           <div className="border-t border-border bg-udhari-soft/40 px-4 py-2.5 sm:px-5">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-udhari">
@@ -826,37 +875,39 @@ export function LedgerWorkspace({
         {/* Slim Filter & View Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
-            <ToggleGroup
-              value={[modeFilter]}
-              onValueChange={(vals) => {
-                const next = vals[vals.length - 1];
-                if (next === "all" || next === "cash" || next === "upi") {
-                  setModeFilter(next);
-                }
-              }}
-              spacing={0}
-              className="rounded-lg bg-muted p-0.5"
-              aria-label="Filter by payment mode"
-            >
-              <ToggleGroupItem
-                value="all"
-                className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+            {!fixedMode && (
+              <ToggleGroup
+                value={[modeFilter]}
+                onValueChange={(vals) => {
+                  const next = vals[vals.length - 1];
+                  if (next === "all" || next === "cash" || next === "upi") {
+                    setModeFilter(next);
+                  }
+                }}
+                spacing={0}
+                className="rounded-lg bg-muted p-0.5"
+                aria-label="Filter by payment mode"
               >
-                All
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="cash"
-                className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-              >
-                Cash
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="upi"
-                className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-              >
-                UPI
-              </ToggleGroupItem>
-            </ToggleGroup>
+                <ToggleGroupItem
+                  value="all"
+                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  All
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="cash"
+                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Cash
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="upi"
+                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  UPI
+                </ToggleGroupItem>
+              </ToggleGroup>
+            )}
 
             {viewMode === "table" && (
               <ToggleGroup
@@ -973,6 +1024,7 @@ export function LedgerWorkspace({
               </div>
               <QuickAddComposer
                 type={tableAddType}
+                fixedMode={fixedMode}
                 suggestions={
                   tableAddType === "income"
                     ? incomeSuggestions

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Pencil, Settings2, Wallet } from "lucide-react";
+import { Check, Settings2, Wallet } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import {
-  formatDisplayDate,
   formatINR,
   formatMonthNameShort,
   formatMonthShort,
@@ -28,7 +27,6 @@ interface PouchBarProps {
   selectedDate: string;
   pouchStatus: PouchDayStatus;
   pendingSettlements: PendingPouchSettlement[];
-  onSetPouchSaved: (amount: number) => void;
   onUpdatePouchSettings: (patch: { dailyTarget: number; startDate: string }) => void;
   onOpenSettlePouch: (yearMonth: string) => void;
 }
@@ -37,17 +35,14 @@ export function PouchBar({
   selectedDate,
   pouchStatus,
   pendingSettlements,
-  onSetPouchSaved,
   onUpdatePouchSettings,
   onOpenSettlePouch,
 }: PouchBarProps) {
   return (
     <PouchBarInner
       key={`${selectedDate}:${pouchStatus.dailyTarget}:${pouchStatus.startDate}`}
-      selectedDate={selectedDate}
       pouchStatus={pouchStatus}
       pendingSettlements={pendingSettlements}
-      onSetPouchSaved={onSetPouchSaved}
       onUpdatePouchSettings={onUpdatePouchSettings}
       onOpenSettlePouch={onOpenSettlePouch}
     />
@@ -55,15 +50,11 @@ export function PouchBar({
 }
 
 function PouchBarInner({
-  selectedDate,
   pouchStatus,
   pendingSettlements,
-  onSetPouchSaved,
   onUpdatePouchSettings,
   onOpenSettlePouch,
-}: PouchBarProps) {
-  const [editing, setEditing] = React.useState(false);
-  const [amountDraft, setAmountDraft] = React.useState("");
+}: Omit<PouchBarProps, "selectedDate">) {
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [targetDraft, setTargetDraft] = React.useState(
     String(pouchStatus.dailyTarget)
@@ -71,8 +62,6 @@ function PouchBarInner({
   const [startDateDraft, setStartDateDraft] = React.useState(
     pouchStatus.startDate
   );
-
-  const editInputRef = React.useRef<HTMLInputElement>(null);
 
   const showBar =
     pouchStatus.isEligibleDate ||
@@ -90,51 +79,13 @@ function PouchBarInner({
           Math.max(
             0,
             Math.round(
-              (pouchStatus.savedTotalThisMonth / pouchStatus.monthTarget) * 100
+              (pouchStatus.savedThroughDate / pouchStatus.monthTarget) * 100
             )
           )
         )
       : 0;
 
-  const quickFillAmount =
-    pouchStatus.dueToday > 0 ? pouchStatus.dueToday : pouchStatus.dailyTarget;
   const catchUpExtra = Math.max(0, pouchStatus.dueToday - pouchStatus.dailyTarget);
-
-  const openInlineEdit = () => {
-    const initial =
-      pouchStatus.savedToday > 0
-        ? pouchStatus.savedToday
-        : quickFillAmount > 0
-          ? quickFillAmount
-          : 0;
-    setAmountDraft(initial > 0 ? String(initial) : "");
-    setEditing(true);
-    requestAnimationFrame(() => {
-      editInputRef.current?.focus();
-      editInputRef.current?.select();
-    });
-  };
-
-  const commitInlineEdit = () => {
-    const trimmed = amountDraft.trim();
-    if (trimmed === "") {
-      setEditing(false);
-      if (pouchStatus.savedToday !== 0) {
-        onSetPouchSaved(0);
-      }
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      setEditing(false);
-      return;
-    }
-    const rounded = Math.round(parsed * 100) / 100;
-    setEditing(false);
-    if (rounded !== pouchStatus.savedToday) {
-      onSetPouchSaved(rounded);
-    }
-  };
 
   const handleSettingsOpenChange = (open: boolean) => {
     if (open) {
@@ -202,7 +153,7 @@ function PouchBarInner({
         {/* Main Slim Pouch Row */}
         {(pouchStatus.isEligibleDate || pouchStatus.savedToday > 0) && (
           <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-            {/* Left: Label + Progress Bar + Month Totals */}
+            {/* Left: Label + Progress Bar + Balance Through Date */}
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
               <div className="flex items-center gap-2">
                 <Wallet
@@ -232,7 +183,7 @@ function PouchBarInner({
                   />
                 </div>
                 <span className="num-tabular text-xs font-medium text-body-ink">
-                  {formatINR(pouchStatus.savedTotalThisMonth)}
+                  {formatINR(pouchStatus.savedThroughDate)}
                   {pouchStatus.monthTarget > 0 && (
                     <span className="text-muted-foreground">
                       {" "}
@@ -249,135 +200,46 @@ function PouchBarInner({
               )}
             </div>
 
-            {/* Right: Due Today / 1-Tap Action / Inline Editor / Settings */}
+            {/* Right: Automatic Cash Sweep Status / Settings */}
             <div className="flex flex-wrap items-center gap-2">
-              {editing ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    commitInlineEdit();
-                  }}
-                  className="flex items-center gap-1.5"
+              {pouchStatus.savedToday > 0 ? (
+                <span
+                  className={cn(
+                    "num-tabular inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                    pouchStatus.remainingDueToday === 0
+                      ? "bg-income-soft text-income"
+                      : "bg-udhari-soft text-udhari"
+                  )}
                 >
-                  <div className="relative w-28">
-                    <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs font-medium text-muted-foreground">
-                      ₹
-                    </span>
-                    <Input
-                      ref={editInputRef}
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={amountDraft}
-                      onChange={(e) => setAmountDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          e.preventDefault();
-                          setEditing(false);
-                        }
-                      }}
-                      placeholder="0"
-                      aria-label={`Pouch amount for ${formatDisplayDate(selectedDate)}`}
-                      className="num-tabular h-7 bg-background pr-2 pl-5 text-right text-xs font-semibold"
-                    />
-                  </div>
-                  <Button type="submit" size="sm" className="h-7 px-2.5 text-xs">
-                    Save
-                  </Button>
-                  {pouchStatus.savedToday > 0 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setEditing(false);
-                        onSetPouchSaved(0);
-                      }}
-                      className="h-7 px-2 text-xs text-muted-foreground hover:text-expense"
-                    >
-                      Clear
-                    </Button>
+                  {pouchStatus.remainingDueToday === 0 && (
+                    <Check className="size-3" aria-hidden="true" />
                   )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setEditing(false)}
-                    className="h-7 px-2 text-xs text-muted-foreground"
-                  >
-                    Cancel
-                  </Button>
-                </form>
-              ) : pouchStatus.savedToday > 0 ? (
-                <>
-                  <span
-                    className={cn(
-                      "num-tabular inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
-                      pouchStatus.remainingDueToday === 0
-                        ? "bg-income-soft text-income"
-                        : "bg-udhari-soft text-udhari"
-                    )}
-                  >
-                    {pouchStatus.remainingDueToday === 0 && (
-                      <Check className="size-3" aria-hidden="true" />
-                    )}
-                    <span>
-                      {pouchStatus.remainingDueToday === 0
-                        ? `${formatINR(pouchStatus.savedToday)} in pouch today`
-                        : `${formatINR(pouchStatus.savedToday)} put · ${formatINR(pouchStatus.remainingDueToday)} rolls over`}
-                    </span>
+                  <span>
+                    {pouchStatus.remainingDueToday === 0
+                      ? `${formatINR(pouchStatus.savedToday)} auto-swept today`
+                      : `${formatINR(pouchStatus.savedToday)} auto-swept · ${formatINR(pouchStatus.remainingDueToday)} rolls over`}
                   </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={openInlineEdit}
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    <Pencil data-icon="inline-start" className="size-3" />
-                    <span>Edit</span>
-                  </Button>
-                </>
+                </span>
               ) : (
-                <>
-                  <span className="num-tabular text-xs text-muted-foreground">
-                    {pouchStatus.dueToday > 0 ? (
-                      <>
-                        Due today:{" "}
-                        <strong className="font-semibold text-foreground">
-                          {formatINR(pouchStatus.dueToday)}
-                        </strong>
-                        {catchUpExtra > 0 && (
-                          <span className="hidden sm:inline">
-                            {" "}
-                            (+{formatINR(catchUpExtra)} catch-up)
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <span>Ahead of target</span>
-                    )}
-                  </span>
-                  {quickFillAmount > 0 && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => onSetPouchSaved(quickFillAmount)}
-                      className="h-7 px-2.5 text-xs font-medium"
-                    >
-                      Put {formatINR(quickFillAmount)}
-                    </Button>
+                <span className="num-tabular text-xs text-muted-foreground">
+                  {pouchStatus.dueToday > 0 ? (
+                    <>
+                      Due today:{" "}
+                      <strong className="font-semibold text-foreground">
+                        {formatINR(pouchStatus.dueToday)}
+                      </strong>
+                      {catchUpExtra > 0 && (
+                        <span className="hidden sm:inline">
+                          {" "}
+                          (+{formatINR(catchUpExtra)} catch-up)
+                        </span>
+                      )}
+                      <span> · Auto from cash</span>
+                    </>
+                  ) : (
+                    <span>Ahead of target</span>
                   )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={openInlineEdit}
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    Edit
-                  </Button>
-                </>
+                </span>
               )}
 
               <Popover

@@ -153,7 +153,9 @@ export function TopBar({
           <Menu />
         </Button>
 
-        {activeView === "daily" || activeView === "udhari" ? (
+        {activeView === "daily" ||
+        activeView === "online" ||
+        activeView === "udhari" ? (
           <div className="relative w-full max-w-80">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -162,12 +164,16 @@ export function TopBar({
               placeholder={
                 activeView === "udhari"
                   ? "Search customer or product..."
-                  : "Search party, note, amount..."
+                  : activeView === "online"
+                    ? "Search UPI party, note, amount..."
+                    : "Search party, note, amount..."
               }
               aria-label={
                 activeView === "udhari"
                   ? "Search udhari customers or products"
-                  : "Search ledger entries"
+                  : activeView === "online"
+                    ? "Search online UPI entries"
+                    : "Search ledger entries"
               }
               className="h-[34px] border-border/90 bg-card pl-8 text-xs shadow-2xs placeholder:text-muted-foreground focus-visible:border-foreground/50"
             />
@@ -189,7 +195,7 @@ export function TopBar({
         )}
       </div>
 
-      {activeView === "daily" && (
+      {(activeView === "daily" || activeView === "online") && (
         <div className="flex shrink-0 items-center gap-2">
           <Button
             type="button"
@@ -314,23 +320,25 @@ export function TopBar({
             </Button>
           )}
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onOpenReconcile}
-            aria-label="Drawer adjustments"
-            className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-          >
-            <SlidersHorizontal data-icon="inline-start" />
-            <span className="hidden sm:inline">Adjust</span>
-            {hasCashShortfall && (
-              <span
-                className="ml-1 size-1.5 rounded-full bg-expense"
-                aria-hidden="true"
-              />
-            )}
-          </Button>
+          {activeView === "daily" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onOpenReconcile}
+              aria-label="Drawer adjustments"
+              className="h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              <SlidersHorizontal data-icon="inline-start" />
+              <span className="hidden sm:inline">Adjust</span>
+              {hasCashShortfall && (
+                <span
+                  className="ml-1 size-1.5 rounded-full bg-expense"
+                  aria-hidden="true"
+                />
+              )}
+            </Button>
+          )}
         </div>
       )}
 

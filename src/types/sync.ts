@@ -31,7 +31,7 @@ export interface SyncDayReconciliationRow extends SyncRowMeta {
   cashAddedSource?: CashAddedSource;
   cashDeposited: number;
   cashDepositedTarget?: CashDepositedTarget;
-  pouchSaved?: number;
+  pouchSaved?: number | null;
   actualCashCount: number | null;
   note?: string;
 }
@@ -84,7 +84,7 @@ export type SyncOperation =
       cashAddedSource?: CashAddedSource;
       cashDeposited: number;
       cashDepositedTarget?: CashDepositedTarget;
-      pouchSaved?: number;
+      pouchSaved?: number | null;
       actualCashCount: number | null;
       note?: string;
     }

@@ -91,29 +91,27 @@ export function CashMetricStrip({
 
         <div className="flex flex-col gap-0.5 px-4 py-3.5">
           <span className="text-xs font-medium text-muted-foreground">
-            Income
+            Cash income
           </span>
           <span className="num-tabular text-[17px] font-semibold tracking-[-0.015em] text-income">
-            {formatINR(summary.totalIncome)}
+            {formatINR(summary.cashIncome)}
           </span>
           <span className="num-tabular text-[11px] text-muted-foreground">
-            {summary.upiIncome > 0
-              ? `Cash ${formatINR(summary.cashIncome)} · UPI ${formatINR(summary.upiIncome)}`
-              : `${summary.incomeCount} ${summary.incomeCount === 1 ? "entry" : "entries"}`}
+            {summary.cashIncomeCount}{" "}
+            {summary.cashIncomeCount === 1 ? "entry" : "entries"}
           </span>
         </div>
 
         <div className="flex flex-col gap-0.5 px-4 py-3.5">
           <span className="text-xs font-medium text-muted-foreground">
-            Expenses
+            Cash expenses
           </span>
           <span className="num-tabular text-[17px] font-semibold tracking-[-0.015em] text-foreground">
-            {formatINR(summary.totalExpenses)}
+            {formatINR(summary.cashExpenses)}
           </span>
           <span className="num-tabular text-[11px] text-muted-foreground">
-            {summary.upiExpenses > 0
-              ? `Cash ${formatINR(summary.cashExpenses)} · UPI ${formatINR(summary.upiExpenses)}`
-              : `${summary.expenseCount} ${summary.expenseCount === 1 ? "entry" : "entries"}`}
+            {summary.cashExpenseCount}{" "}
+            {summary.cashExpenseCount === 1 ? "entry" : "entries"}
           </span>
         </div>
 
@@ -124,10 +122,10 @@ export function CashMetricStrip({
           <span
             className={cn(
               "num-tabular text-[17px] font-semibold tracking-[-0.015em]",
-              summary.dayNet >= 0 ? "text-income" : "text-expense"
+              summary.cashDayNet >= 0 ? "text-income" : "text-expense"
             )}
           >
-            {formatINR(summary.dayNet, { signed: true })}
+            {formatINR(summary.cashDayNet, { signed: true })}
           </span>
           {summary.pouchReserveApplied > 0 && (
             <span className="num-tabular text-[11px] text-muted-foreground">

@@ -33,6 +33,9 @@ export interface PouchDayStatus {
   rolledInFromPrevMonth: number;
   savedBeforeDate: number;
   savedToday: number;
+  isManualOverride: boolean;
+  autoSweepAmount: number;
+  availableCashBeforePouch: number;
   savedThroughDate: number;
   savedTotalThisMonth: number;
   targetToDate: number;
@@ -125,7 +128,7 @@ export interface DayRecord {
   cashAddedSource?: CashAddedSource;
   cashDeposited: number;
   cashDepositedTarget?: CashDepositedTarget;
-  pouchSaved?: number;
+  pouchSaved?: number | null;
   actualCashCount: number | null;
   note?: string;
 }
@@ -164,9 +167,14 @@ export interface DaySummary {
   totalExpenses: number;
   operatingNet: number;
   pouchSaved: number;
+  pouchAutoAmount: number;
+  isPouchManual: boolean;
+  availableCashBeforePouch: number;
   pouchReserveApplied: number;
   pouchDrawerAdjustment: number;
   dayNet: number;
+  cashDayNet: number;
+  upiNet: number;
   closingCash: number;
   effectiveClosingCash: number;
   hasCashShortfall: boolean;
@@ -175,6 +183,10 @@ export interface DaySummary {
   countVariance: number | null;
   incomeCount: number;
   expenseCount: number;
+  cashIncomeCount: number;
+  cashExpenseCount: number;
+  upiIncomeCount: number;
+  upiExpenseCount: number;
   note?: string;
 }
 
