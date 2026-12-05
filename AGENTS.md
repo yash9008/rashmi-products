@@ -15,4 +15,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   - `PRODUCT.md` — newly confirmed business rules, payment/device realities, product workflows, and capabilities/constraints.
   - `DESIGN.md` — only if visual tokens, typography, layout rules, or UI component conventions changed.
   - `HANDOVER.md` — `Current State` (what was shipped & verified), `Locked Decisions` (architectural choices future sessions must follow), and `Next Focus`.
+  - `PLAN.md` — check off completed milestones and keep upcoming release / Phase 2 items current.
 - **Milestone commits:** When a verified milestone is ready, create a clean `git commit` (always keeping `/data/ledger.json` and `.env*` ignored per `.gitignore`).

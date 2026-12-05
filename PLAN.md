@@ -1,0 +1,45 @@
+# PLAN — Rashmi Products (*Rojmel* Cashbook)
+
+**Role:** Milestone roadmap & progress tracker (complementing `HANDOVER.md`, which tracks live session state and locked decisions).
+
+---
+
+## Phase 1: Core Web App & Daily Cashbook (Completed)
+
+- [x] **Daily Cashbook (`जमा | नावे`):** Two-column Split & Unified Table views, top-of-column quick-add composers, Cash/UPI split, autocomplete for repeat parties, and `ReconcileSheet` (`f96d3bf`)
+- [x] **Warm Paper & Ink Redesign:** English-primary chrome with `#F7F6F2` canvas, `#F1EFE9` sidebar, `#FFFFFF` ledger sheets, `#1C1B18` ink, tabular INR formatting, and Devanagari support (`eafcebe`)
+- [x] **Products Catalog:** Core 4 products (`Puranpoli`, `Telpoli`, `Theple`, `Ukdiche Modak`), custom product support, and per-customer rate memory (`f96d3bf`)
+- [x] **Udhari (`उधारी`) Credit Ledger:** Shared `UdhariOrderSheet` drawer, 2-pane Customer Khata, 1-click itemized `WhatsApp Bill` (`Current Unpaid` / `Full History`), and atomic `Record Payment` synced into Cashbook with Undo (`f96d3bf`)
+- [x] **Monthly Statements (`Statements` tab):** Calendar-month P&L with safe MoM comparisons, Cash Reconciliation Bridge, Daily Cashflow bar chart, ranked Party/Expense breakdowns, Day-by-Day table, Custom Date Range picker, and A4 Print output (`eafcebe`)
+- [x] **Money-Flow & Accounting Audit:** Default `"monthly-reset"` cash box mode, nightly `actualCashCount` carry-forward with variance alerts, `cashAddedSource` / `cashDepositedTarget` + pocket reimbursement tracking, Udhari-linked edit/delete guards, historical `asOfDate` pending Udhari, and Backup confirmation + Undo (`fab446f`)
+
+## Phase 1.5: Cloud Sync & Multi-Device Launch (Completed)
+
+- [x] **Supabase Schema & Migration:** Row-level PostgreSQL tables (`ledger_entries`, `day_reconciliations`, `products`, `udhari_orders`, `udhari_payments`, `ledger_settings`) with RLS enabled and real `data/ledger.json` migrated via `npm run migrate:supabase` (`5e23bec`)
+- [x] **Shared Business PIN Auth & Sync API:** `POST /api/auth/pin`, `GET /api/auth/session`, `POST /api/auth/logout`, `GET /api/sync/pull`, `POST /api/sync/push` with 90-day `HttpOnly` cookies (Web) + Bearer tokens (Android) and offline outbox queuing (`5e23bec`)
+- [x] **Vercel Production Deployment:** Live at `https://rashmi-products.vercel.app/` with PIN gate verified (`8e5e262`, `82e5099`)
+- [x] **Native Android App (Sibling Repo `rashmi-products-android`):** Phases 1–6 shipped with Daily Cashbook, Udhari Khata + WhatsApp Bill, Monthly Statements + A4 PDF export, Room v2 non-destructive migration, bidirectional cloud sync, and debug APK built (`7379698` in Android repo)
+
+## Field Rollout & Production Release (In Progress)
+
+- [x] **Install updated `app-debug.apk` on Mother's Android phone** and connect Cloud Sync to `https://rashmi-products.vercel.app`
+- [x] **Verify multi-device live sync** across Mother's Android, iPhone Safari, and Mac laptop
+- [ ] **Collect real field feedback** from ongoing daily usage (entry friction, reconciliation flow, WhatsApp bills)
+- [ ] **Ship signed Android Release APK** (export JSON backup from debug build first before switching to release-signed build)
+
+---
+
+## Phase 2: Daily Speed Helpers & Operations Scale
+
+- [ ] **Android 2-tap wholesale shop & expense shortcuts** (and home-screen widget) for rapid road entry
+- [ ] **Evening close-day reminder** on Android to prompt nightly cash count & sync
+- [ ] **Multi-branch recurring packet dispatch matrix** (inspired by Book 2's `भिडे` grid for `पु.पो.` / `ते.पो.` across outlets)
+- [ ] **Customize `README.md`** (replace default `create-next-app` boilerplate with project overview and links to `PRODUCT.md`, `DESIGN.md`, `SYNC_SETUP.md`)
+
+---
+
+## Explicitly Out of Scope (Non-Goals)
+
+- **No Android `NotificationListenerService` GPay scraping** (unreliable on Indian OEMs; walk-in UPI stays manual)
+- **No native iOS app** (iPhone & Mac use the Vercel web app)
+- **No WhatsApp export on Monthly Statements** (Print/PDF only; WhatsApp billing stays inside Udhari)
