@@ -170,9 +170,9 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-all",
+              "flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left text-[13px] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20",
               activeView === "daily"
-                ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
+                ? "border-border bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
                 : "border-transparent font-medium text-body-ink hover:bg-card/60 hover:text-foreground"
             )}
           >
@@ -187,9 +187,9 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={cn(
-              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-all",
+              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[13px] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20",
               activeView === "online"
-                ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
+                ? "border-border bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
                 : "border-transparent font-medium text-body-ink hover:bg-card/60 hover:text-foreground"
             )}
           >
@@ -216,9 +216,9 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={cn(
-              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-all",
+              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[13px] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20",
               activeView === "udhari"
-                ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
+                ? "border-border bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
                 : "border-transparent font-medium text-body-ink hover:bg-card/60 hover:text-foreground"
             )}
           >
@@ -245,9 +245,9 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={cn(
-              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-all",
+              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[13px] transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20",
               activeView === "statements"
-                ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
+                ? "border-border bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
                 : "border-transparent font-medium text-body-ink hover:bg-card/60 hover:text-foreground"
             )}
           >
@@ -261,82 +261,103 @@ function SidebarBody({
           </button>
         </nav>
 
-        {/* Cashbook Days */}
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between px-2.5">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              Cashbook Days
-            </span>
-          </div>
+        {/* Cashbook / Online Days (only shown on Daily Cashbook & Online / UPI tabs) */}
+        {(activeView === "daily" || activeView === "online") && (
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between px-2.5">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {activeView === "online" ? "Online / UPI Days" : "Cashbook Days"}
+              </span>
+            </div>
 
-          <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
-            {todayISO && !hasTodayRecorded && (
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectDate(todayISO);
-                  onChangeView(activeView === "online" ? "online" : "daily");
-                  onNavigate?.();
-                }}
-                className={cn(
-                  "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-all",
-                  (activeView === "daily" || activeView === "online") &&
-                    selectedDate === todayISO
-                    ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
-                    : "border-transparent text-body-ink hover:bg-card/60 hover:text-foreground"
-                )}
-              >
-                <span className="truncate">
-                  {formatWeekdayShort(todayISO)} · Today
-                </span>
-                <span className="num-tabular shrink-0 text-muted-foreground">
-                  ₹0
-                </span>
-              </button>
-            )}
-
-            {recordedSummaries.map((day) => {
-              const isSelected =
-                (activeView === "daily" || activeView === "online") &&
-                day.date === selectedDate;
-              const isToday = Boolean(todayISO) && day.date === todayISO;
-              const daySidebarNet =
-                activeView === "online" ? day.upiNet : day.cashDayNet;
-              return (
+            <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+              {todayISO && !hasTodayRecorded && (
                 <button
-                  key={day.date}
                   type="button"
                   onClick={() => {
-                    onSelectDate(day.date);
+                    onSelectDate(todayISO);
                     onChangeView(activeView === "online" ? "online" : "daily");
                     onNavigate?.();
                   }}
                   className={cn(
-                    "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-all",
-                    isSelected
-                      ? "border-border/80 bg-card font-semibold text-foreground shadow-[0_1px_2px_rgba(28,27,24,0.06)]"
-                      : "border-transparent text-body-ink hover:bg-card/60 hover:text-foreground"
+                    "relative flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20",
+                    selectedDate === todayISO
+                      ? "bg-foreground/[0.065] font-semibold text-foreground"
+                      : "text-body-ink hover:bg-foreground/[0.035] hover:text-foreground"
                   )}
                 >
-                  <span className="truncate">
-                    {formatWeekdayShort(day.date)}
-                    {isToday ? " · Today" : ""}
+                  <span className="flex min-w-0 items-center gap-2 truncate">
+                    <span
+                      className={cn(
+                        "size-1.5 shrink-0 rounded-full",
+                        selectedDate === todayISO
+                          ? "bg-foreground"
+                          : "bg-transparent"
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      {formatWeekdayShort(todayISO)} · Today
+                    </span>
                   </span>
-                  <span
-                    className={cn(
-                      "num-tabular shrink-0 font-medium",
-                      daySidebarNet >= 0
-                        ? "text-income"
-                        : "text-muted-foreground"
-                    )}
-                  >
-                    {formatINR(daySidebarNet, { signed: true })}
+                  <span className="num-tabular shrink-0 text-muted-foreground">
+                    ₹0
                   </span>
                 </button>
-              );
-            })}
+              )}
+
+              {recordedSummaries.map((day) => {
+                const isSelected = day.date === selectedDate;
+                const isToday = Boolean(todayISO) && day.date === todayISO;
+                const daySidebarNet =
+                  activeView === "online" ? day.upiNet : day.cashDayNet;
+                return (
+                  <button
+                    key={day.date}
+                    type="button"
+                    onClick={() => {
+                      onSelectDate(day.date);
+                      onChangeView(activeView === "online" ? "online" : "daily");
+                      onNavigate?.();
+                    }}
+                    className={cn(
+                      "relative flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20",
+                      isSelected
+                        ? "bg-foreground/[0.065] font-semibold text-foreground"
+                        : "text-body-ink hover:bg-foreground/[0.035] hover:text-foreground"
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2 truncate">
+                      <span
+                        className={cn(
+                          "size-1.5 shrink-0 rounded-full",
+                          isSelected ? "bg-foreground" : "bg-transparent"
+                        )}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {formatWeekdayShort(day.date)}
+                        {isToday ? " · Today" : ""}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "num-tabular shrink-0 font-medium",
+                        daySidebarNet > 0
+                          ? "text-income"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {daySidebarNet === 0
+                        ? "₹0"
+                        : formatINR(daySidebarNet, { signed: true })}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Bottom Sync & Backup Utility */}

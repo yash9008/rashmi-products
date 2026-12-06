@@ -26,6 +26,7 @@
 - [x] **Verify multi-device live sync** across Mother's Android, iPhone Safari, and Mac laptop
 - [ ] **Collect real field feedback** from ongoing daily usage (entry friction, reconciliation flow, WhatsApp bills)
 - [x] **Rent & Labour Pouch + Online/UPI Tab + Reconcile Cleanup (`feature/rent-labour-pouch` → `main`):** Supabase SQL migration verified live, Web + Android merged to `main`, Web deployed to Vercel, and `v1.1` `app-debug.apk` built; install updated APK on Mother's phone next
+- [x] **Web UI Hill-Climb Polish (`feature/ui-hill-climb`):** 4-round screenshot-driven Council polish (`6.6/10 → 8.6/10`) across Daily Cashbook, Online / UPI, Udhari, and Monthly Statements on desktop & mobile; verified build/lint/Impeccable detect, awaiting review/merge to `main`
 - [ ] **Ship signed Android Release APK** (export JSON backup from debug build first before switching to release-signed build)
 
 ---

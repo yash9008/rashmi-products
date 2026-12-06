@@ -278,11 +278,16 @@ export function UdhariView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       {/* Top Header + Summary Card */}
-      <section aria-label="Udhari overview" className="px-4 pt-5 pb-4 sm:px-6">
+      <section aria-label="Udhari overview" className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-foreground">
-            Udhari
-          </h1>
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
+              Udhari
+            </h1>
+            <span className="text-xs font-medium text-muted-foreground">
+              Credit Khata
+            </span>
+          </div>
 
           <div className="flex items-center gap-2">
             <Button
@@ -299,23 +304,33 @@ export function UdhariView({
             <Button
               type="button"
               size="sm"
+              variant={summaries.length > 0 ? "outline" : "default"}
               onClick={() => onOpenAddOrder()}
-              className="h-8 text-xs font-medium"
+              className={cn(
+                "h-8 text-xs font-medium",
+                summaries.length > 0 &&
+                  "border-foreground/25 bg-card text-foreground shadow-2xs hover:border-foreground hover:bg-foreground hover:text-background"
+              )}
             >
               <Plus data-icon="inline-start" />
-              <span>New Order</span>
+              <span>New Udhari</span>
             </Button>
           </div>
         </div>
 
-        <div className="mt-3.5 grid grid-cols-1 divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <div className="flex flex-col gap-0.5 px-4 py-3.5">
+        <div className="mt-3 grid grid-cols-1 divide-y divide-border/80 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div
+            className={cn(
+              "flex flex-col justify-between gap-1 px-4 py-3.5",
+              totals.totalPending > 0 && "bg-surface-warm"
+            )}
+          >
             <span className="text-xs font-medium text-muted-foreground">
               Pending to collect
             </span>
             <span
               className={cn(
-                "num-tabular text-[19px] font-semibold tracking-[-0.015em]",
+                "num-tabular flex min-h-[32px] items-baseline text-[25px] leading-tight font-semibold tracking-[-0.02em]",
                 totals.totalPending > 0 ? "text-udhari" : "text-income"
               )}
             >
@@ -330,11 +345,11 @@ export function UdhariView({
             </span>
           </div>
 
-          <div className="flex flex-col gap-0.5 px-4 py-3.5">
+          <div className="flex flex-col justify-between gap-1 px-4 py-3.5">
             <span className="text-xs font-medium text-muted-foreground">
               Total billed
             </span>
-            <span className="num-tabular text-[19px] font-semibold tracking-[-0.015em] text-foreground">
+            <span className="num-tabular flex min-h-[32px] items-baseline text-[17px] font-medium tracking-[-0.015em] text-foreground">
               {formatINR(totals.totalBilled)}
             </span>
             <span className="num-tabular text-[11px] text-muted-foreground">
@@ -343,25 +358,35 @@ export function UdhariView({
             </span>
           </div>
 
-          <div className="flex flex-col gap-0.5 px-4 py-3.5">
+          <div className="flex flex-col justify-between gap-1 px-4 py-3.5">
             <span className="text-xs font-medium text-muted-foreground">
               Total collected
             </span>
-            <span className="num-tabular text-[19px] font-semibold tracking-[-0.015em] text-income">
+            <span
+              className={cn(
+                "num-tabular flex min-h-[32px] items-baseline text-[17px] font-medium tracking-[-0.015em]",
+                totals.totalPaid > 0 ? "text-income" : "text-muted-foreground"
+              )}
+            >
               {formatINR(totals.totalPaid)}
             </span>
-            {totals.totalAdvance > 0 && (
-              <span className="num-tabular text-[11px] text-income">
-                Advance held: {formatINR(totals.totalAdvance)}
-              </span>
-            )}
+            <span
+              className={cn(
+                "num-tabular text-[11px]",
+                totals.totalAdvance > 0 ? "text-income" : "text-muted-foreground"
+              )}
+            >
+              {totals.totalAdvance > 0
+                ? `Advance held: ${formatINR(totals.totalAdvance)}`
+                : `${store.udhariPayments.length} ${store.udhariPayments.length === 1 ? "payment" : "payments"}`}
+            </span>
           </div>
         </div>
       </section>
 
       {summaries.length === 0 ? (
         /* Single Clean Empty State */
-        <div className="mx-4 mb-6 flex flex-1 flex-col items-center justify-center rounded-xl border border-border bg-card px-6 py-16 text-center shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:mx-6">
+        <div className="mx-4 mb-6 flex flex-col items-center justify-center rounded-xl border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:mx-6">
           <div className="flex size-11 items-center justify-center rounded-full bg-muted text-foreground/75">
             <ReceiptText className="size-5" />
           </div>
@@ -384,7 +409,7 @@ export function UdhariView({
         </div>
       ) : (
         /* 2-Pane Master-Detail Khata Workspace */
-        <div className="mx-4 mb-6 grid min-h-[480px] flex-1 grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:mx-6 lg:grid-cols-[300px_1fr] lg:divide-x lg:divide-y-0">
+        <div className="mx-4 mb-6 grid min-h-[320px] grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:mx-6 lg:grid-cols-[300px_1fr] lg:divide-x lg:divide-y-0">
           {/* Left Pane: Customer Roster */}
           <aside
             aria-label="Udhari customers"
@@ -447,8 +472,10 @@ export function UdhariView({
                             onSelectCustomer(cust.customer);
                           }}
                           className={cn(
-                            "flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors",
-                            isSelected ? "bg-muted/75" : "hover:bg-muted/40"
+                            "flex w-full items-center justify-between gap-3 border-l-[3px] px-4 py-3 text-left transition-colors",
+                            isSelected
+                              ? "border-l-foreground bg-muted/55"
+                              : "border-l-transparent hover:bg-muted/35"
                           )}
                         >
                           <div className="flex min-w-0 items-center gap-2.5">

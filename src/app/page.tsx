@@ -1,10 +1,15 @@
 "use client";
 
 import * as React from "react";
+import { Columns2, List } from "lucide-react";
 import { toast } from "sonner";
 import { AppSidebar, type AppView } from "@/components/AppSidebar";
 import { CashMetricStrip } from "@/components/CashMetricStrip";
-import { LedgerWorkspace } from "@/components/LedgerWorkspace";
+import {
+  LedgerWorkspace,
+  type LedgerViewMode,
+} from "@/components/LedgerWorkspace";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { MonthlyStatementView } from "@/components/MonthlyStatementView";
 import { OnlineMetricStrip } from "@/components/OnlineMetricStrip";
 import { PinGate } from "@/components/PinGate";
@@ -124,6 +129,8 @@ export default function DailyCashTallyPage() {
   const [hydrated, setHydrated] = React.useState(false);
   const [store, setStore] = React.useState<LedgerStore>(() => createSampleStore());
   const [activeView, setActiveView] = React.useState<AppView>("daily");
+  const [ledgerViewMode, setLedgerViewMode] =
+    React.useState<LedgerViewMode>("split");
   const [selectedDate, setSelectedDate] = React.useState<string>("2026-11-28");
   const [todayISO, setTodayISO] = React.useState<string>("");
   const [statementMode, setStatementMode] = React.useState<"monthly" | "custom">(
@@ -1618,6 +1625,34 @@ export default function DailyCashTallyPage() {
     );
   }
 
+  const ledgerViewToggle = (
+    <ToggleGroup
+      value={[ledgerViewMode]}
+      onValueChange={(vals) => {
+        const next = vals[vals.length - 1];
+        if (next === "split" || next === "table") setLedgerViewMode(next);
+      }}
+      spacing={0}
+      className="hidden rounded-lg border border-border/80 bg-muted p-0.5 lg:inline-flex"
+      aria-label="Ledger layout view"
+    >
+      <ToggleGroupItem
+        value="split"
+        className="h-7 gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+      >
+        <Columns2 className="size-3.5" />
+        <span>Split</span>
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="table"
+        className="h-7 gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+      >
+        <List className="size-3.5" />
+        <span>Table</span>
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+
   return (
     <div className="flex min-h-screen bg-background text-foreground lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible">
       <AppSidebar
@@ -1691,6 +1726,7 @@ export default function DailyCashTallyPage() {
               todayUdhariCount={dayUdhariOrders.length}
               onOpenUdhari={() => setActiveView("udhari")}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
+              viewModeSlot={ledgerViewToggle}
             />
             <PouchBar
               selectedDate={selectedDate}
@@ -1702,6 +1738,8 @@ export default function DailyCashTallyPage() {
             <LedgerWorkspace
               key="daily-cash"
               fixedMode="cash"
+              viewMode={ledgerViewMode}
+              onViewModeChange={setLedgerViewMode}
               entries={currentDay.entries}
               search={search}
               onClearSearch={() => setSearch("")}
@@ -1732,10 +1770,13 @@ export default function DailyCashTallyPage() {
               monthUpiIncome={currentMonthUpiTotals.income}
               monthUpiExpenses={currentMonthUpiTotals.expenses}
               monthUpiNet={currentMonthUpiTotals.net}
+              viewModeSlot={ledgerViewToggle}
             />
             <LedgerWorkspace
               key="online-upi"
               fixedMode="upi"
+              viewMode={ledgerViewMode}
+              onViewModeChange={setLedgerViewMode}
               entries={currentDay.entries}
               search={search}
               onClearSearch={() => setSearch("")}
@@ -1743,8 +1784,8 @@ export default function DailyCashTallyPage() {
               totalExpenses={currentSummary.upiExpenses}
               incomeSuggestions={store.knownIncomeParties}
               expenseSuggestions={store.knownExpenseLabels}
-              incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 3)}
-              expenseQuickPick={DEFAULT_EXPENSE_LABELS.slice(0, 4)}
+              incomeQuickPick={[]}
+              expenseQuickPick={[]}
               dayUdhariOrders={[]}
               pendingUdhariByCustomer={pendingUdhariByCustomer}
               incomeInputRef={incomeInputRef}

@@ -113,7 +113,11 @@ export function MonthlyStatementView({
       if (d.totalIncome > max) max = d.totalIncome;
       if (d.totalExpenses > max) max = d.totalExpenses;
     }
-    return max > 0 ? max : 1;
+    if (max <= 0) return 1000;
+    if (max >= 1000) {
+      return Math.ceil((max * 1.12) / 1000) * 1000;
+    }
+    return Math.max(100, Math.ceil((max * 1.12) / 100) * 100);
   }, [statement.days]);
 
   const chartAxisTicks = React.useMemo(() => {
@@ -155,16 +159,38 @@ export function MonthlyStatementView({
     `${statement.activeDaysCount} ${statement.activeDaysCount === 1 ? "active day" : "active days"}`
   );
   if (statement.profitMarginPercent !== null) {
-    summaryLineParts.push(`${statement.profitMarginPercent.toFixed(1)}% margin`);
+    const formattedMargin =
+      statement.profitMarginPercent < 0
+        ? `−${Math.abs(statement.profitMarginPercent).toFixed(1)}%`
+        : `${statement.profitMarginPercent.toFixed(1)}%`;
+    summaryLineParts.push(`${formattedMargin} margin`);
   }
   if (statement.activeDaysCount > 0) {
     summaryLineParts.push(`Avg ${formatINR(statement.avgDailyIncome)}/day`);
   }
 
+  const incomeExpenseTotal = statement.totalIncome + statement.totalExpenses;
+  const incomeSharePct =
+    incomeExpenseTotal > 0
+      ? Math.round((statement.totalIncome / incomeExpenseTotal) * 100)
+      : 50;
+
   const mom = statement.momComparison;
 
   return (
-    <div className="flex flex-col gap-5 bg-background px-4 py-5 sm:px-6 print:bg-white print:px-0 print:py-0">
+    <div className="flex flex-col gap-5 bg-background px-4 pt-4 pb-6 sm:px-6 sm:pt-5 print:bg-white print:px-0 print:py-0">
+      {/* Consistent On-Page Title Row */}
+      <div className="no-print flex flex-wrap items-baseline justify-between gap-2.5">
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
+            Monthly Statement
+          </h1>
+          <span className="hidden text-xs font-medium text-muted-foreground sm:inline">
+            {periodLabel}
+          </span>
+        </div>
+      </div>
+
       {/* Print-Only Statement Header */}
       <div className="hidden border-b border-border pb-3 print:block">
         <div className="flex items-baseline justify-between gap-4">
@@ -209,8 +235,8 @@ export function MonthlyStatementView({
         className="grid grid-cols-1 gap-5 lg:grid-cols-[1.55fr_1fr]"
       >
         {/* Left Card — Profit & Loss Overview */}
-        <div className="flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-card print-reset print-avoid-break">
-          <div className="flex flex-col gap-2 px-5 py-5">
+        <div className="flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] print-reset print-avoid-break">
+          <div className="flex flex-col gap-3 px-5 py-4 sm:py-5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-muted-foreground">
                 {statement.mode === "monthly" ? "Net Profit" : "Period Net"}
@@ -226,10 +252,16 @@ export function MonthlyStatementView({
               <span
                 className={cn(
                   "num-tabular text-[28px] leading-tight font-semibold tracking-[-0.02em]",
-                  statement.netProfit >= 0 ? "text-income" : "text-expense"
+                  statement.netProfit > 0
+                    ? "text-income"
+                    : statement.netProfit < 0
+                      ? "text-expense"
+                      : "text-foreground"
                 )}
               >
-                {formatINR(statement.netProfit, { signed: true })}
+                {statement.netProfit === 0
+                  ? "₹0"
+                  : formatINR(statement.netProfit, { signed: true })}
               </span>
 
               {mom && (
@@ -267,17 +299,37 @@ export function MonthlyStatementView({
               {summaryLineParts.join(" · ")}
             </p>
 
+            {/* Proportional Income vs Expenses Ratio Bar */}
+            {incomeExpenseTotal > 0 && (
+              <div className="flex flex-col gap-1.5 pt-0.5">
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full bg-income/85 transition-all"
+                    style={{ width: `${incomeSharePct}%` }}
+                  />
+                  <div
+                    className="h-full bg-foreground/25 transition-all"
+                    style={{ width: `${100 - incomeSharePct}%` }}
+                  />
+                </div>
+                <div className="num-tabular flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>Inflow {incomeSharePct}%</span>
+                  <span>Outflow {100 - incomeSharePct}%</span>
+                </div>
+              </div>
+            )}
+
             {statement.pouchExpenseApplied > 0 && (
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/70 bg-surface-warm px-3 py-2 text-xs text-muted-foreground">
                 <span className="num-tabular">
                   Operating{" "}
-                  <span className="font-medium text-foreground">
+                  <span className="font-semibold text-foreground">
                     {formatINR(statement.operatingProfit, { signed: true })}
                   </span>{" "}
                   ·{" "}
                   {statement.pouchSettlement
                     ? `Rent & Labour −${formatINR(statement.pouchActualTotal)} (settled ${formatShortDate(statement.pouchSettlement.settledDate)})`
-                    : `Rent & Labour reserve −${formatINR(statement.pouchAccruedReserve)} (pending settlement)`}
+                    : `Pouch accrued −${formatINR(statement.pouchAccruedReserve)} (${formatINR(statement.totalPouchSaved)} funded from cash)`}
                 </span>
                 {statement.mode === "monthly" &&
                   statement.yearMonth &&
@@ -286,7 +338,7 @@ export function MonthlyStatementView({
                     <button
                       type="button"
                       onClick={() => onOpenSettlePouch(statement.yearMonth!)}
-                      className="no-print font-medium text-udhari hover:underline"
+                      className="no-print font-semibold text-udhari hover:underline"
                     >
                       {statement.pouchSettlement ? "Edit settlement" : "Settle pouch →"}
                     </button>
@@ -295,8 +347,8 @@ export function MonthlyStatementView({
             )}
           </div>
 
-          <div className="grid grid-cols-1 divide-y divide-border border-t border-border sm:grid-cols-2 sm:divide-x sm:divide-y-0">
-            <div className="flex flex-col gap-1 px-5 py-4">
+          <div className="grid grid-cols-2 divide-x divide-border border-t border-border">
+            <div className="flex flex-col gap-1 px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   Total Income
@@ -304,7 +356,7 @@ export function MonthlyStatementView({
                 {mom && (
                   <span
                     className={cn(
-                      "num-tabular text-[11px] font-medium",
+                      "num-tabular hidden text-[11px] font-medium sm:inline",
                       mom.incomeDeltaAmount >= 0
                         ? "text-income"
                         : "text-muted-foreground"
@@ -327,7 +379,7 @@ export function MonthlyStatementView({
               )}
             </div>
 
-            <div className="flex flex-col gap-1 px-5 py-4">
+            <div className="flex flex-col gap-1 px-4 py-3.5 sm:px-5 sm:py-4">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   Total Expenses
@@ -353,7 +405,7 @@ export function MonthlyStatementView({
               {statement.pouchExpenseApplied > 0 && (
                 <span className="num-tabular text-[11px] text-muted-foreground">
                   Daily {formatINR(statement.operatingExpenses)} ·{" "}
-                  {statement.pouchIsSettled ? "Rent & Labour" : "Pouch reserve"}{" "}
+                  {statement.pouchIsSettled ? "Rent & Labour" : "Pouch"}{" "}
                   {formatINR(statement.pouchExpenseApplied)}
                 </span>
               )}
@@ -368,31 +420,25 @@ export function MonthlyStatementView({
         </div>
 
         {/* Right Card — Cash Reconciliation Bridge */}
-        <div className="flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-card print-reset print-avoid-break">
+        <div className="flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] print-reset print-avoid-break">
           <div>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
               <h2 className="text-sm font-semibold text-foreground">
                 Cash Reconciliation
               </h2>
-              <span
-                className={cn(
-                  "num-tabular inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold",
-                  statement.hasCashShortfall
-                    ? "bg-expense-soft text-expense"
-                    : "bg-muted text-foreground"
-                )}
-              >
-                {statement.hasCashShortfall && (
-                  <AlertCircle className="size-3.5" aria-hidden="true" />
-                )}
-                <span>
-                  {statement.cashBoxMode === "daily-zero" ? "Net flow" : "Closing"}{" "}
-                  {formatINR(statement.closingCash)}
+              {statement.hasCashShortfall ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-expense-soft px-2 py-0.5 text-[11px] font-medium text-expense">
+                  <AlertCircle className="size-3" aria-hidden="true" />
+                  <span>Shortfall</span>
                 </span>
-              </span>
+              ) : (
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Cash drawer
+                </span>
+              )}
             </div>
 
-            <div className="flex flex-col gap-2 px-5 py-4 text-[13px]">
+            <div className="flex flex-col gap-2 px-5 py-3.5 text-[13px]">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-body-ink">
                   Opening cash ({formatShortDate(statement.startDate)})
@@ -403,7 +449,7 @@ export function MonthlyStatementView({
               </div>
 
               <div className="flex items-center justify-between gap-3">
-                <span className="text-body-ink">+ Cash income</span>
+                <span className="text-body-ink">Cash income</span>
                 <span
                   className={cn(
                     "num-tabular font-medium",
@@ -417,7 +463,7 @@ export function MonthlyStatementView({
               </div>
 
               <div className="flex items-center justify-between gap-3">
-                <span className="text-body-ink">− Cash expenses</span>
+                <span className="text-body-ink">Cash expenses</span>
                 <span className="num-tabular font-medium text-body-ink">
                   {statement.cashExpenses > 0
                     ? `−${formatINR(statement.cashExpenses)}`
@@ -428,7 +474,7 @@ export function MonthlyStatementView({
               {statement.totalCashAdded > 0 && (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-body-ink">
-                    + Cash added
+                    Cash added
                     {statement.bankWithdrawalAdded > 0 && statement.pocketFloatAdded === 0
                       ? " (Bank/ATM)"
                       : ""}
@@ -441,7 +487,7 @@ export function MonthlyStatementView({
 
               {statement.totalCashDeposited > 0 && (
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-body-ink">− Cash out / deposited</span>
+                  <span className="text-body-ink">Cash out / deposited</span>
                   <span className="num-tabular font-medium text-body-ink">
                     −{formatINR(statement.totalCashDeposited)}
                   </span>
@@ -450,7 +496,7 @@ export function MonthlyStatementView({
 
               {statement.totalPouchSaved > 0 && (
                 <div className="flex items-center justify-between gap-3">
-                  <span className="text-body-ink">− Moved to Pouch</span>
+                  <span className="text-body-ink">Moved to Pouch</span>
                   <span className="num-tabular font-medium text-body-ink">
                     −{formatINR(statement.totalPouchSaved)}
                   </span>
@@ -513,19 +559,33 @@ export function MonthlyStatementView({
                 </span>
                 <span
                   className={cn(
-                    "num-tabular font-semibold",
+                    "num-tabular text-[15px] font-semibold",
                     statement.hasCashShortfall ? "text-expense" : "text-foreground"
                   )}
                 >
                   {formatINR(statement.closingCash)}
                 </span>
               </div>
+            </div>
+          </div>
 
+          {(statement.upiIncome > 0 ||
+            statement.upiExpenses > 0 ||
+            statement.netPocketReimbursementDue !== 0 ||
+            statement.pouchMonthTarget > 0 ||
+            statement.totalPouchSaved > 0 ||
+            statement.udhariBilledThisMonth > 0 ||
+            statement.udhariCollectedThisMonth > 0 ||
+            statement.totalOutstandingUdhari > 0) && (
+            <div className="flex flex-col gap-1.5 border-t border-border bg-surface-warm/75 px-5 py-3 text-xs">
               {(statement.upiIncome > 0 || statement.upiExpenses > 0) && (
-                <div className="flex items-center justify-between gap-3 pt-1 text-xs">
-                  <span className="text-muted-foreground">
-                    Bank / UPI net (In {formatINR(statement.upiIncome)} · Out{" "}
-                    {formatINR(statement.upiExpenses)})
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-ink">
+                    Bank / UPI net{" "}
+                    <span className="text-[11px] text-muted-foreground">
+                      (In {formatINR(statement.upiIncome)} · Out{" "}
+                      {formatINR(statement.upiExpenses)})
+                    </span>
                   </span>
                   <span
                     className={cn(
@@ -539,8 +599,8 @@ export function MonthlyStatementView({
               )}
 
               {statement.netPocketReimbursementDue !== 0 && (
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="text-muted-foreground">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-ink">
                     {statement.netPocketReimbursementDue > 0
                       ? "Pocket reimbursement due"
                       : "Pocket over-reimbursed"}
@@ -552,8 +612,8 @@ export function MonthlyStatementView({
               )}
 
               {(statement.pouchMonthTarget > 0 || statement.totalPouchSaved > 0) && (
-                <div className="flex items-center justify-between gap-3 pt-1 text-xs">
-                  <span className="text-muted-foreground">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-body-ink">
                     Rent &amp; Labour Pouch
                     {statement.pouchIsSettled ? " (Settled)" : ""}
                   </span>
@@ -568,37 +628,34 @@ export function MonthlyStatementView({
                   </span>
                 </div>
               )}
-            </div>
-          </div>
 
-          {(statement.udhariBilledThisMonth > 0 ||
-            statement.udhariCollectedThisMonth > 0 ||
-            statement.totalOutstandingUdhari > 0) && (
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-muted/25 px-5 py-2.5 text-[11px]">
-              <span className="num-tabular text-muted-foreground">
-                Udhari ({udhariPeriodLabel}): Billed{" "}
-                <span className="font-medium text-foreground">
-                  {formatINR(statement.udhariBilledThisMonth)}
-                </span>{" "}
-                · Collected{" "}
-                <span className="font-medium text-income">
-                  {formatINR(statement.udhariCollectedThisMonth)}
-                </span>{" "}
-                (incl. in Income)
-              </span>
+              {(statement.udhariBilledThisMonth > 0 ||
+                statement.udhariCollectedThisMonth > 0 ||
+                statement.totalOutstandingUdhari > 0) && (
+                <div className="flex items-start justify-between gap-3 pt-1 text-xs">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="text-body-ink">
+                      Udhari ({udhariPeriodLabel})
+                    </span>
+                    <span className="num-tabular text-[11px] text-muted-foreground">
+                      Billed {formatINR(statement.udhariBilledThisMonth)} · Paid{" "}
+                      {formatINR(statement.udhariCollectedThisMonth)}
+                    </span>
+                  </div>
 
-              {statement.totalOutstandingUdhari > 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenUdhari}
-                  className="no-print num-tabular inline-flex shrink-0 items-center gap-1 font-semibold text-udhari hover:underline"
-                >
-                  <span>
-                    Pending {formatINR(statement.totalOutstandingUdhari)} as of{" "}
-                    {formatShortDate(statement.asOfDate)}
-                  </span>
-                  <ArrowRight className="size-3" />
-                </button>
+                  {statement.totalOutstandingUdhari > 0 && (
+                    <button
+                      type="button"
+                      onClick={onOpenUdhari}
+                      className="no-print num-tabular inline-flex shrink-0 items-center gap-1 font-semibold text-udhari hover:underline"
+                    >
+                      <span>
+                        Pending {formatINR(statement.totalOutstandingUdhari)}
+                      </span>
+                      <ArrowRight className="size-3" />
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -608,13 +665,16 @@ export function MonthlyStatementView({
       {/* Section 2: Calm Daily Cashflow Chart */}
       <section
         aria-label="Daily cashflow chart"
-        className="overflow-hidden rounded-xl border border-border bg-card print-reset print-avoid-break"
+        className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] print-reset print-avoid-break"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <h2 className="text-sm font-semibold text-foreground">
               Daily Cashflow
             </h2>
+            <span className="text-[11px] text-muted-foreground">
+              Cash + UPI daily flow
+            </span>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-xs bg-income/80" aria-hidden="true" />
@@ -695,93 +755,112 @@ export function MonthlyStatementView({
           </div>
         ) : (
           <div className="px-5 pt-4 pb-3.5">
-            <div className="mb-1 flex items-center justify-end">
-              <span className="num-tabular text-[10px] font-medium text-muted-foreground">
-                Peak {formatINR(maxDailyFlow)}
-              </span>
-            </div>
-
-            <div
-              className="flex h-36 items-end gap-[3px] border-b border-border pb-px sm:gap-1"
-              role="list"
-              aria-label="Daily income and expense bars"
-            >
-              {statement.days.map((day) => {
-                const incomePct =
-                  day.totalIncome > 0
-                    ? Math.max(3, Math.round((day.totalIncome / maxDailyFlow) * 100))
-                    : 0;
-                const expensePct =
-                  day.totalExpenses > 0
-                    ? Math.max(3, Math.round((day.totalExpenses / maxDailyFlow) * 100))
-                    : 0;
-                const isHovered = hoveredDate === day.date;
-                const isFuture = Boolean(todayISO) && day.date > todayISO;
-                const hasActivity = day.totalIncome > 0 || day.totalExpenses > 0;
-
-                return (
-                  <button
-                    key={day.date}
-                    type="button"
-                    role="listitem"
-                    onClick={() => onInspectDate(day.date)}
-                    onMouseEnter={() => setHoveredDate(day.date)}
-                    onMouseLeave={() =>
-                      setHoveredDate((prev) => (prev === day.date ? null : prev))
-                    }
-                    onFocus={() => setHoveredDate(day.date)}
-                    onBlur={() =>
-                      setHoveredDate((prev) => (prev === day.date ? null : prev))
-                    }
-                    aria-label={`${formatDisplayDate(day.date)}: Income ${formatINR(day.totalIncome)}, Expenses ${formatINR(day.totalExpenses)}, Net ${formatINR(day.dayNet, { signed: true })}`}
-                    className={cn(
-                      "group relative flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] rounded-t-sm px-px transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/50",
-                      isHovered ? "bg-muted/70" : "hover:bg-muted/40"
-                    )}
-                  >
-                    {hasActivity ? (
-                      <>
-                        <span
-                          className={cn(
-                            "w-full max-w-[10px] rounded-t-[2px] transition-opacity",
-                            day.totalIncome > 0 ? "bg-income/80" : "bg-transparent",
-                            isHovered && day.totalIncome > 0 && "bg-income"
-                          )}
-                          style={{ height: `${incomePct}%` }}
-                        />
-                        <span
-                          className={cn(
-                            "w-full max-w-[10px] rounded-t-[2px] transition-opacity",
-                            day.totalExpenses > 0
-                              ? "bg-foreground/35"
-                              : "bg-transparent",
-                            isHovered && day.totalExpenses > 0 && "bg-foreground/65"
-                          )}
-                          style={{ height: `${expensePct}%` }}
-                        />
-                      </>
-                    ) : (
-                      <span
-                        className={cn(
-                          "h-[2px] w-full max-w-[12px] rounded-full",
-                          isFuture ? "bg-border/50" : "bg-border"
-                        )}
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {chartAxisTicks.length > 0 && (
-              <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                {chartAxisTicks.map((tick) => (
-                  <span key={tick.index} className="num-tabular">
-                    {tick.label}
-                  </span>
-                ))}
+            <div className="grid grid-cols-[auto_1fr] gap-2.5 sm:gap-3">
+              {/* Dedicated Left Y-Axis Gutter (aligned directly to gridlines) */}
+              <div className="num-tabular relative h-36 min-w-10 text-right text-[10px] leading-none font-medium text-muted-foreground">
+                <span className="block">{formatINR(maxDailyFlow)}</span>
+                <span className="absolute top-1/2 right-0 -translate-y-1/2">
+                  {formatINR(Math.round(maxDailyFlow / 2))}
+                </span>
+                <span className="absolute right-0 bottom-0">₹0</span>
               </div>
-            )}
+
+              <div>
+                <div className="relative">
+                  {/* Faint Horizontal Accounting Ledger Gridlines */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex flex-col justify-between pb-px"
+                  >
+                    <div className="border-t border-dashed border-border/75" />
+                    <div className="border-t border-dashed border-border/60" />
+                    <div className="h-px" />
+                  </div>
+
+                  <div
+                    className="relative flex h-36 items-end gap-[3px] border-b border-border pb-px sm:gap-1"
+                    role="list"
+                    aria-label="Daily income and expense bars"
+                  >
+                    {statement.days.map((day) => {
+                      const incomePct =
+                        day.totalIncome > 0
+                          ? Math.max(3, Math.round((day.totalIncome / maxDailyFlow) * 100))
+                          : 0;
+                      const expensePct =
+                        day.totalExpenses > 0
+                          ? Math.max(3, Math.round((day.totalExpenses / maxDailyFlow) * 100))
+                          : 0;
+                      const isHovered = hoveredDate === day.date;
+                      const isFuture = Boolean(todayISO) && day.date > todayISO;
+                      const hasActivity = day.totalIncome > 0 || day.totalExpenses > 0;
+
+                      return (
+                        <button
+                          key={day.date}
+                          type="button"
+                          role="listitem"
+                          onClick={() => onInspectDate(day.date)}
+                          onMouseEnter={() => setHoveredDate(day.date)}
+                          onMouseLeave={() =>
+                            setHoveredDate((prev) => (prev === day.date ? null : prev))
+                          }
+                          onFocus={() => setHoveredDate(day.date)}
+                          onBlur={() =>
+                            setHoveredDate((prev) => (prev === day.date ? null : prev))
+                          }
+                          aria-label={`${formatDisplayDate(day.date)}: Income ${formatINR(day.totalIncome)}, Expenses ${formatINR(day.totalExpenses)}, Net ${formatINR(day.dayNet, { signed: true })}`}
+                          className={cn(
+                            "group relative flex h-full min-w-0 flex-1 items-end justify-center gap-[2px] rounded-t-sm px-px transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/50",
+                            isHovered ? "bg-muted/70" : "hover:bg-muted/40"
+                          )}
+                        >
+                          {hasActivity ? (
+                            <>
+                              <span
+                                className={cn(
+                                  "w-full max-w-[14px] rounded-t-[3px] transition-opacity",
+                                  day.totalIncome > 0 ? "bg-income/85" : "bg-transparent",
+                                  isHovered && day.totalIncome > 0 && "bg-income"
+                                )}
+                                style={{ height: `${incomePct}%` }}
+                              />
+                              <span
+                                className={cn(
+                                  "w-full max-w-[14px] rounded-t-[3px] transition-opacity",
+                                  day.totalExpenses > 0
+                                    ? "bg-foreground/35"
+                                    : "bg-transparent",
+                                  isHovered && day.totalExpenses > 0 && "bg-foreground/65"
+                                )}
+                                style={{ height: `${expensePct}%` }}
+                              />
+                            </>
+                          ) : (
+                            <span
+                              className={cn(
+                                "h-[2px] w-full max-w-[12px] rounded-full",
+                                isFuture ? "bg-border/45" : "bg-border"
+                              )}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {chartAxisTicks.length > 0 && (
+                  <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+                    {chartAxisTicks.map((tick) => (
+                      <span key={tick.index} className="num-tabular">
+                        {tick.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </section>

@@ -13,6 +13,7 @@
   --font-heading: var(--font-inter), -apple-system, BlinkMacSystemFont, var(--font-devanagari), system-ui, sans-serif;
 
   /* Warm Paper & Ink ledger tokens */
+  --color-surface-warm: var(--surface-warm);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-border: var(--sidebar-border);
@@ -71,6 +72,7 @@
   --radius: 0.5rem;
 
   /* Warm Paper & Ink ledger palette */
+  --surface-warm: #faf9f5;
   --sidebar: #f1efe9;
   --sidebar-foreground: #383631;
   --sidebar-border: #e3dfd6;
@@ -116,7 +118,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--ring);
+    outline: 1.5px solid color-mix(in srgb, var(--ring) 65%, transparent);
     outline-offset: 2px;
   }
 

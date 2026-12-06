@@ -3,8 +3,6 @@
 import * as React from "react";
 import {
   Check,
-  Columns2,
-  List,
   Pencil,
   Plus,
   StickyNote,
@@ -33,7 +31,8 @@ import {
   type UdhariOrder,
 } from "@/types/ledger";
 
-type LedgerViewMode = "split" | "table";
+export type LedgerViewMode = "split" | "table";
+type MobileColumnTab = "income" | "expense";
 type ModeFilter = "all" | PaymentMode;
 type TypeFilter = "all" | EntryType;
 
@@ -125,7 +124,7 @@ function QuickAddComposer({
   };
 
   return (
-    <div className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+    <div className="border-b border-border bg-surface-warm/75 px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2">
         <div className="relative flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative min-w-0 flex-1">
@@ -178,7 +177,7 @@ function QuickAddComposer({
                 isIncome ? "Party / Shop (optional)" : "Expense label (optional)"
               }
               aria-label={isIncome ? "Income party name" : "Expense label"}
-              className="h-8.5 bg-card text-[13px]"
+              className="h-9 bg-card text-[13px] placeholder:text-muted-foreground/65"
             />
 
             {dropdownOpen && filteredSuggestions.length > 0 && (
@@ -213,7 +212,7 @@ function QuickAddComposer({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <div className="flex items-center gap-2 sm:shrink-0">
             {!fixedMode && (
               <ToggleGroup
                 value={[mode]}
@@ -224,18 +223,18 @@ function QuickAddComposer({
                   }
                 }}
                 spacing={0}
-                className="rounded-lg bg-muted p-0.5"
+                className="shrink-0 rounded-lg bg-muted p-0.5"
                 aria-label="Payment mode"
               >
                 <ToggleGroupItem
                   value="cash"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-7.5 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
                 >
                   Cash
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="upi"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-7.5 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
                 >
                   UPI
                 </ToggleGroupItem>
@@ -266,60 +265,77 @@ function QuickAddComposer({
                 }}
                 placeholder="0"
                 aria-label={isIncome ? "Income amount" : "Expense amount"}
-                className="num-tabular h-8.5 bg-card pl-6 text-right text-[13px] font-semibold"
+                className="num-tabular h-9 bg-card pl-6 text-right text-[13px] font-semibold placeholder:font-normal placeholder:text-muted-foreground/45"
               />
             </div>
 
-            <Button type="button" onClick={commit} className="h-8.5 font-medium">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              tabIndex={-1}
+              aria-label={showNote ? "Hide note" : "Add optional note"}
+              aria-pressed={showNote}
+              title={showNote ? "Hide note" : "Add optional note"}
+              onClick={() => setShowNote((prev) => !prev)}
+              className={cn(
+                "h-9 w-8 shrink-0 border",
+                showNote
+                  ? "border-foreground/30 bg-card text-foreground"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <StickyNote className="size-3.5" />
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={commit}
+              className="h-9 shrink-0 border-foreground/25 bg-card px-3 text-xs font-semibold text-foreground shadow-2xs transition-colors hover:border-foreground hover:bg-foreground hover:text-background"
+            >
               <Plus data-icon="inline-start" />
               <span>Add</span>
             </Button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {quickPickOptions.map((chip) => {
-              const active = party.trim().toLowerCase() === chip.toLowerCase();
-              return (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => selectSuggestion(chip)}
-                  className={cn(
-                    "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
-                    active
-                      ? "border-foreground bg-foreground text-background"
-                      : "border-border bg-card text-body-ink hover:border-input hover:text-foreground"
-                  )}
-                >
-                  {chip}
-                </button>
-              );
-            })}
-          </div>
+        {(quickPickOptions.length > 0 ||
+          (isIncome && fixedMode !== "upi" && onOpenUdhariDrawer)) && (
+          <div className="flex min-h-[28px] items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:flex-wrap sm:overflow-visible sm:[mask-image:none]">
+              {quickPickOptions.map((chip) => {
+                const active = party.trim().toLowerCase() === chip.toLowerCase();
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => selectSuggestion(chip)}
+                    className={cn(
+                      "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors sm:py-0.5",
+                      active
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-border/75 bg-card text-body-ink hover:border-foreground/30 hover:text-foreground"
+                    )}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className="flex items-center gap-3">
             {isIncome && fixedMode !== "upi" && onOpenUdhariDrawer && (
               <button
                 type="button"
                 onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-udhari hover:underline"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/25 bg-udhari-soft/65 px-2.5 py-0.5 text-[11px] font-semibold text-udhari transition-colors hover:bg-udhari-soft"
               >
                 <Plus className="size-3" />
                 <span>Udhari</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowNote((prev) => !prev)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-            >
-              <StickyNote className="size-3" />
-              <span>{showNote ? "Hide note" : "+ Note"}</span>
-            </button>
           </div>
-        </div>
+        )}
 
         {showNote && (
           <Input
@@ -361,6 +377,8 @@ function QuickAddComposer({
 interface LedgerWorkspaceProps {
   entries: LedgerEntry[];
   fixedMode?: PaymentMode;
+  viewMode: LedgerViewMode;
+  onViewModeChange: (mode: LedgerViewMode) => void;
   search: string;
   onClearSearch: () => void;
   totalIncome: number;
@@ -393,6 +411,8 @@ interface LedgerWorkspaceProps {
 export function LedgerWorkspace({
   entries,
   fixedMode,
+  viewMode,
+  onViewModeChange,
   search,
   onClearSearch,
   totalIncome,
@@ -412,7 +432,7 @@ export function LedgerWorkspace({
   onDeleteUdhariOrder,
   onOpenCustomerUdhari,
 }: LedgerWorkspaceProps) {
-  const [viewMode, setViewMode] = React.useState<LedgerViewMode>("split");
+  const [mobileColumn, setMobileColumn] = React.useState<MobileColumnTab>("income");
   const [modeFilter, setModeFilter] = React.useState<ModeFilter>("all");
   const [typeFilter, setTypeFilter] = React.useState<TypeFilter>("all");
   const [tableAddType, setTableAddType] = React.useState<EntryType>("income");
@@ -558,7 +578,7 @@ export function LedgerWorkspace({
     return (
       <section
         aria-label={isIncome ? "Income ledger column" : "Expenses ledger column"}
-        className="flex min-h-[340px] flex-col bg-card lg:min-h-0 lg:flex-1"
+        className="flex min-h-[220px] flex-col bg-card lg:flex-1"
       >
         <div className="flex items-center justify-between border-b border-border bg-card px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
@@ -581,8 +601,14 @@ export function LedgerWorkspace({
           </div>
           <span
             className={cn(
-              "num-tabular text-[15px] font-semibold",
-              isIncome ? "text-income" : "text-foreground"
+              "num-tabular text-[16px] font-semibold",
+              isIncome
+                ? columnTotal > 0
+                  ? "text-income"
+                  : "text-muted-foreground"
+                : columnTotal > 0
+                  ? "text-foreground"
+                  : "text-muted-foreground"
             )}
           >
             {formatINR(columnTotal)}
@@ -603,7 +629,7 @@ export function LedgerWorkspace({
 
         <div className="flex-1 overflow-y-auto px-4 sm:px-5">
           {columnEntries.length === 0 ? (
-            <div className="flex h-full min-h-36 flex-col items-center justify-center gap-1 py-10 text-center">
+            <div className="flex h-full min-h-28 flex-col items-center justify-center gap-1 py-8 text-center">
               <p className="text-sm font-medium text-foreground">
                 {hasFilter
                   ? "No matching entries"
@@ -785,15 +811,16 @@ export function LedgerWorkspace({
                         {isIncome ? "+" : ""}
                         {formatINR(entry.amount)}
                       </span>
-                      <div className="flex items-center gap-0.5 transition-all sm:pointer-events-none sm:w-0 sm:overflow-hidden sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:w-13 sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:w-13 sm:group-focus-within:opacity-100">
+                      <div className="flex items-center gap-2 transition-all sm:pointer-events-none sm:w-0 sm:gap-1 sm:overflow-hidden sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:w-15 sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:w-15 sm:group-focus-within:opacity-100">
                         <Button
                           type="button"
                           size="icon-xs"
                           variant="ghost"
                           aria-label={`Edit ${entry.party || fallbackName}`}
                           onClick={() => startEditing(entry)}
+                          className="h-9 w-9 sm:h-7 sm:w-7"
                         >
-                          <Pencil />
+                          <Pencil className="size-3.5" />
                         </Button>
                         <Button
                           type="button"
@@ -801,9 +828,9 @@ export function LedgerWorkspace({
                           variant="ghost"
                           aria-label={`Delete ${entry.party || fallbackName}`}
                           onClick={() => onDeleteEntry(entry.id)}
-                          className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+                          className="h-9 w-9 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
                         >
-                          <Trash2 />
+                          <Trash2 className="size-3.5" />
                         </Button>
                       </div>
                     </div>
@@ -813,184 +840,236 @@ export function LedgerWorkspace({
             </ul>
           )}
         </div>
-
-        {isIncome && fixedMode !== "upi" && filteredDayUdhariOrders.length > 0 && (
-          <div className="border-t border-border bg-udhari-soft/40 px-4 py-2.5 sm:px-5">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-udhari">
-                Credit given today ({filteredDayUdhariOrders.length})
-              </span>
-              <span className="num-tabular text-xs font-semibold text-udhari">
-                {formatINR(dayUdhariTotal)}
-              </span>
-            </div>
-            <ul className="divide-y divide-border/60">
-              {filteredDayUdhariOrders.map((order) => (
-                <li
-                  key={order.id}
-                  className="group flex items-center justify-between gap-2 py-1.5 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium text-body-ink">
-                      {order.customer}
-                    </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
-                      {formatOrderQtyLabel(order)} · {order.productName}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenCustomerUdhari(order.customer)}
-                      className="text-[11px] font-medium text-foreground hover:underline"
-                    >
-                      Open Khata →
-                    </button>
-                    <span className="num-tabular font-semibold text-foreground">
-                      {formatINR(order.amount)}
-                    </span>
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Delete credit order for ${order.customer}`}
-                      onClick={() => onDeleteUdhariOrder(order.id)}
-                      className="text-muted-foreground hover:bg-expense-soft hover:text-expense sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                    >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </section>
     );
   };
 
+  const showToolbar =
+    viewMode === "table" || (!fixedMode && modeFilter !== "all") || Boolean(search);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-4 pb-6 sm:px-6">
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)]">
-        {/* Slim Filter & View Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2.5 sm:px-5">
-          <div className="flex flex-wrap items-center gap-2">
-            {!fixedMode && (
-              <ToggleGroup
-                value={[modeFilter]}
-                onValueChange={(vals) => {
-                  const next = vals[vals.length - 1];
-                  if (next === "all" || next === "cash" || next === "upi") {
-                    setModeFilter(next);
-                  }
-                }}
-                spacing={0}
-                className="rounded-lg bg-muted p-0.5"
-                aria-label="Filter by payment mode"
-              >
-                <ToggleGroupItem
-                  value="all"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  All
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="cash"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  Cash
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="upi"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  UPI
-                </ToggleGroupItem>
-              </ToggleGroup>
-            )}
-
-            {viewMode === "table" && (
-              <ToggleGroup
-                value={[typeFilter]}
-                onValueChange={(vals) => {
-                  const next = vals[vals.length - 1];
-                  if (
-                    next === "all" ||
-                    next === "income" ||
-                    next === "expense"
-                  ) {
-                    setTypeFilter(next);
-                  }
-                }}
-                spacing={0}
-                className="rounded-lg bg-muted p-0.5"
-                aria-label="Filter by entry type"
-              >
-                <ToggleGroupItem
-                  value="all"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  Both
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="income"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  Income
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="expense"
-                  className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  Expenses
-                </ToggleGroupItem>
-              </ToggleGroup>
-            )}
-
-            {search && (
-              <button
-                type="button"
-                onClick={onClearSearch}
-                className="text-xs font-medium text-foreground underline"
-              >
-                Clear &ldquo;{search}&rdquo;
-              </button>
-            )}
-          </div>
-
-          <ToggleGroup
-            value={[viewMode]}
-            onValueChange={(vals) => {
-              const next = vals[vals.length - 1];
-              if (next === "split" || next === "table") setViewMode(next);
-            }}
-            spacing={0}
-            className="rounded-lg bg-muted p-0.5"
-            aria-label="Ledger layout view"
+    <div className="flex flex-col px-4 pb-6 sm:px-6">
+      <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)]">
+        {/* Mobile 1-Tap Column / Table Switcher (<1024px) */}
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm/60 px-3 py-2 lg:hidden">
+          <div
+            role="tablist"
+            aria-label="Mobile ledger view"
+            className="grid w-full grid-cols-3 rounded-lg bg-muted p-0.5"
           >
-            <ToggleGroupItem
-              value="split"
-              className="h-7 gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "split" && mobileColumn === "income"}
+              onClick={() => {
+                setMobileColumn("income");
+                if (viewMode !== "split") onViewModeChange("split");
+              }}
+              className={cn(
+                "num-tabular h-7.5 rounded-md px-2 text-xs font-medium transition-colors",
+                viewMode === "split" && mobileColumn === "income"
+                  ? "bg-card font-semibold text-foreground shadow-2xs"
+                  : "text-muted-foreground"
+              )}
             >
-              <Columns2 className="size-3.5" />
-              <span>Split</span>
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="table"
-              className="h-7 gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+              Income ({incomeEntries.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "split" && mobileColumn === "expense"}
+              onClick={() => {
+                setMobileColumn("expense");
+                if (viewMode !== "split") onViewModeChange("split");
+              }}
+              className={cn(
+                "num-tabular h-7.5 rounded-md px-2 text-xs font-medium transition-colors",
+                viewMode === "split" && mobileColumn === "expense"
+                  ? "bg-card font-semibold text-foreground shadow-2xs"
+                  : "text-muted-foreground"
+              )}
             >
-              <List className="size-3.5" />
-              <span>Table</span>
-            </ToggleGroupItem>
-          </ToggleGroup>
+              Expenses ({expenseEntries.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "table"}
+              onClick={() => onViewModeChange("table")}
+              className={cn(
+                "h-7.5 rounded-md px-2 text-xs font-medium transition-colors",
+                viewMode === "table"
+                  ? "bg-card font-semibold text-foreground shadow-2xs"
+                  : "text-muted-foreground"
+              )}
+            >
+              Table
+            </button>
+          </div>
         </div>
+
+        {/* Contextual Filter Bar (only shown when Table mode or Search/Mode filter is active) */}
+        {showToolbar && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2 sm:px-5">
+            <div className="flex flex-wrap items-center gap-2">
+              {!fixedMode && (
+                <ToggleGroup
+                  value={[modeFilter]}
+                  onValueChange={(vals) => {
+                    const next = vals[vals.length - 1];
+                    if (next === "all" || next === "cash" || next === "upi") {
+                      setModeFilter(next);
+                    }
+                  }}
+                  spacing={0}
+                  className="rounded-lg bg-muted p-0.5"
+                  aria-label="Filter by payment mode"
+                >
+                  <ToggleGroupItem
+                    value="all"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  >
+                    All
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="cash"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  >
+                    Cash
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="upi"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  >
+                    UPI
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              )}
+
+              {viewMode === "table" && (
+                <ToggleGroup
+                  value={[typeFilter]}
+                  onValueChange={(vals) => {
+                    const next = vals[vals.length - 1];
+                    if (
+                      next === "all" ||
+                      next === "income" ||
+                      next === "expense"
+                    ) {
+                      setTypeFilter(next);
+                    }
+                  }}
+                  spacing={0}
+                  className="rounded-lg bg-muted p-0.5"
+                  aria-label="Filter by entry type"
+                >
+                  <ToggleGroupItem
+                    value="all"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  >
+                    Both
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="income"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  >
+                    Income
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="expense"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  >
+                    Expenses
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              )}
+
+              {search && (
+                <button
+                  type="button"
+                  onClick={onClearSearch}
+                  className="text-xs font-medium text-foreground underline"
+                >
+                  Clear &ldquo;{search}&rdquo;
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Main Content */}
         {viewMode === "split" ? (
-          <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-            {renderSplitColumn("income", incomeEntries, displayedIncomeTotal)}
-            {renderSplitColumn("expense", expenseEntries, displayedExpenseTotal)}
-          </div>
+          <>
+            {/* Mobile single-column active tab (<1024px) */}
+            <div className="lg:hidden">
+              {mobileColumn === "income"
+                ? renderSplitColumn("income", incomeEntries, displayedIncomeTotal)
+                : renderSplitColumn(
+                    "expense",
+                    expenseEntries,
+                    displayedExpenseTotal
+                  )}
+            </div>
+
+            {/* Desktop 50/50 Rojmel Split (>=1024px) */}
+            <div className="hidden lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border">
+              {renderSplitColumn("income", incomeEntries, displayedIncomeTotal)}
+              {renderSplitColumn("expense", expenseEntries, displayedExpenseTotal)}
+            </div>
+
+            {/* Full-width symmetric Credit Given Today footer band */}
+            {fixedMode !== "upi" && filteredDayUdhariOrders.length > 0 && (
+              <div className="border-t border-border bg-udhari-soft/40 px-4 py-2.5 sm:px-5">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-udhari">
+                    Credit given today ({filteredDayUdhariOrders.length}) · separate from cash drawer
+                  </span>
+                  <span className="num-tabular text-xs font-semibold text-udhari">
+                    {formatINR(dayUdhariTotal)}
+                  </span>
+                </div>
+                <ul className="divide-y divide-border/60">
+                  {filteredDayUdhariOrders.map((order) => (
+                    <li
+                      key={order.id}
+                      className="group flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-medium text-body-ink">
+                          {order.customer}
+                        </span>
+                        <span className="truncate text-[11px] text-muted-foreground">
+                          {formatOrderQtyLabel(order)} · {order.productName}
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 sm:gap-0 sm:group-hover:gap-2 sm:group-focus-within:gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCustomerUdhari(order.customer)}
+                          className="text-[11px] font-medium text-foreground hover:underline"
+                        >
+                          Open Khata →
+                        </button>
+                        <span className="num-tabular font-semibold text-foreground sm:ml-3">
+                          {formatINR(order.amount)}
+                        </span>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={`Delete credit order for ${order.customer}`}
+                          onClick={() => onDeleteUdhariOrder(order.id)}
+                          className="text-muted-foreground transition-all hover:bg-expense-soft hover:text-expense sm:pointer-events-none sm:w-0 sm:overflow-hidden sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:w-6 sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:w-6 sm:group-focus-within:opacity-100"
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="border-b border-border bg-card">

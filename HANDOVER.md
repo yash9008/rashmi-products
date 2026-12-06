@@ -2,12 +2,13 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (`feature/rent-labour-pouch` → `main` on Web & Android)
-- **Supabase Migration Live:** Verified `pouch_settlements` table, `day_reconciliations.pouch_saved`, and `ledger_settings.pouch_daily_target` / `pouch_start_date` live in Supabase.
-- **Web App (`rashmi-products`):** Verified `tsc`, `eslint`, and `next build` pass; merged `feature/rent-labour-pouch` into `main` and pushed to GitHub/Vercel (`https://rashmi-products.vercel.app`).
-- **Android App (`rashmi-products-android`):** Bumped to `versionCode = 2` (`v1.1`), rebuilt `app-debug.apk` (`21/21` unit tests passed), and merged `feature/rent-labour-pouch` into `main`.
+## Done This Session (`feature/ui-hill-climb`)
+- **4-Round Screenshot-Driven UI Hill-Climb (`6.6/10 → 8.6/10` Council Avg):** Evaluated all 4 tabs (`Daily Cashbook`, `Online / UPI`, `Udhari`, `Statements`) across desktop (`1440×900`) and mobile (`390×844`) with 3 blind specialist critics (`critic-visual-craft`, `critic-ledger-ux`, `critic-responsive-polish`), followed by final surgical polish.
+- **Shared Shell & Typography:** Added `--surface-warm` (`#FAF9F5`), separated primary sidebar nav pills from contextual day lists (`Cashbook Days` / `Online / UPI Days` hidden on `Udhari` & `Statements`), standardized the `56px` `TopBar` across all 4 tabs, fixed mobile `Statements` header truncation with a 2-row `< Month >` stepper, and collapsed mobile search behind a toggle icon.
+- **Daily, Online, Udhari & Statements Polish:** Added hero-scale KPI contrast with uniform caption baselines, toned setup links to neutral ink, removed the empty `48px` `Split | Table` bar (desktop toggle moved to header; mobile uses 1-tap `Income | Expenses | Table` tabs + scrollbar-free faded chips), aligned *rojmel* composers, moved `Credit given today` to a full-width flush-right band, removed cash-only shop chips from `Online / UPI`, stacked `PouchBar` on mobile, added a proportional Inflow/Outflow bar & left Y-axis gutter chart on `Statements`, and updated `DESIGN.md`.
 
 ## Current State & Important Notes
+- **Web Branch (`feature/ui-hill-climb`):** Committed locally; `tsc`, `eslint`, `next build`, and `impeccable detect` all pass with zero issues. Not yet merged to `main` or pushed to GitHub/Vercel.
 - **Web Production (`main`):** Deployed via GitHub/Vercel at `https://rashmi-products.vercel.app` with Shared Business PIN & Supabase sync.
 - **Android APK (`main`):** Updated `v1.1` `app-debug.apk` built at `app/build/outputs/apk/debug/app-debug.apk` (Room v3 non-destructive `MIGRATION_2_3`).
 
@@ -19,5 +20,5 @@
 - **Rent & Labour Pouch (Locked):** Active from `2026-12-01` (November untouched), `₹3,000/day` every calendar day, **100% Automatic Cash-Only Sweep** (`min(Due Today, max(0, Available Physical Cash))` — strictly physical Cash, excluding GPay/UPI, never negative closing cash, **no per-day Edit button**, progress bar shows `savedThroughDate`), `Today's net` deducts `₹3,000/day` on active days, Monthly Statements accrue reserve while unsettled and replace with actual Rent + Labour on settlement (leftover defaults to Owner Profit; zero double-counting). Nightly Cash Count UI removed; rare Drawer Adjustments tucked under `Opening cash` / `Adjust`.
 
 ## Exact Next Step (Next Session)
-1. Install the updated `v1.1` `app-debug.apk` over the existing app on Mother's Android phone (no uninstall needed) and verify live sync across Android, iPhone, and Mac.
-2. Smoke-test `https://rashmi-products.vercel.app` (December Pouch bar, `Online / UPI` tab, sync status) and continue collecting daily field feedback.
+1. Review the polished `feature/ui-hill-climb` web UI locally (`npm run dev`) and confirm merging into `main` + pushing to GitHub/Vercel (`https://rashmi-products.vercel.app`).
+2. Install the updated `v1.1` `app-debug.apk` over the existing app on Mother's Android phone and verify live sync across Android, iPhone, and Mac.
