@@ -29,6 +29,7 @@
 - [x] **Web UI Hill-Climb Polish (`feature/ui-hill-climb` → `main`):** 4-round screenshot-driven Council polish (`6.6/10 → 8.6/10`) across Daily Cashbook, Online / UPI, Udhari, and Monthly Statements on desktop & mobile (`3515ebf`)
 - [x] **Robin-Approved Web UI Overhaul (`feature/robin-approved-ui` → `main`):** 3-round benchmark-calibrated Multi-Model Council hill-climb (`6.73/10 → 8.83/10` vs Mercury & Capy) with unified `CurrencyAmount`, unboxed hero KPI strips, joined compound composers, *rojmel* totals footers, distinct semantic tab icons, focused `Days 1–10 | All 31d` cashflow chart, mobile 4-tab bottom bar, and zero-clipping mobile cards (`08965fc`)
 - [x] **Android Robin-Approved UI Parity (`v1.2`, `rashmi-products-android` `main`):** Ported `DESIGN.md` Warm Paper & Ink tokens, `RupeeVariant.HERO`, tonal 4-tab nav bar, unboxed KPI strips, *rojmel* footers, and Statements ratio bar + focused chart toggle; verified `21/21` unit tests, lint, and fresh `app-debug.apk` (`versionCode = 3`)
+- [x] **Remove Rent & Labour Pouch + 2-Place Cash System Defaults (`feature/remove-pouch` → `main`, Web + Android `v1.3`):** Removed daily ₹3,000 pouch UI and deductions while keeping Supabase & Room v3 sync columns dormant/compatible; switched default `cashBoxMode` to `"continuous"` and highlighted `Deposit to Bank / Safe` across Web (`c3b2f0a`) and Android `v1.3` (`versionCode = 4`, `0ab35bf`)
 - [ ] **Ship signed Android Release APK** (export JSON backup from debug build first before switching to release-signed build)
 
 ---
