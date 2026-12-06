@@ -26,7 +26,8 @@
 - [x] **Verify multi-device live sync** across Mother's Android, iPhone Safari, and Mac laptop
 - [ ] **Collect real field feedback** from ongoing daily usage (entry friction, reconciliation flow, WhatsApp bills)
 - [x] **Rent & Labour Pouch + Online/UPI Tab + Reconcile Cleanup (`feature/rent-labour-pouch` → `main`):** Supabase SQL migration verified live, Web + Android merged to `main`, Web deployed to Vercel, and `v1.1` `app-debug.apk` built; install updated APK on Mother's phone next
-- [x] **Web UI Hill-Climb Polish (`feature/ui-hill-climb`):** 4-round screenshot-driven Council polish (`6.6/10 → 8.6/10`) across Daily Cashbook, Online / UPI, Udhari, and Monthly Statements on desktop & mobile; verified build/lint/Impeccable detect, awaiting review/merge to `main`
+- [x] **Web UI Hill-Climb Polish (`feature/ui-hill-climb` → `main`):** 4-round screenshot-driven Council polish (`6.6/10 → 8.6/10`) across Daily Cashbook, Online / UPI, Udhari, and Monthly Statements on desktop & mobile (`3515ebf`)
+- [x] **Robin-Approved Web UI Overhaul (`feature/robin-approved-ui` → `main`):** 3-round benchmark-calibrated Multi-Model Council hill-climb (`6.73/10 → 8.83/10` vs Mercury & Capy) with unified `CurrencyAmount`, unboxed hero KPI strips, joined compound composers, *rojmel* totals footers, distinct semantic tab icons, focused `Days 1–10 | All 31d` cashflow chart, mobile 4-tab bottom bar, and zero-clipping mobile cards (`08965fc`)
 - [ ] **Ship signed Android Release APK** (export JSON backup from debug build first before switching to release-signed build)
 
 ---
