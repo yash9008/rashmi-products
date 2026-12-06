@@ -759,11 +759,6 @@ export default function DailyCashTallyPage() {
     [store.udhariOrders, selectedDate]
   );
 
-  const dayUdhariTotal = React.useMemo(
-    () => dayUdhariOrders.reduce((sum, o) => sum + o.amount, 0),
-    [dayUdhariOrders]
-  );
-
   const openReconcile = (
     focusTarget: "opening" | "added" | "deposited" | null = null
   ) => {
@@ -1633,21 +1628,21 @@ export default function DailyCashTallyPage() {
         if (next === "split" || next === "table") setLedgerViewMode(next);
       }}
       spacing={0}
-      className="hidden rounded-lg border border-border/80 bg-muted p-0.5 lg:inline-flex"
+      className="hidden rounded-lg bg-foreground/[0.05] p-0.5 lg:inline-flex"
       aria-label="Ledger layout view"
     >
       <ToggleGroupItem
         value="split"
-        className="h-7 gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
       >
-        <Columns2 className="size-3.5" />
+        <Columns2 className="size-3.5" strokeWidth={1.6} />
         <span>Split</span>
       </ToggleGroupItem>
       <ToggleGroupItem
         value="table"
-        className="h-7 gap-1.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
       >
-        <List className="size-3.5" />
+        <List className="size-3.5" strokeWidth={1.6} />
         <span>Table</span>
       </ToggleGroupItem>
     </ToggleGroup>
@@ -1682,7 +1677,7 @@ export default function DailyCashTallyPage() {
         onClearAll={handleClearAll}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible">
+      <div className="flex min-w-0 flex-1 flex-col pb-24 md:pb-0 lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible print:pb-0">
         <TopBar
           activeView={activeView}
           selectedDate={selectedDate}
@@ -1697,6 +1692,7 @@ export default function DailyCashTallyPage() {
           onSearchChange={setSearch}
           hasCashShortfall={currentSummary.hasCashShortfall}
           syncStatus={syncStatus}
+          syncBackend={syncBackend}
           pendingSyncCount={pendingSyncCount}
           onManualSync={handleManualSync}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
@@ -1722,9 +1718,6 @@ export default function DailyCashTallyPage() {
               summary={currentSummary}
               todayISO={todayISO}
               cashBoxMode={store.cashBoxMode}
-              todayUdhariTotal={dayUdhariTotal}
-              todayUdhariCount={dayUdhariOrders.length}
-              onOpenUdhari={() => setActiveView("udhari")}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
               viewModeSlot={ledgerViewToggle}
             />

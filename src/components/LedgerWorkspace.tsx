@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "cn";
+import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,7 @@ import {
   Table,
   TableBody,
   TableCell,
+  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -123,12 +125,24 @@ function QuickAddComposer({
     partyInputRef.current?.focus();
   };
 
+  const hasUdhariTrigger = Boolean(
+    isIncome && fixedMode !== "upi" && onOpenUdhariDrawer
+  );
+  const hasQuickPickRow = quickPickOptions.length > 0 || hasUdhariTrigger;
+
   return (
-    <div className="border-b border-border bg-surface-warm/75 px-4 py-3 sm:px-5">
+    <div className="border-b border-border/80 bg-surface-warm/65 px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2">
-        <div className="relative flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative min-w-0 flex-1">
-            <Input
+        {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | [inline Note when no chips] | Solid Ink Add) */}
+        <div
+          className={cn(
+            "relative flex h-10 items-stretch rounded-lg border bg-card transition-colors focus-within:border-foreground/45 focus-within:ring-2 focus-within:ring-foreground/10",
+            amountError ? "border-expense" : "border-border"
+          )}
+        >
+          {/* Party / Label input */}
+          <div className="relative flex min-w-0 flex-1 items-center">
+            <input
               ref={partyInputRef}
               value={party}
               onFocus={() => setDropdownOpen(true)}
@@ -173,11 +187,9 @@ function QuickAddComposer({
                   amountInputRef.current?.focus();
                 }
               }}
-              placeholder={
-                isIncome ? "Party / Shop (optional)" : "Expense label (optional)"
-              }
+              placeholder={isIncome ? "Party / Shop" : "Expense label"}
               aria-label={isIncome ? "Income party name" : "Expense label"}
-              className="h-9 bg-card text-[13px] placeholder:text-muted-foreground/65"
+              className="h-full w-full min-w-0 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
             />
 
             {dropdownOpen && filteredSuggestions.length > 0 && (
@@ -196,10 +208,10 @@ function QuickAddComposer({
                       selectSuggestion(option);
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium",
+                      "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs",
                       idx === activeIndex
-                        ? "bg-muted font-semibold text-foreground"
-                        : "text-body-ink hover:bg-muted/60"
+                        ? "bg-foreground/[0.06] font-medium text-foreground"
+                        : "font-normal text-body-ink hover:bg-foreground/[0.035]"
                     )}
                   >
                     <span>{option}</span>
@@ -212,8 +224,8 @@ function QuickAddComposer({
             )}
           </div>
 
-          <div className="flex items-center gap-2 sm:shrink-0">
-            {!fixedMode && (
+          {!fixedMode && (
+            <div className="flex shrink-0 items-center border-l border-border/80 px-1.5">
               <ToggleGroup
                 value={[mode]}
                 onValueChange={(vals) => {
@@ -223,117 +235,140 @@ function QuickAddComposer({
                   }
                 }}
                 spacing={0}
-                className="shrink-0 rounded-lg bg-muted p-0.5"
+                className="rounded-md bg-muted p-0.5"
                 aria-label="Payment mode"
               >
                 <ToggleGroupItem
                   value="cash"
-                  className="h-7.5 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
                 >
                   Cash
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="upi"
-                  className="h-7.5 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
                 >
                   UPI
                 </ToggleGroupItem>
               </ToggleGroup>
-            )}
-
-            <div className="relative min-w-24 flex-1 sm:w-28 sm:flex-none">
-              <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
-                ₹
-              </span>
-              <Input
-                ref={amountInputRef}
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="any"
-                value={amountRaw}
-                aria-invalid={amountError || undefined}
-                onChange={(e) => {
-                  setAmountRaw(e.target.value);
-                  if (amountError) setAmountError(false);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    commit();
-                  }
-                }}
-                placeholder="0"
-                aria-label={isIncome ? "Income amount" : "Expense amount"}
-                className="num-tabular h-9 bg-card pl-6 text-right text-[13px] font-semibold placeholder:font-normal placeholder:text-muted-foreground/45"
-              />
             </div>
+          )}
 
-            <Button
+          {/* Amount input with hairline left divider */}
+          <div className="relative flex w-24 shrink-0 items-center border-l border-border/80 sm:w-32">
+            <span className="pointer-events-none absolute left-2.5 text-xs text-muted-foreground/80">
+              ₹
+            </span>
+            <input
+              ref={amountInputRef}
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="any"
+              value={amountRaw}
+              aria-invalid={amountError || undefined}
+              onChange={(e) => {
+                setAmountRaw(e.target.value);
+                if (amountError) setAmountError(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commit();
+                }
+              }}
+              placeholder="0"
+              aria-label={isIncome ? "Income amount" : "Expense amount"}
+              className="num-tabular h-full w-full bg-transparent pr-2.5 pl-6 text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground/50"
+            />
+          </div>
+
+          {/* Inline Note toggle when no chip sub-row exists (Online / UPI — zero orphaned empty row!) */}
+          {!hasQuickPickRow && (
+            <button
               type="button"
-              variant="ghost"
-              size="icon-sm"
               tabIndex={-1}
               aria-label={showNote ? "Hide note" : "Add optional note"}
               aria-pressed={showNote}
               title={showNote ? "Hide note" : "Add optional note"}
               onClick={() => setShowNote((prev) => !prev)}
               className={cn(
-                "h-9 w-8 shrink-0 border",
+                "flex shrink-0 items-center justify-center border-l border-border/80 px-2.5 transition-colors",
                 showNote
-                  ? "border-foreground/30 bg-card text-foreground"
-                  : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  ? "bg-foreground/[0.06] text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
               )}
             >
-              <StickyNote className="size-3.5" />
-            </Button>
+              <StickyNote className="size-3.5" strokeWidth={1.6} />
+            </button>
+          )}
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={commit}
-              className="h-9 shrink-0 border-foreground/25 bg-card px-3 text-xs font-semibold text-foreground shadow-2xs transition-colors hover:border-foreground hover:bg-foreground hover:text-background"
-            >
-              <Plus data-icon="inline-start" />
-              <span>Add</span>
-            </Button>
-          </div>
+          {/* Primary solid charcoal-ink Add CTA attached cleanly */}
+          <button
+            type="button"
+            onClick={commit}
+            className="inline-flex shrink-0 items-center gap-1 rounded-r-[7px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/88 active:opacity-95 sm:px-3.5"
+          >
+            <Plus className="size-3.5" strokeWidth={1.75} />
+            <span>Add</span>
+          </button>
         </div>
 
-        {(quickPickOptions.length > 0 ||
-          (isIncome && fixedMode !== "upi" && onOpenUdhariDrawer)) && (
-          <div className="flex min-h-[28px] items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:flex-wrap sm:overflow-visible sm:[mask-image:none]">
-              {quickPickOptions.map((chip) => {
-                const active = party.trim().toLowerCase() === chip.toLowerCase();
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => selectSuggestion(chip)}
-                    className={cn(
-                      "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors sm:py-0.5",
-                      active
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-border/75 bg-card text-body-ink hover:border-foreground/30 hover:text-foreground"
-                    )}
-                  >
-                    {chip}
-                  </button>
-                );
-              })}
-            </div>
+        {/* Quick-Pick Chips + Labeled Note Trigger + Udhari Action */}
+        {hasQuickPickRow && (
+          <div className="flex flex-col gap-2 sm:min-h-[26px] sm:flex-row sm:items-center sm:justify-between">
+            {quickPickOptions.length > 0 && (
+              <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]">
+                {quickPickOptions.map((chip) => {
+                  const active =
+                    party.trim().toLowerCase() === chip.toLowerCase();
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => selectSuggestion(chip)}
+                      className={cn(
+                        "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
+                        active
+                          ? "border-foreground bg-foreground text-background"
+                          : "border-border/80 bg-card text-body-ink hover:border-input hover:text-foreground"
+                      )}
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-            {isIncome && fixedMode !== "upi" && onOpenUdhariDrawer && (
+            <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end sm:gap-1.5">
               <button
                 type="button"
-                onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/25 bg-udhari-soft/65 px-2.5 py-0.5 text-[11px] font-semibold text-udhari transition-colors hover:bg-udhari-soft"
+                tabIndex={-1}
+                aria-pressed={showNote}
+                onClick={() => setShowNote((prev) => !prev)}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
+                  showNote
+                    ? "bg-foreground/[0.08] font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground"
+                )}
               >
-                <Plus className="size-3" />
-                <span>Udhari</span>
+                <StickyNote className="size-3" strokeWidth={1.6} />
+                <span>{showNote ? "Hide note" : "+ Note"}</span>
               </button>
-            )}
+
+              {hasUdhariTrigger && onOpenUdhariDrawer && (
+                <button
+                  type="button"
+                  onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/25 bg-udhari-soft/75 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari-soft sm:text-[11px]"
+                >
+                  <Plus className="size-3" strokeWidth={1.75} />
+                  <span>Udhari</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -354,7 +389,7 @@ function QuickAddComposer({
         )}
 
         {pendingMatch && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-udhari/25 bg-udhari-soft/60 px-2.5 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-udhari/25 bg-udhari-soft/65 px-3 py-1.5 text-xs">
             <span className="num-tabular font-medium text-udhari">
               {pendingMatch.customer} has {formatINR(pendingMatch.balance)} pending Udhari
             </span>
@@ -362,7 +397,7 @@ function QuickAddComposer({
               <button
                 type="button"
                 onClick={() => onOpenCustomerUdhari(pendingMatch.customer)}
-                className="shrink-0 font-semibold text-foreground hover:underline"
+                className="shrink-0 font-medium text-foreground underline underline-offset-2"
               >
                 Settle in Udhari →
               </button>
@@ -444,6 +479,24 @@ export function LedgerWorkspace({
   const [editMode, setEditMode] = React.useState<PaymentMode>("cash");
 
   const effectiveModeFilter: ModeFilter = fixedMode ?? modeFilter;
+
+  const modeScopedEntries = React.useMemo(
+    () =>
+      effectiveModeFilter === "all"
+        ? entries
+        : entries.filter((e) => e.mode === effectiveModeFilter),
+    [entries, effectiveModeFilter]
+  );
+
+  const modeScopedCount = modeScopedEntries.length;
+  const modeScopedIncomeCount = React.useMemo(
+    () => modeScopedEntries.filter((e) => e.type === "income").length,
+    [modeScopedEntries]
+  );
+  const modeScopedExpenseCount = React.useMemo(
+    () => modeScopedEntries.filter((e) => e.type === "expense").length,
+    [modeScopedEntries]
+  );
 
   const filteredEntries = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -546,7 +599,8 @@ export function LedgerWorkspace({
   const renderSplitColumn = (
     type: EntryType,
     columnEntries: LedgerEntry[],
-    columnTotal: number
+    columnTotal: number,
+    hideHeaderOnMobile = false
   ) => {
     const isIncome = type === "income";
     const columnHeading =
@@ -568,50 +622,37 @@ export function LedgerWorkspace({
           : "रोख खर्च"
         : fixedMode === "upi"
           ? isIncome
-            ? "जि पे जमा"
-            : "जि पे खर्च"
+            ? "UPI जमा"
+            : "UPI खर्च"
           : isIncome
             ? "जमा"
             : "नावे";
-    const hasFilter = search.trim().length > 0 || (!fixedMode && modeFilter !== "all");
+    const hasFilter =
+      search.trim().length > 0 || (!fixedMode && modeFilter !== "all");
 
     return (
       <section
         aria-label={isIncome ? "Income ledger column" : "Expenses ledger column"}
-        className="flex min-h-[220px] flex-col bg-card lg:flex-1"
+        className="flex min-h-[280px] flex-col bg-card lg:min-h-[360px] lg:flex-1"
       >
-        <div className="flex items-center justify-between border-b border-border bg-card px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-2">
-            <span
-              className={cn(
-                "size-1.5 rounded-full",
-                isIncome ? "bg-income" : "bg-foreground/60"
-              )}
-              aria-hidden="true"
-            />
-            <h2 className="text-[13px] font-semibold text-foreground">
+        {/* Clean Restraint Header — title, Devanagari cue, and count only (footer owns the total, ending triple repetition) */}
+        <div
+          className={cn(
+            "items-baseline justify-between border-b border-border/80 px-4 py-3 sm:px-5",
+            hideHeaderOnMobile ? "hidden lg:flex" : "flex"
+          )}
+        >
+          <div className="flex items-baseline gap-2">
+            <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
               {columnHeading}
             </h2>
-            <span className="text-xs text-muted-foreground">
+            <span className="marathi-cue text-muted-foreground">
               {columnMarathi}
             </span>
-            <span className="num-tabular rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-              {columnEntries.length}
-            </span>
           </div>
-          <span
-            className={cn(
-              "num-tabular text-[16px] font-semibold",
-              isIncome
-                ? columnTotal > 0
-                  ? "text-income"
-                  : "text-muted-foreground"
-                : columnTotal > 0
-                  ? "text-foreground"
-                  : "text-muted-foreground"
-            )}
-          >
-            {formatINR(columnTotal)}
+          <span className="num-tabular text-xs font-normal text-muted-foreground">
+            {columnEntries.length}{" "}
+            {columnEntries.length === 1 ? "entry" : "entries"}
           </span>
         </div>
 
@@ -627,9 +668,9 @@ export function LedgerWorkspace({
           onOpenCustomerUdhari={isIncome ? onOpenCustomerUdhari : undefined}
         />
 
-        <div className="flex-1 overflow-y-auto px-4 sm:px-5">
+        <div className="flex-1 overflow-y-auto">
           {columnEntries.length === 0 ? (
-            <div className="flex h-full min-h-28 flex-col items-center justify-center gap-1 py-8 text-center">
+            <div className="flex h-full min-h-36 flex-col items-center justify-center gap-1 px-4 py-8 text-center">
               <p className="text-sm font-medium text-foreground">
                 {hasFilter
                   ? "No matching entries"
@@ -672,7 +713,10 @@ export function LedgerWorkspace({
 
                 if (isEditing) {
                   return (
-                    <li key={entry.id} className="flex flex-col gap-2 py-2.5">
+                    <li
+                      key={entry.id}
+                      className="flex flex-col gap-2 bg-surface-warm/60 px-4 py-2.5 sm:px-5"
+                    >
                       <div className="flex flex-wrap items-center gap-2">
                         <Input
                           value={editParty}
@@ -688,7 +732,7 @@ export function LedgerWorkspace({
                             if (e.key === "Enter") commitEdit();
                             if (e.key === "Escape") setEditingId(null);
                           }}
-                          className="h-8 min-w-32 flex-1 bg-card text-[13px]"
+                          className="h-8 min-w-32 flex-1 bg-card text-sm"
                           autoFocus={!entry.udhariPaymentId}
                         />
                         <ToggleGroup
@@ -703,13 +747,13 @@ export function LedgerWorkspace({
                         >
                           <ToggleGroupItem
                             value="cash"
-                            className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                            className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
                           >
                             Cash
                           </ToggleGroupItem>
                           <ToggleGroupItem
                             value="upi"
-                            className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                            className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
                           >
                             UPI
                           </ToggleGroupItem>
@@ -724,7 +768,7 @@ export function LedgerWorkspace({
                             if (e.key === "Enter") commitEdit();
                             if (e.key === "Escape") setEditingId(null);
                           }}
-                          className="num-tabular h-8 w-24 bg-card text-right text-[13px]"
+                          className="num-tabular h-8 w-24 bg-card text-right text-sm"
                         />
                         <div className="flex items-center gap-1">
                           <Button
@@ -733,7 +777,7 @@ export function LedgerWorkspace({
                             aria-label="Save entry"
                             onClick={commitEdit}
                           >
-                            <Check />
+                            <Check strokeWidth={1.8} />
                           </Button>
                           <Button
                             type="button"
@@ -742,7 +786,7 @@ export function LedgerWorkspace({
                             aria-label="Cancel edit"
                             onClick={() => setEditingId(null)}
                           >
-                            <X />
+                            <X strokeWidth={1.8} />
                           </Button>
                         </div>
                       </div>
@@ -754,7 +798,7 @@ export function LedgerWorkspace({
                           if (e.key === "Enter") commitEdit();
                           if (e.key === "Escape") setEditingId(null);
                         }}
-                        className="h-7.5 bg-card text-xs"
+                        className="h-8 bg-card text-xs"
                       />
                     </li>
                   );
@@ -763,16 +807,16 @@ export function LedgerWorkspace({
                 return (
                   <li
                     key={entry.id}
-                    className="group -mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2.5 text-[13px] transition-colors hover:bg-muted/35"
+                    className="group relative flex min-h-[48px] items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-surface-warm/80 sm:min-h-[44px] sm:px-5"
                   >
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <div className="flex min-w-0 items-center gap-2">
                         <span
                           className={cn(
-                            "truncate font-medium",
+                            "truncate",
                             entry.party
-                              ? "text-body-ink"
-                              : "italic text-muted-foreground"
+                              ? "font-normal text-foreground"
+                              : "italic font-normal text-muted-foreground"
                           )}
                         >
                           {entry.party || fallbackName}
@@ -780,7 +824,7 @@ export function LedgerWorkspace({
                         {entry.udhariPaymentId && (
                           <Badge
                             variant="secondary"
-                            className="border-transparent bg-udhari-soft text-[10px] font-medium text-udhari"
+                            className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
                           >
                             Udhari
                           </Badge>
@@ -788,39 +832,39 @@ export function LedgerWorkspace({
                         {!fixedMode && entry.mode === "upi" && (
                           <Badge
                             variant="outline"
-                            className="text-[10px] font-medium text-muted-foreground"
+                            className="text-[11px] font-normal text-muted-foreground"
                           >
                             UPI
                           </Badge>
                         )}
                       </div>
                       {entry.note && (
-                        <span className="truncate text-[11px] text-muted-foreground">
+                        <span className="truncate text-xs text-muted-foreground">
                           {entry.note}
                         </span>
                       )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span
+                    {/* Zero static gutter shift on desktop: hover actions float cleanly over right edge */}
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-0">
+                      <CurrencyAmount
+                        value={entry.amount}
+                        signed={isIncome}
                         className={cn(
-                          "num-tabular font-semibold",
+                          "text-sm font-medium transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0",
                           isIncome ? "text-income" : "text-foreground"
                         )}
-                      >
-                        {isIncome ? "+" : ""}
-                        {formatINR(entry.amount)}
-                      </span>
-                      <div className="flex items-center gap-2 transition-all sm:pointer-events-none sm:w-0 sm:gap-1 sm:overflow-hidden sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:w-15 sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:w-15 sm:group-focus-within:opacity-100">
+                      />
+                      <div className="flex items-center gap-0.5 sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-4 sm:-translate-y-1/2 sm:rounded-md sm:bg-surface-warm/95 sm:pl-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
                         <Button
                           type="button"
                           size="icon-xs"
                           variant="ghost"
                           aria-label={`Edit ${entry.party || fallbackName}`}
                           onClick={() => startEditing(entry)}
-                          className="h-9 w-9 sm:h-7 sm:w-7"
+                          className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
                         >
-                          <Pencil className="size-3.5" />
+                          <Pencil className="size-3.5" strokeWidth={1.6} />
                         </Button>
                         <Button
                           type="button"
@@ -828,9 +872,9 @@ export function LedgerWorkspace({
                           variant="ghost"
                           aria-label={`Delete ${entry.party || fallbackName}`}
                           onClick={() => onDeleteEntry(entry.id)}
-                          className="h-9 w-9 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
+                          className="h-8 w-8 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
                         >
-                          <Trash2 className="size-3.5" />
+                          <Trash2 className="size-3.5" strokeWidth={1.6} />
                         </Button>
                       </div>
                     </div>
@@ -840,18 +884,133 @@ export function LedgerWorkspace({
             </ul>
           )}
         </div>
+
+        {/* Authentic Paper-Rojmel Column Totals Footer (matching Devanagari label + exact pr-5 right edge) */}
+        <div className="mt-auto flex items-baseline justify-between border-t border-border/80 bg-surface-warm/60 px-4 py-2.5 sm:px-5">
+          <span className="text-xs font-medium text-muted-foreground">
+            Total <span className="marathi-cue">{columnMarathi}</span>
+          </span>
+          <CurrencyAmount
+            value={columnTotal}
+            className={cn(
+              "text-sm font-semibold",
+              isIncome
+                ? columnTotal > 0
+                  ? "text-income"
+                  : "text-muted-foreground"
+                : "text-foreground"
+            )}
+          />
+        </div>
       </section>
     );
   };
 
-  const showToolbar =
-    viewMode === "table" || (!fixedMode && modeFilter !== "all") || Boolean(search);
+  const handleTableFilterChange = (next: TypeFilter) => {
+    setTypeFilter(next);
+    if (next === "income" || next === "expense") {
+      setTableAddType(next);
+    }
+  };
+
+  const tableIncomeMarathi =
+    fixedMode === "cash"
+      ? "रोख जमा"
+      : fixedMode === "upi"
+        ? "UPI जमा"
+        : "जमा";
+  const tableExpenseMarathi =
+    fixedMode === "cash"
+      ? "रोख खर्च"
+      : fixedMode === "upi"
+        ? "UPI खर्च"
+        : "नावे";
+
+  const renderCreditGivenBand = () => {
+    if (fixedMode === "upi" || filteredDayUdhariOrders.length === 0) {
+      return null;
+    }
+    return (
+      <div className="border-t border-border bg-udhari-soft/35 px-4 py-3 sm:px-5">
+        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className="size-1.5 rounded-full bg-udhari"
+              aria-hidden="true"
+            />
+            <span className="text-xs font-medium text-foreground">
+              Credit given today ({filteredDayUdhariOrders.length})
+            </span>
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              · separate from cash drawer
+            </span>
+          </div>
+          <CurrencyAmount
+            value={dayUdhariTotal}
+            className="text-xs font-semibold text-udhari"
+          />
+        </div>
+
+        <ul className="divide-y divide-border/60">
+          {filteredDayUdhariOrders.map((order) => (
+            <li
+              key={order.id}
+              className="group relative flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+            >
+              <div className="flex items-baseline justify-between gap-2 sm:min-w-0 sm:flex-1 sm:justify-start">
+                <span className="truncate text-sm font-normal text-foreground">
+                  {order.customer}
+                </span>
+                <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+                  {formatOrderQtyLabel(order)} · {order.productName}
+                </span>
+                <CurrencyAmount
+                  value={order.amount}
+                  className="shrink-0 text-sm font-medium text-foreground sm:hidden"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 sm:shrink-0">
+                <span className="truncate text-xs text-muted-foreground sm:hidden">
+                  {formatOrderQtyLabel(order)} · {order.productName}
+                </span>
+
+                <div className="flex shrink-0 items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onOpenCustomerUdhari(order.customer)}
+                    className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    Open Khata →
+                  </button>
+                  <CurrencyAmount
+                    value={order.amount}
+                    className="hidden text-sm font-medium text-foreground transition-opacity sm:inline-flex sm:group-hover:opacity-0"
+                  />
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={`Delete credit order for ${order.customer}`}
+                    onClick={() => onDeleteUdhariOrder(order.id)}
+                    className="text-muted-foreground transition-opacity hover:bg-expense-soft hover:text-expense sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-0 sm:-translate-y-1/2 sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100"
+                  >
+                    <Trash2 strokeWidth={1.6} />
+                  </Button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col px-4 pb-6 sm:px-6">
-      <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)]">
-        {/* Mobile 1-Tap Column / Table Switcher (<1024px) */}
-        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm/60 px-3 py-2 lg:hidden">
+      <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
+        {/* Mobile 1-Tap Column / Table Switcher (<1024px) — 40px touch-friendly height */}
+        <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-surface-warm/50 px-3 py-2 lg:hidden">
           <div
             role="tablist"
             aria-label="Mobile ledger view"
@@ -866,10 +1025,10 @@ export function LedgerWorkspace({
                 if (viewMode !== "split") onViewModeChange("split");
               }}
               className={cn(
-                "num-tabular h-7.5 rounded-md px-2 text-xs font-medium transition-colors",
+                "num-tabular h-9 rounded-[6px] px-2 text-xs transition-colors",
                 viewMode === "split" && mobileColumn === "income"
-                  ? "bg-card font-semibold text-foreground shadow-2xs"
-                  : "text-muted-foreground"
+                  ? "bg-card font-medium text-foreground"
+                  : "font-normal text-muted-foreground"
               )}
             >
               Income ({incomeEntries.length})
@@ -883,10 +1042,10 @@ export function LedgerWorkspace({
                 if (viewMode !== "split") onViewModeChange("split");
               }}
               className={cn(
-                "num-tabular h-7.5 rounded-md px-2 text-xs font-medium transition-colors",
+                "num-tabular h-9 rounded-[6px] px-2 text-xs transition-colors",
                 viewMode === "split" && mobileColumn === "expense"
-                  ? "bg-card font-semibold text-foreground shadow-2xs"
-                  : "text-muted-foreground"
+                  ? "bg-card font-medium text-foreground"
+                  : "font-normal text-muted-foreground"
               )}
             >
               Expenses ({expenseEntries.length})
@@ -897,10 +1056,10 @@ export function LedgerWorkspace({
               aria-selected={viewMode === "table"}
               onClick={() => onViewModeChange("table")}
               className={cn(
-                "h-7.5 rounded-md px-2 text-xs font-medium transition-colors",
+                "h-9 rounded-[6px] px-2 text-xs transition-colors",
                 viewMode === "table"
-                  ? "bg-card font-semibold text-foreground shadow-2xs"
-                  : "text-muted-foreground"
+                  ? "bg-card font-medium text-foreground"
+                  : "font-normal text-muted-foreground"
               )}
             >
               Table
@@ -908,92 +1067,19 @@ export function LedgerWorkspace({
           </div>
         </div>
 
-        {/* Contextual Filter Bar (only shown when Table mode or Search/Mode filter is active) */}
-        {showToolbar && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2 sm:px-5">
-            <div className="flex flex-wrap items-center gap-2">
-              {!fixedMode && (
-                <ToggleGroup
-                  value={[modeFilter]}
-                  onValueChange={(vals) => {
-                    const next = vals[vals.length - 1];
-                    if (next === "all" || next === "cash" || next === "upi") {
-                      setModeFilter(next);
-                    }
-                  }}
-                  spacing={0}
-                  className="rounded-lg bg-muted p-0.5"
-                  aria-label="Filter by payment mode"
-                >
-                  <ToggleGroupItem
-                    value="all"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    All
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="cash"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    Cash
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="upi"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    UPI
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              )}
-
-              {viewMode === "table" && (
-                <ToggleGroup
-                  value={[typeFilter]}
-                  onValueChange={(vals) => {
-                    const next = vals[vals.length - 1];
-                    if (
-                      next === "all" ||
-                      next === "income" ||
-                      next === "expense"
-                    ) {
-                      setTypeFilter(next);
-                    }
-                  }}
-                  spacing={0}
-                  className="rounded-lg bg-muted p-0.5"
-                  aria-label="Filter by entry type"
-                >
-                  <ToggleGroupItem
-                    value="all"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    Both
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="income"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    Income
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="expense"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    Expenses
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              )}
-
-              {search && (
-                <button
-                  type="button"
-                  onClick={onClearSearch}
-                  className="text-xs font-medium text-foreground underline"
-                >
-                  Clear &ldquo;{search}&rdquo;
-                </button>
-              )}
-            </div>
+        {/* Search clear banner (when searching in Split mode) */}
+        {viewMode === "split" && search && (
+          <div className="flex items-center justify-between border-b border-border/80 bg-surface-warm/50 px-4 py-2 text-xs sm:px-5">
+            <span className="text-muted-foreground">
+              Showing entries matching &ldquo;{search}&rdquo;
+            </span>
+            <button
+              type="button"
+              onClick={onClearSearch}
+              className="font-medium text-foreground underline underline-offset-2"
+            >
+              Clear search
+            </button>
           </div>
         )}
 
@@ -1003,131 +1089,175 @@ export function LedgerWorkspace({
             {/* Mobile single-column active tab (<1024px) */}
             <div className="lg:hidden">
               {mobileColumn === "income"
-                ? renderSplitColumn("income", incomeEntries, displayedIncomeTotal)
+                ? renderSplitColumn(
+                    "income",
+                    incomeEntries,
+                    displayedIncomeTotal,
+                    true
+                  )
                 : renderSplitColumn(
                     "expense",
                     expenseEntries,
-                    displayedExpenseTotal
+                    displayedExpenseTotal,
+                    true
                   )}
             </div>
 
             {/* Desktop 50/50 Rojmel Split (>=1024px) */}
-            <div className="hidden lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border">
+            <div className="hidden lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border/80">
               {renderSplitColumn("income", incomeEntries, displayedIncomeTotal)}
               {renderSplitColumn("expense", expenseEntries, displayedExpenseTotal)}
             </div>
 
-            {/* Full-width symmetric Credit Given Today footer band */}
-            {fixedMode !== "upi" && filteredDayUdhariOrders.length > 0 && (
-              <div className="border-t border-border bg-udhari-soft/40 px-4 py-2.5 sm:px-5">
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-udhari">
-                    Credit given today ({filteredDayUdhariOrders.length}) · separate from cash drawer
-                  </span>
-                  <span className="num-tabular text-xs font-semibold text-udhari">
-                    {formatINR(dayUdhariTotal)}
-                  </span>
-                </div>
-                <ul className="divide-y divide-border/60">
-                  {filteredDayUdhariOrders.map((order) => (
-                    <li
-                      key={order.id}
-                      className="group flex flex-wrap items-center justify-between gap-2 py-1.5 text-xs"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium text-body-ink">
-                          {order.customer}
-                        </span>
-                        <span className="truncate text-[11px] text-muted-foreground">
-                          {formatOrderQtyLabel(order)} · {order.productName}
-                        </span>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2 sm:gap-0 sm:group-hover:gap-2 sm:group-focus-within:gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onOpenCustomerUdhari(order.customer)}
-                          className="text-[11px] font-medium text-foreground hover:underline"
-                        >
-                          Open Khata →
-                        </button>
-                        <span className="num-tabular font-semibold text-foreground sm:ml-3">
-                          {formatINR(order.amount)}
-                        </span>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={`Delete credit order for ${order.customer}`}
-                          onClick={() => onDeleteUdhariOrder(order.id)}
-                          className="text-muted-foreground transition-all hover:bg-expense-soft hover:text-expense sm:pointer-events-none sm:w-0 sm:overflow-hidden sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:w-6 sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:w-6 sm:group-focus-within:opacity-100"
-                        >
-                          <Trash2 />
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            {/* Subtle Warm-Amber Credit Given Today footer section */}
+            {renderCreditGivenBand()}
           </>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="border-b border-border bg-card">
-              <div className="flex items-center gap-2 border-b border-border/70 px-4 py-2 sm:px-5">
-                <span className="text-xs font-medium text-muted-foreground">
-                  Log as:
-                </span>
+            {/* Single Unified Table Toolbar (Filter + Add-as in ONE calm bar — zero triple-toggle clutter!) */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/80 bg-card px-4 py-2.5 sm:px-5">
+              <div className="flex flex-wrap items-center gap-2">
                 <ToggleGroup
-                  value={[tableAddType]}
+                  value={[typeFilter]}
                   onValueChange={(vals) => {
                     const next = vals[vals.length - 1];
-                    if (next === "income" || next === "expense")
-                      setTableAddType(next);
+                    if (
+                      next === "all" ||
+                      next === "income" ||
+                      next === "expense"
+                    ) {
+                      handleTableFilterChange(next);
+                    }
                   }}
                   spacing={0}
                   className="rounded-lg bg-muted p-0.5"
+                  aria-label="Filter entries"
                 >
                   <ToggleGroupItem
-                    value="income"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                    value="all"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
                   >
-                    Income
+                    All ({modeScopedCount})
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="income"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                  >
+                    Income ({modeScopedIncomeCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="expense"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
                   >
-                    Expense
+                    Expenses ({modeScopedExpenseCount})
                   </ToggleGroupItem>
                 </ToggleGroup>
+
+                {!fixedMode && (
+                  <ToggleGroup
+                    value={[modeFilter]}
+                    onValueChange={(vals) => {
+                      const next = vals[vals.length - 1];
+                      if (next === "all" || next === "cash" || next === "upi") {
+                        setModeFilter(next);
+                      }
+                    }}
+                    spacing={0}
+                    className="rounded-lg bg-muted p-0.5"
+                    aria-label="Filter by payment mode"
+                  >
+                    <ToggleGroupItem
+                      value="all"
+                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                    >
+                      All
+                    </ToggleGroupItem>
+                    <ToggleGroupItem
+                      value="cash"
+                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                    >
+                      Cash
+                    </ToggleGroupItem>
+                    <ToggleGroupItem
+                      value="upi"
+                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                    >
+                      UPI
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                )}
+
+                {search && (
+                  <button
+                    type="button"
+                    onClick={onClearSearch}
+                    className="text-xs font-medium text-foreground underline underline-offset-2"
+                  >
+                    Clear &ldquo;{search}&rdquo;
+                  </button>
+                )}
               </div>
-              <QuickAddComposer
-                type={tableAddType}
-                fixedMode={fixedMode}
-                suggestions={
-                  tableAddType === "income"
-                    ? incomeSuggestions
-                    : expenseSuggestions
-                }
-                quickPickOptions={
-                  tableAddType === "income" ? incomeQuickPick : expenseQuickPick
-                }
-                partyInputRef={
-                  tableAddType === "income" ? incomeInputRef : expenseInputRef
-                }
-                onAddEntry={onAddEntry}
-                onOpenUdhariDrawer={
-                  tableAddType === "income" ? onOpenUdhariDrawer : undefined
-                }
-                pendingUdhariByCustomer={
-                  tableAddType === "income" ? pendingUdhariByCustomer : undefined
-                }
-                onOpenCustomerUdhari={
-                  tableAddType === "income" ? onOpenCustomerUdhari : undefined
-                }
-              />
+
+              {/* Harmonized segmented toggle matching left filter geometry */}
+              {typeFilter === "all" && (
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-muted-foreground">Log as:</span>
+                  <ToggleGroup
+                    value={[tableAddType]}
+                    onValueChange={(vals) => {
+                      const next = vals[vals.length - 1];
+                      if (next === "income" || next === "expense") {
+                        setTableAddType(next);
+                      }
+                    }}
+                    spacing={0}
+                    className="rounded-lg bg-muted p-0.5"
+                    aria-label="Log entry type"
+                  >
+                    <ToggleGroupItem
+                      value="income"
+                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-income"
+                    >
+                      Income <span className="marathi-cue ml-1">{tableIncomeMarathi}</span>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem
+                      value="expense"
+                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                    >
+                      Expense <span className="marathi-cue ml-1">{tableExpenseMarathi}</span>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </div>
+              )}
             </div>
 
+            <QuickAddComposer
+              type={tableAddType}
+              fixedMode={fixedMode}
+              suggestions={
+                tableAddType === "income"
+                  ? incomeSuggestions
+                  : expenseSuggestions
+              }
+              quickPickOptions={
+                tableAddType === "income" ? incomeQuickPick : expenseQuickPick
+              }
+              partyInputRef={
+                tableAddType === "income" ? incomeInputRef : expenseInputRef
+              }
+              onAddEntry={onAddEntry}
+              onOpenUdhariDrawer={
+                tableAddType === "income" ? onOpenUdhariDrawer : undefined
+              }
+              pendingUdhariByCustomer={
+                tableAddType === "income" ? pendingUdhariByCustomer : undefined
+              }
+              onOpenCustomerUdhari={
+                tableAddType === "income" ? onOpenCustomerUdhari : undefined
+              }
+            />
+
+            {/* Authentic Dual-Column Rojmel Table (no redundant Mode column on single-mode tabs, no empty Actions header!) */}
             <div className="flex-1 overflow-x-auto">
               {filteredEntries.length === 0 ? (
                 <div className="flex min-h-56 flex-col items-center justify-center gap-1 py-12 text-center">
@@ -1141,51 +1271,43 @@ export function LedgerWorkspace({
               ) : (
                 <Table>
                   <TableHeader>
-                    <TableRow className="bg-muted/40 hover:bg-muted/40">
-                      <TableHead className="px-4 text-xs text-muted-foreground sm:px-6">
-                        Type
+                    <TableRow className="bg-surface-warm/60 hover:bg-surface-warm/60">
+                      <TableHead className="px-4 text-xs font-medium text-muted-foreground sm:px-5">
+                        Party / Particulars
                       </TableHead>
-                      <TableHead className="text-xs text-muted-foreground">
-                        Party / Label
+                      {!fixedMode && (
+                        <TableHead className="w-20 text-xs font-medium text-muted-foreground">
+                          Mode
+                        </TableHead>
+                      )}
+                      <TableHead className="w-36 text-right text-xs font-medium text-muted-foreground">
+                        Income <span className="marathi-cue">{tableIncomeMarathi}</span>
                       </TableHead>
-                      <TableHead className="text-xs text-muted-foreground">
-                        Mode
-                      </TableHead>
-                      <TableHead className="text-right text-xs text-muted-foreground">
-                        Amount
-                      </TableHead>
-                      <TableHead className="w-24 pr-4 text-right text-xs text-muted-foreground sm:pr-6">
-                        Actions
+                      <TableHead className="w-40 pr-4 text-right text-xs font-medium text-muted-foreground sm:pr-5">
+                        Expenses <span className="marathi-cue">{tableExpenseMarathi}</span>
                       </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filteredEntries.map((entry) => {
                       const isIncome = entry.type === "income";
-                      const fallback = getDefaultEntryLabel(entry.type, entry.mode);
+                      const fallback = getDefaultEntryLabel(
+                        entry.type,
+                        entry.mode
+                      );
                       const isEditing = editingId === entry.id;
 
                       if (isEditing) {
                         return (
-                          <TableRow key={entry.id}>
-                            <TableCell className="px-4 sm:px-6">
-                              <Badge variant="outline" className="text-xs">
-                                {isIncome ? "Income" : "Expense"}
-                              </Badge>
-                            </TableCell>
-                            <TableCell>
+                          <TableRow key={entry.id} className="bg-surface-warm/60">
+                            <TableCell className="px-4 sm:px-5">
                               <div className="flex flex-col gap-1.5">
                                 <Input
                                   value={editParty}
                                   onChange={(e) => setEditParty(e.target.value)}
                                   placeholder={fallback}
                                   disabled={Boolean(entry.udhariPaymentId)}
-                                  title={
-                                    entry.udhariPaymentId
-                                      ? "Linked to Udhari customer — edit in Udhari tab"
-                                      : undefined
-                                  }
-                                  className="h-7.5 bg-card text-[13px]"
+                                  className="h-8 bg-card text-sm"
                                   autoFocus={!entry.udhariPaymentId}
                                 />
                                 <Input
@@ -1196,54 +1318,54 @@ export function LedgerWorkspace({
                                 />
                               </div>
                             </TableCell>
-                            <TableCell>
-                              <ToggleGroup
-                                value={[editMode]}
-                                onValueChange={(vals) => {
-                                  const next = vals[vals.length - 1];
-                                  if (next === "cash" || next === "upi")
-                                    setEditMode(next);
-                                }}
-                                spacing={0}
-                                className="rounded-lg bg-muted p-0.5"
-                              >
-                                <ToggleGroupItem
-                                  value="cash"
-                                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                            {!fixedMode && (
+                              <TableCell>
+                                <ToggleGroup
+                                  value={[editMode]}
+                                  onValueChange={(vals) => {
+                                    const next = vals[vals.length - 1];
+                                    if (next === "cash" || next === "upi")
+                                      setEditMode(next);
+                                  }}
+                                  spacing={0}
+                                  className="rounded-lg bg-muted p-0.5"
                                 >
-                                  Cash
-                                </ToggleGroupItem>
-                                <ToggleGroupItem
-                                  value="upi"
-                                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                                >
-                                  UPI
-                                </ToggleGroupItem>
-                              </ToggleGroup>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <Input
-                                type="number"
-                                min="0"
-                                step="any"
-                                value={editAmount}
-                                onChange={(e) => setEditAmount(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") commitEdit();
-                                  if (e.key === "Escape") setEditingId(null);
-                                }}
-                                className="num-tabular ml-auto h-7.5 w-24 bg-card text-right text-[13px]"
-                              />
-                            </TableCell>
-                            <TableCell className="pr-4 text-right sm:pr-6">
-                              <div className="flex justify-end gap-1">
+                                  <ToggleGroupItem
+                                    value="cash"
+                                    className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                                  >
+                                    Cash
+                                  </ToggleGroupItem>
+                                  <ToggleGroupItem
+                                    value="upi"
+                                    className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                                  >
+                                    UPI
+                                  </ToggleGroupItem>
+                                </ToggleGroup>
+                              </TableCell>
+                            )}
+                            <TableCell colSpan={2} className="pr-4 text-right sm:pr-5">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <Input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={editAmount}
+                                  onChange={(e) => setEditAmount(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") commitEdit();
+                                    if (e.key === "Escape") setEditingId(null);
+                                  }}
+                                  className="num-tabular h-8 w-28 bg-card text-right text-sm"
+                                />
                                 <Button
                                   type="button"
                                   size="icon-xs"
                                   aria-label="Save entry"
                                   onClick={commitEdit}
                                 >
-                                  <Check />
+                                  <Check strokeWidth={1.6} />
                                 </Button>
                                 <Button
                                   type="button"
@@ -1252,7 +1374,7 @@ export function LedgerWorkspace({
                                   aria-label="Cancel edit"
                                   onClick={() => setEditingId(null)}
                                 >
-                                  <X />
+                                  <X strokeWidth={1.6} />
                                 </Button>
                               </div>
                             </TableCell>
@@ -1261,34 +1383,18 @@ export function LedgerWorkspace({
                       }
 
                       return (
-                        <TableRow key={entry.id} className="group text-[13px]">
-                          <TableCell className="px-4 sm:px-6">
-                            <span
-                              className={cn(
-                                "inline-flex items-center gap-1.5 text-xs font-medium",
-                                isIncome
-                                  ? "text-income"
-                                  : "text-muted-foreground"
-                              )}
-                            >
-                              <span
-                                className={cn(
-                                  "size-1.5 rounded-full",
-                                  isIncome ? "bg-income" : "bg-foreground/60"
-                                )}
-                              />
-                              {isIncome ? "Income" : "Expense"}
-                            </span>
-                          </TableCell>
-                          <TableCell>
+                        <TableRow
+                          key={entry.id}
+                          className="group text-sm hover:bg-surface-warm/80"
+                        >
+                          <TableCell className="px-4 py-3 sm:px-5">
                             <div className="flex flex-col">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-2">
                                 <span
                                   className={cn(
-                                    "font-medium",
                                     entry.party
-                                      ? "text-body-ink"
-                                      : "italic text-muted-foreground"
+                                      ? "font-normal text-foreground"
+                                      : "italic font-normal text-muted-foreground"
                                   )}
                                 >
                                   {entry.party || fallback}
@@ -1296,46 +1402,61 @@ export function LedgerWorkspace({
                                 {entry.udhariPaymentId && (
                                   <Badge
                                     variant="secondary"
-                                    className="border-transparent bg-udhari-soft text-[10px] font-medium text-udhari"
+                                    className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
                                   >
                                     Udhari
                                   </Badge>
                                 )}
                               </div>
                               {entry.note && (
-                                <span className="text-[11px] text-muted-foreground">
+                                <span className="text-xs text-muted-foreground">
                                   {entry.note}
                                 </span>
                               )}
                             </div>
                           </TableCell>
-                          <TableCell>
-                            <Badge
-                              variant="outline"
-                              className="text-[11px] font-medium text-muted-foreground"
-                            >
-                              {entry.mode === "upi" ? "UPI" : "Cash"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell
-                            className={cn(
-                              "num-tabular text-right font-semibold",
-                              isIncome ? "text-income" : "text-foreground"
+
+                          {!fixedMode && (
+                            <TableCell>
+                              <span className="text-xs text-muted-foreground">
+                                {entry.mode === "upi" ? "UPI" : "Cash"}
+                              </span>
+                            </TableCell>
+                          )}
+
+                          <TableCell className="text-right">
+                            {isIncome ? (
+                              <CurrencyAmount
+                                value={entry.amount}
+                                signed
+                                className="font-medium text-income"
+                              />
+                            ) : (
+                              <span className="text-muted-foreground/45">—</span>
                             )}
-                          >
-                            {isIncome ? "+" : "−"}
-                            {formatINR(entry.amount)}
                           </TableCell>
-                          <TableCell className="pr-4 text-right sm:pr-6">
-                            <div className="flex justify-end gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+
+                          <TableCell className="relative pr-4 text-right sm:pr-5">
+                            <span className="transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0">
+                              {!isIncome ? (
+                                <CurrencyAmount
+                                  value={entry.amount}
+                                  className="font-medium text-foreground"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground/45">—</span>
+                              )}
+                            </span>
+                            <div className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface-warm/95 pl-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 sm:flex">
                               <Button
                                 type="button"
                                 size="icon-xs"
                                 variant="ghost"
                                 aria-label={`Edit ${entry.party || fallback}`}
                                 onClick={() => startEditing(entry)}
+                                className="text-muted-foreground hover:text-foreground"
                               >
-                                <Pencil />
+                                <Pencil strokeWidth={1.6} />
                               </Button>
                               <Button
                                 type="button"
@@ -1345,7 +1466,7 @@ export function LedgerWorkspace({
                                 onClick={() => onDeleteEntry(entry.id)}
                                 className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
                               >
-                                <Trash2 />
+                                <Trash2 strokeWidth={1.6} />
                               </Button>
                             </div>
                           </TableCell>
@@ -1353,9 +1474,39 @@ export function LedgerWorkspace({
                       );
                     })}
                   </TableBody>
+                  <TableFooter className="bg-surface-warm/70">
+                    <TableRow className="text-sm hover:bg-surface-warm/70">
+                      <TableCell
+                        colSpan={fixedMode ? 1 : 2}
+                        className="px-4 py-2.5 text-xs font-medium text-muted-foreground sm:px-5"
+                      >
+                        Total
+                      </TableCell>
+                      <TableCell className="py-2.5 text-right">
+                        <CurrencyAmount
+                          value={displayedIncomeTotal}
+                          className={cn(
+                            "text-sm font-semibold",
+                            displayedIncomeTotal > 0
+                              ? "text-income"
+                              : "text-muted-foreground"
+                          )}
+                        />
+                      </TableCell>
+                      <TableCell className="py-2.5 pr-4 text-right sm:pr-5">
+                        <CurrencyAmount
+                          value={displayedExpenseTotal}
+                          className="text-sm font-semibold text-foreground"
+                        />
+                      </TableCell>
+                    </TableRow>
+                  </TableFooter>
                 </Table>
               )}
             </div>
+
+            {/* Full Credit given today band parity in Table view */}
+            {renderCreditGivenBand()}
           </div>
         )}
       </div>

@@ -3,8 +3,8 @@
 ## Visual World
 
 - **Mode:** Operate (Warm Paper & Ink accounting ledger)
-- **Lineage:** Tactile warm-paper daily cashbook paired with the two-column Indian *rojmel* (`जमा | नावे`) model and English-primary controls
-- **Signature Architecture:** Warm alabaster `#F7F6F2` workspace canvas, `#F1EFE9` left sidebar (`232px`) with crisp `#FFFFFF` elevated active pills, white rounded ledger sheets (`#FFFFFF`) bounded by `#E5E2DA` hairlines, charcoal ink (`#1C1B18`) primary actions, top-of-column quick-add composers, and a shared `UdhariOrderSheet` slide-over drawer.
+- **Lineage:** Tactile warm-paper daily cashbook paired with the two-column Indian *rojmel* (`जमा | नावे`) model, English-primary controls, and Mercury/Capy-caliber typographic and geometric restraint
+- **Signature Architecture:** Warm alabaster `#F7F6F2` workspace canvas, `#F4F2EC` left sidebar (`232px`) with `#FFFFFF` bordered active primary nav pills and soft warm-wash contextual day rows, unboxed hairline-divided KPI strips anchored by a single hero numeral, slim architectural `PouchBar`, crisp white ledger sheets (`#FFFFFF`) bounded by `#E6E2D9` hairlines with zero drop shadows, unified compound entry composers (`[ Party | ₹ Amount | + Add ]`), authentic *rojmel* bottom totals footers, and clean edge-docked slide-over drawers.
 
 ## Color System
 
@@ -12,30 +12,35 @@ All tokens live in [src/app/globals.css](file:///Users/yashsawant/Documents/Proj
 
 | Role | Token | Value | Usage |
 |---|---|---|---|
-| Workspace Ground | `--background` | `#F7F6F2` | Warm alabaster paper canvas behind summary & ledger cards |
-| Sidebar Ground | `--sidebar` | `#F1EFE9` | Warm stone left navigation rail |
-| Card & Sheet Surface | `--card` | `#FFFFFF` | Metric strips, ledger columns, Udhari Khata, Monthly Statements, and drawers |
-| Warm Highlight Surface | `--surface-warm` | `#FAF9F5` | Hero terminal KPI cells, PouchBar, composer bands, and Cash Reconciliation footer |
-| Primary Ink & Action | `--foreground` / `--primary` | `#1C1B18` | Headings, metric figures, primary buttons, and active selection |
-| Body Row Ink | `--body-ink` | `#383631` | Ledger party names, sidebar labels, and table cells |
-| Muted Label Ink | `--muted-foreground` | `#6E6A62` | Secondary descriptions, dates, notes, and column tags |
-| Subtle Surface | `--muted` | `#EFECE5` | Segmented toggle tracks, table headers, and composer bands |
-| Hairline Border | `--border` | `#E5E2DA` | 1px dividers across sidebar, top bar, cards, and tables |
-| Income Accent | `--income` / `--income-soft` | `#116B48` / `#E9F5EF` | `जमा` inflow figures, dots, and settled Udhari payments |
-| Udhari Credit Accent | `--udhari` / `--udhari-soft` | `#B45309` / `#FEF3C7` | Pending Udhari balances, credit badges, and daily credit footer |
-| Expense / Shortfall Accent | `--expense` / `--expense-soft` | `#BE3455` / `#FDEEF1` | Negative daily net, shortfall `!` indicator, and delete hover |
+| Workspace Ground | `--background` | `#F7F6F2` | Warm alabaster paper canvas behind unboxed KPI strips & ledger sheets |
+| Sidebar Ground | `--sidebar` | `#F4F2EC` | Warm stone left navigation rail |
+| Card & Sheet Surface | `--card` | `#FFFFFF` | Ledger sheets, Udhari Khata, Monthly Statements, active primary nav, and drawers |
+| Warm Highlight Surface | `--surface-warm` | `#FAF9F5` | Composer bands, *rojmel* totals footers, drawer summaries, and Cash Reconciliation footer |
+| Primary Ink & Action | `--foreground` / `--primary` | `#191815` | Headings, metric figures, primary CTAs (`+ Add`, `Record Payment`, `Save Order`) |
+| Body Row Ink | `--body-ink` | `#35332E` | Secondary labels, sidebar links, and table cells |
+| Muted Label Ink | `--muted-foreground` | `#615D55` | ≥ 5.2:1 WCAG AA labels, captions, dates, notes, and column tags |
+| Subtle Surface | `--muted` | `#EFEDE7` | Segmented toggle tracks and table headers |
+| Hairline Border | `--border` | `#E6E2D9` | 1px dividers across sidebar, top bar, KPI strips, ledger sheets, and tables |
+| Income Accent | `--income` / `--income-soft` | `#0F6A47` / `#E7F4EE` | `जमा` inflow figures, positive deltas, and settled Udhari payments |
+| Udhari Credit Accent | `--udhari` / `--udhari-soft` | `#B45309` / `#FDF2DC` | Pending Udhari balances, credit badges, and daily credit footer |
+| Expense / Shortfall Accent | `--expense` / `--expense-soft` | `#C02E4F` / `#FCECEF` | Shortfall closing cash, negative statement net, and delete hover |
 
-## Typography
+## Typography & Numerals
 
-- **Font Pairing:** `Inter` (with `cv02`, `cv03`, `cv04`, `cv11` OpenType features and `-apple-system` Mac fallback) + `Noto Sans Devanagari` configured in [src/app/layout.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/app/layout.tsx)
-- **Language Hierarchy:** English primary across navigation, product tiles, and action controls; Marathi (`जमा`, `नावे`, optional product secondary names) preserved cleanly where helpful.
-- **Numerals:** `tabular-nums` (`.num-tabular`) across all INR figures (`en-IN` grouping), counts, and percentages; native browser number spinners are suppressed globally.
-- **Weights:** Refined `500–600` semibold weights for metrics and headers with tight `-0.015em` to `-0.02em` tracking; `13px` body rows.
+- **Font Pairing:** `Inter` (`cv02`, `cv03`, `cv04`, `cv11`, `tnum` tabular numerals) + `Noto Sans Devanagari` configured in [src/app/layout.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/app/layout.tsx)
+- **Weight Restraint:** `400` normal for ledger rows, labels, and body copy; `500` medium for controls, headings, and hero numerals (`-0.02em` to `-0.025em` tracking); `600` reserved for section titles and totals.
+- **Unified Currency Renderer ([CurrencyAmount.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/CurrencyAmount.tsx)):** `en-IN` grouping with `tabular-nums` and true Unicode minus (`−`, U+2212). `variant="hero"` (28px–34px focal figures) renders a subtly scaled `0.68em` `opacity-75` `₹` prefix; `variant="default"` renders a crisp `0.9em` `opacity-85` `₹` everywhere else across KPIs, ledger rows, footers, sidebar, Udhari, statements, and drawers.
+- **Devanagari Harmony:** `.marathi-cue` (`1.02em`, `font-normal`) aligns Marathi ledger cues (`रोख जमा`, `रोख खर्च`, `UPI जमा`, `UPI खर्च`) optically with Inter headers and footers.
+
+## Geometry, Icons & Surface Discipline
+
+- **Concentric Integer Radii:** `--radius-sm` / `--radius-md` = `6px` (inner segmented items inside `p-0.5`), `--radius-lg` = `8px` (inputs, buttons, sidebar pills, segmented tracks), `--radius-xl` = `12px` (ledger sheets & statement cards), `rounded-full` strictly for status badges & quick-pick chips.
+- **Single-Declaration Elevation:** Crisp `1px` hairline border OR warm surface tint — zero drop shadows on bordered cards; warm `rgba(25,24,21,0.22)` drawer scrim without gray backdrop blur; single `2px` focus ring (`ring-foreground/15`).
+- **Semantic Iconography (`strokeWidth={1.6}`):** 4 distinct tab icons — `BookOpen` (Daily Cashbook), `QrCode` (Online / UPI), `HandCoins` (Udhari), `BarChart3` (Statements).
 
 ## Layout & Component Conventions
 
-- **Desktop (`1440×900`):** Fixed `232px` warm-stone sidebar ([AppSidebar.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/AppSidebar.tsx)) with 4 elevated-pill primary views (`Daily Cashbook` `Alt+1`, `Online / UPI` `Alt+2`, `Udhari` `Alt+3`, `Statements` `Alt+4`) and contextual day list (`Cashbook Days` / `Online / UPI Days` with dot+tint selection on Daily & Online tabs only) + `lg:h-screen` scrollable workspace containing `TopBar` (`56px` across all 4 tabs), summary strip (`CashMetricStrip` or `OnlineMetricStrip` with hero-scale terminal cells on `--surface-warm` and uniform caption baselines + header `Split | Table` switcher), slim `PouchBar`, and `LedgerWorkspace` (symmetric 50/50 *rojmel* columns with aligned 2-row composers and full-width `Credit given today` band).
-- **Udhari Khata:** Header `Products` + `+ New Udhari` opening `UdhariOrderSheet` (right-side drawer with 2-column English-primary product tiles, unit switcher, and `Qty × Rate = Total` calculator + `Save & Add Another`), single centered empty state when empty, and 2-pane customer roster (left-accent selection) + statement with `Record Payment` primary CTA and `WhatsApp Bill` popover when populated.
-- **Mobile (`< 768px`):** Sidebar collapses into a left-side `Sheet` triggered from `TopBar`; collapsible search icon frees TopBar space; `CashMetricStrip` / `OnlineMetricStrip` use a 2-tier hero + micro-grid; `PouchBar` stacks into 3 clean rows; `LedgerWorkspace` uses 1-tap `Income | Expenses | Table` tabs with scrollbar-free faded quick-pick chips; `Statements` uses a 2-row TopBar (`Financial Statements MTD` + `Print`, with full-width `< Month >` stepper below).
-- **Monthly Statements (`MonthlyStatementView.tsx`):** `Statements` tab (`Alt+4`) uses the persistent `TopBar` (`Financial Statements` status badge, `< Month >` stepper, Period Picker with collapsible Custom Date Range, and `Print`) above an on-page `Monthly Statement` header. Displays a 2-part Executive Summary (Net Profit with proportional Inflow/Outflow bar, Operating vs Pouch bridge, and MoM comparison + Cash Reconciliation Bridge with `--surface-warm` secondary balances footer), a calm Daily Cashflow bar chart with dedicated left Y-axis gutter and dashed ledger gridlines, ranked Party & Category breakdowns, and a Day-by-Day Statement table.
-- **Browser Surfaces & Print:** Ink-tinted `::selection` (`#1C1B181A`), `caret-color: #1C1B18`, `:focus-visible`, warm stone scrollbar (`#D6D2C9`), and `@media print` A4 formatting on Monthly Statements.
+- **Desktop (`1440×900`):** Fixed `232px` warm-stone sidebar ([AppSidebar.tsx](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/components/AppSidebar.tsx)) + scrollable workspace containing `56px` `TopBar`, unboxed hairline-divided KPI strip (`CashMetricStrip` or `OnlineMetricStrip` with left-aligned hero numeral, aligned top-label baselines, and calm charcoal `Day net` with `↗`/`↘` indicator), slim `PouchBar` (`h-1` linear track), and `LedgerWorkspace` (symmetric 50/50 *rojmel* columns with unified compound entry bars, exact right-edge numeric alignment via desktop hover-overlay actions, bottom `Total रोख जमा / रोख खर्च` footers, and subtle warm-amber `Credit given today` band shared across both Split and dual-column Table views).
+- **Udhari Khata:** Unboxed 3-column KPI strip, `336px` customer roster (tonal warm selection + ink avatar, no one-sided border stripe) + accumulation statement (`Record Payment` single solid primary CTA, `Add Order` + `WhatsApp Bill`), and edge-docked `UdhariOrderSheet` with styled `CalendarDays` date popover and check-marked product tiles.
+- **Mobile (`< 768px`):** Fixed 4-tab bottom navigation bar (`Cashbook`, `UPI`, `Udhari`, `Statements`) with tonal active icon pills, unboxed `TopBar` triggers (sync status dot shown only on cloud error/offline), scrollbar-free faded quick-pick chips, zero-clipping stacked cards for Udhari ledger and Statements `Daily Statement`, and `pb-24` bottom clearance.
+- **Monthly Statements (`MonthlyStatementView.tsx`):** `TopBar` (`Financial Statements` + status pill, `< Month >` stepper, `Print`) above period `h1`. Features 2-part Executive Summary (Net Profit hero, crisp emerald-vs-charcoal Inflow/Outflow ratio bar, Cash Reconciliation Bridge), focused `Daily Cashflow` bar chart (`Days 1–10 | All 31d` toggle with 1:1 centered bar-to-tick alignment and rich emerald/charcoal bars), ranked Party & Category breakdowns, and `Daily Statement` table / mobile cards with `@media print` A4 formatting.

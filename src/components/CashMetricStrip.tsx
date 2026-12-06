@@ -1,13 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { cn } from "cn";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
 import { type CashBoxMode, type DaySummary } from "@/types/ledger";
 
@@ -15,9 +11,6 @@ interface CashMetricStripProps {
   summary: DaySummary;
   todayISO: string;
   cashBoxMode: CashBoxMode;
-  todayUdhariTotal?: number;
-  todayUdhariCount?: number;
-  onOpenUdhari?: () => void;
   onOpenReconcile: (
     focusField?: "opening" | "added" | "deposited"
   ) => void;
@@ -28,15 +21,12 @@ export function CashMetricStrip({
   summary,
   todayISO,
   cashBoxMode,
-  todayUdhariTotal = 0,
-  todayUdhariCount = 0,
-  onOpenUdhari,
   onOpenReconcile,
   viewModeSlot,
 }: CashMetricStripProps) {
   const openingOrigin =
     summary.openingSource === "manual"
-      ? "Manual"
+      ? "Manual override"
       : summary.openingSource === "month-reset"
         ? "New month ₹0"
         : summary.openingSource === "carried" && summary.carriedFromDate
@@ -47,10 +37,15 @@ export function CashMetricStrip({
             ? "Fresh ₹0"
             : "Start of ledger";
 
-  const headingLabel =
-    todayISO && summary.date === todayISO
-      ? `Today · ${formatShortDate(summary.date)}`
-      : formatDisplayDate(summary.date);
+  const isViewingToday = Boolean(todayISO) && summary.date === todayISO;
+  const isPastDay = Boolean(todayISO) && summary.date < todayISO;
+
+  const headingLabel = isViewingToday
+    ? `Today · ${formatShortDate(summary.date)}`
+    : formatDisplayDate(summary.date);
+
+  const operatingNetBeforePouch =
+    Math.round((summary.cashIncome - summary.cashExpenses) * 100) / 100;
 
   const adjustmentSummary = [
     summary.pouchSaved > 0 ? `Pouch −${formatINR(summary.pouchSaved)}` : null,
@@ -65,297 +60,268 @@ export function CashMetricStrip({
   return (
     <section
       aria-label="Daily cash overview"
-      className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3.5"
+      className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Page Title Row — calm, zero redundant tab repetition */}
+      <div className="flex items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-2.5">
-          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
+          <h1 className="text-[22px] leading-tight font-medium tracking-[-0.02em] text-foreground sm:text-[24px]">
             {headingLabel}
           </h1>
-          <span className="text-xs font-medium text-muted-foreground">
-            Cashbook
-          </span>
-          {todayUdhariTotal > 0 && onOpenUdhari && (
-            <button
-              type="button"
-              onClick={onOpenUdhari}
-              className="num-tabular inline-flex items-center rounded-full border border-udhari/25 bg-udhari-soft/75 px-2.5 py-0.5 text-[11px] font-medium text-udhari transition-colors hover:bg-udhari-soft sm:hidden"
-            >
-              Udhari today: {formatINR(todayUdhariTotal)} ({todayUdhariCount}) →
-            </button>
+          {isPastDay && (
+            <span className="rounded-full bg-foreground/[0.055] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+              Past day
+            </span>
           )}
         </div>
 
         {viewModeSlot && <div className="shrink-0">{viewModeSlot}</div>}
       </div>
 
-      {/* Mobile Compact Hero + 3-Cell Micro Strip */}
-      <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:hidden">
-        <div className="flex items-stretch justify-between gap-3 bg-surface-warm px-4 py-3">
-          <div className="flex flex-col justify-between gap-1">
-            <span className="text-[11px] font-medium text-muted-foreground">
+      {/* Mobile Compact Unboxed Hero + 3-Cell Micro Strip */}
+      <div className="mt-3 sm:hidden">
+        <div className="flex items-start justify-between gap-3 pb-3">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-xs font-normal text-muted-foreground">
               Closing cash
             </span>
-            <div className="flex min-h-[26px] items-center gap-1.5">
-              <span
-                className={cn(
-                  "num-tabular text-[21px] leading-tight font-semibold tracking-[-0.02em]",
-                  summary.hasCashShortfall ? "text-expense" : "text-foreground"
-                )}
-              >
-                {formatINR(summary.closingCash)}
-              </span>
-              {summary.hasCashShortfall && (
-                <button
-                  type="button"
-                  aria-label={`Cash shortfall of ${formatINR(summary.cashShortfallAmount)}`}
-                  onClick={() => onOpenReconcile("opening")}
-                  className="inline-flex items-center text-expense"
-                >
-                  <AlertCircle className="size-3.5" />
-                </button>
+            <CurrencyAmount
+              value={summary.closingCash}
+              variant="hero"
+              className={cn(
+                "text-[30px] leading-tight font-medium tracking-[-0.025em]",
+                summary.hasCashShortfall ? "text-expense" : "text-foreground"
               )}
-            </div>
+            />
             {summary.hasCashShortfall ? (
-              <div className="flex items-center gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => onOpenReconcile("opening")}
-                  className="font-medium text-body-ink underline decoration-border/80 underline-offset-4 hover:text-foreground hover:decoration-foreground"
-                >
-                  Set opening
-                </button>
-                <span className="text-muted-foreground">·</span>
-                <button
-                  type="button"
-                  onClick={() => onOpenReconcile("added")}
-                  className="font-medium text-body-ink underline decoration-border/80 underline-offset-4 hover:text-foreground hover:decoration-foreground"
-                >
-                  Add float
-                </button>
+              <div className="mt-1 flex flex-col gap-0.5 text-xs">
+                <span className="text-expense/90">Drawer shortfall</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenReconcile("opening")}
+                    className="font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground"
+                  >
+                    Set opening
+                  </button>
+                  <span className="text-muted-foreground/60">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReconcile("added")}
+                    className="font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground"
+                  >
+                    Add float
+                  </button>
+                </div>
               </div>
             ) : adjustmentSummary ? (
-              <span className="num-tabular text-[11px] text-muted-foreground">
+              <span className="num-tabular text-xs text-muted-foreground">
                 {adjustmentSummary}
               </span>
-            ) : null}
+            ) : (
+              <span className="text-xs text-muted-foreground">In drawer</span>
+            )}
           </div>
 
-          <div className="flex flex-col items-end justify-between gap-1 text-right">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              Today&apos;s net
+          <div className="flex flex-col items-end gap-0.5 text-right">
+            <span className="text-xs font-normal text-muted-foreground">
+              {isViewingToday ? "Today's net" : "Day net"}
             </span>
-            <span
-              className={cn(
-                "num-tabular flex min-h-[26px] items-center text-[16px] font-semibold tracking-[-0.015em]",
-                summary.cashDayNet > 0
-                  ? "text-income"
-                  : summary.cashDayNet < 0
-                    ? "text-expense"
-                    : "text-foreground"
-              )}
-            >
-              {summary.cashDayNet === 0
-                ? "₹0"
-                : formatINR(summary.cashDayNet, { signed: true })}
+            <span className="inline-flex items-center gap-1 text-[18px] leading-tight font-medium tracking-[-0.015em] text-foreground">
+              {summary.cashDayNet !== 0 &&
+                (summary.cashDayNet > 0 ? (
+                  <ArrowUpRight
+                    className="size-3.5 text-income"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ArrowDownRight
+                    className="size-3.5 text-expense"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                ))}
+              <CurrencyAmount value={summary.cashDayNet} signed />
             </span>
             {summary.pouchReserveApplied > 0 && (
-              <span className="num-tabular text-[10px] text-muted-foreground">
+              <span className="num-tabular whitespace-nowrap text-[11px] text-muted-foreground">
                 Incl. −{formatINR(summary.pouchReserveApplied)} pouch
               </span>
             )}
           </div>
         </div>
 
-        <div className="grid grid-cols-3 divide-x divide-border/70 border-t border-border/80">
+        <div className="grid grid-cols-3 divide-x divide-border/80 border-t border-border/80 pt-2.5">
           <button
             type="button"
             onClick={() => onOpenReconcile("opening")}
-            className="flex flex-col gap-0.5 px-3 py-2 text-left transition-colors hover:bg-muted/35"
+            className="flex flex-col gap-0.5 pr-2.5 text-left"
           >
-            <span className="text-[11px] font-medium text-muted-foreground">
+            <span className="text-xs font-normal text-muted-foreground">
               Opening
             </span>
-            <span className="num-tabular text-[14px] font-semibold text-foreground">
-              {formatINR(summary.openingCash)}
-            </span>
+            <CurrencyAmount
+              value={summary.openingCash}
+              className="text-[15px] font-medium text-foreground"
+            />
           </button>
 
-          <div className="flex flex-col gap-0.5 px-3 py-2">
-            <span className="text-[11px] font-medium text-muted-foreground">
+          <div className="flex flex-col gap-0.5 px-2.5">
+            <span className="text-xs font-normal text-muted-foreground">
               Cash in
             </span>
-            <span
+            <CurrencyAmount
+              value={summary.cashIncome}
               className={cn(
-                "num-tabular text-[14px] font-semibold",
+                "text-[15px] font-medium",
                 summary.cashIncome > 0 ? "text-income" : "text-muted-foreground"
               )}
-            >
-              {formatINR(summary.cashIncome)}
-            </span>
+            />
           </div>
 
-          <div className="flex flex-col gap-0.5 px-3 py-2">
-            <span className="text-[11px] font-medium text-muted-foreground">
+          <div className="flex flex-col gap-0.5 pl-2.5">
+            <span className="text-xs font-normal text-muted-foreground">
               Cash out
             </span>
-            <span
+            <CurrencyAmount
+              value={summary.cashExpenses}
               className={cn(
-                "num-tabular text-[14px] font-semibold",
+                "text-[15px] font-medium",
                 summary.cashExpenses > 0
                   ? "text-foreground"
                   : "text-muted-foreground"
               )}
-            >
-              {formatINR(summary.cashExpenses)}
-            </span>
+            />
           </div>
         </div>
       </div>
 
-      {/* Desktop Crisp White Ledger Card with Clear Focal Hierarchy */}
-      <div className="mt-3 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:grid sm:grid-cols-5 sm:divide-x sm:divide-border/80">
+      {/* Desktop Unboxed Mercury-Style Metric Strip: Unified Top Label & Bottom Caption Baselines */}
+      <div className="mt-4 hidden border-b border-border/80 pb-4 sm:grid sm:grid-cols-[1.45fr_repeat(4,1fr)] sm:items-stretch sm:divide-x sm:divide-border/80">
+        {/* Hero: Closing cash (left-aligned primary focal point) */}
+        <div className="flex flex-col justify-between gap-2 pr-6">
+          <span className="text-xs font-normal text-muted-foreground">
+            Closing cash
+          </span>
+          <CurrencyAmount
+            value={summary.closingCash}
+            variant="hero"
+            className={cn(
+              "text-[34px] leading-none font-medium tracking-[-0.025em]",
+              summary.hasCashShortfall ? "text-expense" : "text-foreground"
+            )}
+          />
+          {summary.hasCashShortfall ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+              <span className="whitespace-nowrap text-expense/90">
+                Drawer shortfall
+              </span>
+              <span className="text-muted-foreground/50">·</span>
+              <button
+                type="button"
+                onClick={() => onOpenReconcile("opening")}
+                className="whitespace-nowrap font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+              >
+                Set opening
+              </button>
+              <span className="text-muted-foreground/50">·</span>
+              <button
+                type="button"
+                onClick={() => onOpenReconcile("added")}
+                className="whitespace-nowrap font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+              >
+                Add float
+              </button>
+            </div>
+          ) : (
+            <span className="num-tabular text-xs text-muted-foreground">
+              {adjustmentSummary || "Physical cash in drawer"}
+            </span>
+          )}
+        </div>
+
+        {/* Opening Cash */}
         <button
           type="button"
           onClick={() => onOpenReconcile("opening")}
-          className="group flex flex-col justify-between gap-1 px-4 py-3.5 text-left transition-colors hover:bg-surface-warm"
+          className="group flex flex-col justify-between gap-2 px-5 text-left transition-colors"
         >
-          <span className="whitespace-nowrap text-xs font-medium text-muted-foreground group-hover:text-foreground">
+          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground group-hover:text-foreground">
             Opening cash
           </span>
-          <span className="num-tabular flex min-h-[32px] items-baseline text-[16px] font-medium tracking-[-0.015em] text-foreground">
-            {formatINR(summary.openingCash)}
-          </span>
-          <span className="text-[11px] text-muted-foreground">
-            {openingOrigin}
-          </span>
+          <CurrencyAmount
+            value={summary.openingCash}
+            className="text-[19px] leading-none font-medium tracking-[-0.015em] text-foreground"
+          />
+          <span className="text-xs text-muted-foreground">{openingOrigin}</span>
         </button>
 
-        <div className="flex flex-col justify-between gap-1 px-4 py-3.5">
-          <span className="text-xs font-medium text-muted-foreground">
+        {/* Cash Income */}
+        <div className="flex flex-col justify-between gap-2 px-5">
+          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">
             Cash income
           </span>
-          <span
+          <CurrencyAmount
+            value={summary.cashIncome}
             className={cn(
-              "num-tabular flex min-h-[32px] items-baseline text-[16px] font-medium tracking-[-0.015em]",
+              "text-[19px] leading-none font-medium tracking-[-0.015em]",
               summary.cashIncome > 0 ? "text-income" : "text-muted-foreground"
             )}
-          >
-            {formatINR(summary.cashIncome)}
-          </span>
-          <span className="num-tabular text-[11px] text-muted-foreground">
+          />
+          <span className="num-tabular text-xs text-muted-foreground">
             {summary.cashIncomeCount}{" "}
             {summary.cashIncomeCount === 1 ? "entry" : "entries"}
           </span>
         </div>
 
-        <div className="flex flex-col justify-between gap-1 px-4 py-3.5">
-          <span className="text-xs font-medium text-muted-foreground">
+        {/* Cash Expenses */}
+        <div className="flex flex-col justify-between gap-2 px-5">
+          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">
             Cash expenses
           </span>
-          <span
+          <CurrencyAmount
+            value={summary.cashExpenses}
             className={cn(
-              "num-tabular flex min-h-[32px] items-baseline text-[16px] font-medium tracking-[-0.015em]",
+              "text-[19px] leading-none font-medium tracking-[-0.015em]",
               summary.cashExpenses > 0
                 ? "text-foreground"
                 : "text-muted-foreground"
             )}
-          >
-            {formatINR(summary.cashExpenses)}
-          </span>
-          <span className="num-tabular text-[11px] text-muted-foreground">
+          />
+          <span className="num-tabular text-xs text-muted-foreground">
             {summary.cashExpenseCount}{" "}
             {summary.cashExpenseCount === 1 ? "entry" : "entries"}
           </span>
         </div>
 
-        <div className="flex flex-col justify-between gap-1 bg-surface-warm/45 px-4 py-3.5">
-          <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
-            Today&apos;s net
+        {/* Day Net (calm charcoal ink + semantic micro-arrow + transparent pouch breakdown) */}
+        <div className="flex flex-col justify-between gap-2 pl-5">
+          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">
+            {isViewingToday ? "Today's net" : "Day net"}
           </span>
-          <span
-            className={cn(
-              "num-tabular flex min-h-[32px] items-baseline text-[21px] leading-tight font-semibold tracking-[-0.02em]",
-              summary.cashDayNet > 0
-                ? "text-income"
-                : summary.cashDayNet < 0
-                  ? "text-expense"
-                  : "text-foreground"
-            )}
-          >
-            {summary.cashDayNet === 0
-              ? "₹0"
-              : formatINR(summary.cashDayNet, { signed: true })}
+          <span className="inline-flex items-center gap-1 text-[19px] leading-none font-medium tracking-[-0.015em] text-foreground">
+            {summary.cashDayNet !== 0 &&
+              (summary.cashDayNet > 0 ? (
+                <ArrowUpRight
+                  className="size-4 text-income"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              ) : (
+                <ArrowDownRight
+                  className="size-4 text-expense"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+              ))}
+            <CurrencyAmount value={summary.cashDayNet} signed />
           </span>
-          <span className="num-tabular text-[11px] text-muted-foreground">
+          <span className="num-tabular text-xs text-muted-foreground">
             {summary.pouchReserveApplied > 0
-              ? `Incl. −${formatINR(summary.pouchReserveApplied)}/day pouch`
+              ? `Cash ${formatINR(operatingNetBeforePouch, { signed: true })} · Pouch −${formatINR(summary.pouchReserveApplied)}`
               : "Pure cash P&L"}
           </span>
-        </div>
-
-        <div className="flex flex-col justify-between gap-1 bg-surface-warm px-4 py-3.5 text-right">
-          <span className="whitespace-nowrap text-xs font-medium text-muted-foreground">
-            Closing cash
-          </span>
-          <div className="flex min-h-[32px] items-center justify-end gap-1.5">
-            <span
-              className={cn(
-                "num-tabular text-[25px] leading-tight font-semibold tracking-[-0.02em]",
-                summary.hasCashShortfall ? "text-expense" : "text-foreground"
-              )}
-            >
-              {formatINR(summary.closingCash)}
-            </span>
-            {summary.hasCashShortfall && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={`Cash shortfall of ${formatINR(summary.cashShortfallAmount)}`}
-                      onClick={() => onOpenReconcile("opening")}
-                      className="inline-flex items-center text-expense"
-                    >
-                      <AlertCircle className="size-3.5" />
-                    </button>
-                  }
-                />
-                <TooltipContent side="bottom" className="max-w-64">
-                  Cash paid out exceeds cash in hand by{" "}
-                  {formatINR(summary.cashShortfallAmount)}. Set Opening Cash,
-                  add Pocket Float, or tag bank payments as UPI.
-                </TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-          {summary.hasCashShortfall ? (
-            <div className="flex items-center justify-end gap-2 text-[11px]">
-              <button
-                type="button"
-                onClick={() => onOpenReconcile("opening")}
-                className="font-medium text-body-ink underline decoration-border/80 underline-offset-4 hover:text-foreground hover:decoration-foreground"
-              >
-                Set opening
-              </button>
-              <span className="text-muted-foreground">·</span>
-              <button
-                type="button"
-                onClick={() => onOpenReconcile("added")}
-                className="font-medium text-body-ink underline decoration-border/80 underline-offset-4 hover:text-foreground hover:decoration-foreground"
-              >
-                Add float
-              </button>
-            </div>
-          ) : adjustmentSummary ? (
-            <span className="num-tabular text-[11px] text-muted-foreground">
-              {adjustmentSummary}
-            </span>
-          ) : (
-            <span className="text-[11px] text-muted-foreground">
-              In drawer
-            </span>
-          )}
         </div>
       </div>
     </section>

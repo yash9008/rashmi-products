@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
+import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -277,14 +278,14 @@ export function UdhariView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
-      {/* Top Header + Summary Card */}
+      {/* Top Header + Unboxed Mercury-Style Summary Strip */}
       <section aria-label="Udhari overview" className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-2.5">
-            <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
+            <h1 className="text-[22px] leading-tight font-medium tracking-[-0.02em] text-foreground sm:text-[24px]">
               Udhari
             </h1>
-            <span className="text-xs font-medium text-muted-foreground">
+            <span className="text-xs font-normal text-muted-foreground">
               Credit Khata
             </span>
           </div>
@@ -295,9 +296,9 @@ export function UdhariView({
               size="sm"
               variant="outline"
               onClick={() => setProductsOpen(true)}
-              className="h-8 border-border bg-card text-xs font-medium text-foreground shadow-2xs"
+              className="h-8 text-xs font-medium text-foreground"
             >
-              <Package data-icon="inline-start" />
+              <Package data-icon="inline-start" strokeWidth={1.6} />
               <span>Products ({store.products.length})</span>
             </Button>
 
@@ -306,37 +307,75 @@ export function UdhariView({
               size="sm"
               variant={summaries.length > 0 ? "outline" : "default"}
               onClick={() => onOpenAddOrder()}
-              className={cn(
-                "h-8 text-xs font-medium",
-                summaries.length > 0 &&
-                  "border-foreground/25 bg-card text-foreground shadow-2xs hover:border-foreground hover:bg-foreground hover:text-background"
-              )}
+              className="h-8 text-xs font-medium"
             >
-              <Plus data-icon="inline-start" />
+              <Plus data-icon="inline-start" strokeWidth={1.6} />
               <span>New Udhari</span>
             </Button>
           </div>
         </div>
 
-        <div className="mt-3 grid grid-cols-1 divide-y divide-border/80 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-          <div
-            className={cn(
-              "flex flex-col justify-between gap-1 px-4 py-3.5",
-              totals.totalPending > 0 && "bg-surface-warm"
-            )}
-          >
-            <span className="text-xs font-medium text-muted-foreground">
+        {/* Mobile Compact 2-Tier Unboxed KPI Strip */}
+        <div className="mt-3 sm:hidden">
+          <div className="flex items-baseline justify-between gap-3 pb-2.5">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-xs font-normal text-muted-foreground">
+                Pending to collect
+              </span>
+              <CurrencyAmount
+                value={totals.totalPending}
+                variant="hero"
+                className={cn(
+                  "text-[30px] leading-tight font-medium tracking-[-0.025em]",
+                  totals.totalPending > 0 ? "text-udhari" : "text-income"
+                )}
+              />
+            </div>
+            <span className="num-tabular text-xs text-muted-foreground">
+              {totals.pendingCustomerCount} pending · {totals.settledCustomerCount} settled
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 divide-x divide-border/80 border-t border-border/80 pt-2.5">
+            <div className="flex flex-col gap-0.5 pr-3">
+              <span className="text-xs font-normal text-muted-foreground">
+                Total billed
+              </span>
+              <CurrencyAmount
+                value={totals.totalBilled}
+                className="text-[15px] font-medium text-foreground"
+              />
+            </div>
+            <div className="flex flex-col gap-0.5 pl-3">
+              <span className="text-xs font-normal text-muted-foreground">
+                Total collected
+              </span>
+              <CurrencyAmount
+                value={totals.totalPaid}
+                className={cn(
+                  "text-[15px] font-medium",
+                  totals.totalPaid > 0 ? "text-income" : "text-muted-foreground"
+                )}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Unboxed Mercury-Style KPI Strip */}
+        <div className="mt-4 hidden border-b border-border/80 pb-4 sm:grid sm:grid-cols-[1.4fr_1fr_1fr] sm:items-stretch sm:divide-x sm:divide-border/80">
+          <div className="flex flex-col justify-between gap-2 pr-6">
+            <span className="text-xs font-normal text-muted-foreground">
               Pending to collect
             </span>
-            <span
+            <CurrencyAmount
+              value={totals.totalPending}
+              variant="hero"
               className={cn(
-                "num-tabular flex min-h-[32px] items-baseline text-[25px] leading-tight font-semibold tracking-[-0.02em]",
+                "text-[34px] leading-none font-medium tracking-[-0.025em]",
                 totals.totalPending > 0 ? "text-udhari" : "text-income"
               )}
-            >
-              {formatINR(totals.totalPending)}
-            </span>
-            <span className="num-tabular text-[11px] text-muted-foreground">
+            />
+            <span className="num-tabular text-xs text-muted-foreground">
               {totals.pendingCustomerCount} pending · {totals.settledCustomerCount}{" "}
               settled
               {totals.advanceCustomerCount > 0
@@ -345,34 +384,34 @@ export function UdhariView({
             </span>
           </div>
 
-          <div className="flex flex-col justify-between gap-1 px-4 py-3.5">
-            <span className="text-xs font-medium text-muted-foreground">
+          <div className="flex flex-col justify-between gap-2 px-6">
+            <span className="text-xs font-normal text-muted-foreground">
               Total billed
             </span>
-            <span className="num-tabular flex min-h-[32px] items-baseline text-[17px] font-medium tracking-[-0.015em] text-foreground">
-              {formatINR(totals.totalBilled)}
-            </span>
-            <span className="num-tabular text-[11px] text-muted-foreground">
+            <CurrencyAmount
+              value={totals.totalBilled}
+              className="text-[19px] leading-none font-medium tracking-[-0.015em] text-foreground"
+            />
+            <span className="num-tabular text-xs text-muted-foreground">
               {store.udhariOrders.length}{" "}
               {store.udhariOrders.length === 1 ? "order" : "orders"}
             </span>
           </div>
 
-          <div className="flex flex-col justify-between gap-1 px-4 py-3.5">
-            <span className="text-xs font-medium text-muted-foreground">
+          <div className="flex flex-col justify-between gap-2 pl-6">
+            <span className="text-xs font-normal text-muted-foreground">
               Total collected
             </span>
-            <span
+            <CurrencyAmount
+              value={totals.totalPaid}
               className={cn(
-                "num-tabular flex min-h-[32px] items-baseline text-[17px] font-medium tracking-[-0.015em]",
+                "text-[19px] leading-none font-medium tracking-[-0.015em]",
                 totals.totalPaid > 0 ? "text-income" : "text-muted-foreground"
               )}
-            >
-              {formatINR(totals.totalPaid)}
-            </span>
+            />
             <span
               className={cn(
-                "num-tabular text-[11px]",
+                "num-tabular text-xs",
                 totals.totalAdvance > 0 ? "text-income" : "text-muted-foreground"
               )}
             >
@@ -386,11 +425,11 @@ export function UdhariView({
 
       {summaries.length === 0 ? (
         /* Single Clean Empty State */
-        <div className="mx-4 mb-6 flex flex-col items-center justify-center rounded-xl border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:mx-6">
-          <div className="flex size-11 items-center justify-center rounded-full bg-muted text-foreground/75">
-            <ReceiptText className="size-5" />
+        <div className="mx-4 mb-6 flex flex-col items-center justify-center rounded-xl border border-border bg-card px-6 py-14 text-center sm:mx-6">
+          <div className="flex size-11 items-center justify-center rounded-full bg-surface-warm text-muted-foreground">
+            <ReceiptText className="size-5" strokeWidth={1.6} />
           </div>
-          <h2 className="mt-4 text-base font-semibold text-foreground">
+          <h2 className="mt-4 text-base font-medium text-foreground">
             No Udhari accounts yet
           </h2>
           <p className="mt-1 max-w-sm text-xs text-muted-foreground">
@@ -403,19 +442,19 @@ export function UdhariView({
             onClick={() => onOpenAddOrder()}
             className="mt-5 h-8.5 text-xs font-medium"
           >
-            <Plus data-icon="inline-start" />
+            <Plus data-icon="inline-start" strokeWidth={1.8} />
             <span>New Udhari Order</span>
           </Button>
         </div>
       ) : (
-        /* 2-Pane Master-Detail Khata Workspace */
-        <div className="mx-4 mb-6 grid min-h-[320px] grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,27,24,0.04)] sm:mx-6 lg:grid-cols-[300px_1fr] lg:divide-x lg:divide-y-0">
+        /* 2-Pane Master-Detail Khata Workspace (336px roster prevents name truncation) */
+        <div className="mx-4 mb-6 grid min-h-[340px] grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:mx-6 lg:grid-cols-[336px_1fr] lg:divide-x lg:divide-y-0">
           {/* Left Pane: Customer Roster */}
           <aside
             aria-label="Udhari customers"
             className="flex min-h-0 flex-col bg-card"
           >
-            <div className="border-b border-border px-3.5 py-2.5">
+            <div className="border-b border-border/80 px-3.5 py-2.5">
               <ToggleGroup
                 value={[filter]}
                 onValueChange={(vals) => {
@@ -430,26 +469,26 @@ export function UdhariView({
               >
                 <ToggleGroupItem
                   value="all"
-                  className="h-7 flex-1 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-8 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground sm:h-7"
                 >
                   All ({summaries.length})
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="pending"
-                  className="h-7 flex-1 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-8 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground sm:h-7"
                 >
                   Pending ({totals.pendingCustomerCount})
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="paid"
-                  className="h-7 flex-1 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                  className="h-8 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground sm:h-7"
                 >
                   Paid ({totals.paidCustomerCount})
                 </ToggleGroupItem>
               </ToggleGroup>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto p-1.5">
               {filteredSummaries.length === 0 ? (
                 <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-12 text-center">
                   <p className="text-sm font-medium text-foreground">
@@ -460,7 +499,7 @@ export function UdhariView({
                   </p>
                 </div>
               ) : (
-                <ul className="divide-y divide-border/70">
+                <ul className="flex flex-col gap-0.5">
                   {filteredSummaries.map((cust) => {
                     const isSelected = activeSummary?.key === cust.key;
                     return (
@@ -472,28 +511,35 @@ export function UdhariView({
                             onSelectCustomer(cust.customer);
                           }}
                           className={cn(
-                            "flex w-full items-center justify-between gap-3 border-l-[3px] px-4 py-3 text-left transition-colors",
+                            "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors",
                             isSelected
-                              ? "border-l-foreground bg-muted/55"
-                              : "border-l-transparent hover:bg-muted/35"
+                              ? "bg-foreground/[0.06]"
+                              : "hover:bg-foreground/[0.03]"
                           )}
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
                             <span
                               className={cn(
-                                "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                                "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium",
                                 isSelected
                                   ? "bg-foreground text-background"
-                                  : "bg-muted text-foreground/80"
+                                  : "bg-muted text-body-ink"
                               )}
                             >
                               {getCustomerInitials(cust.customer)}
                             </span>
                             <div className="min-w-0">
-                              <div className="truncate text-[13px] font-semibold text-foreground">
+                              <div
+                                className={cn(
+                                  "truncate text-sm",
+                                  isSelected
+                                    ? "font-medium text-foreground"
+                                    : "font-normal text-foreground"
+                                )}
+                              >
                                 {cust.customer}
                               </div>
-                              <div className="mt-0.5 text-[11px] text-muted-foreground">
+                              <div className="mt-0.5 text-xs text-muted-foreground">
                                 {cust.orderCount}{" "}
                                 {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                                 {formatShortDate(cust.lastActivityDate)}
@@ -503,17 +549,18 @@ export function UdhariView({
 
                           <div className="shrink-0 text-right">
                             {cust.status === "pending" ? (
-                              <span className="num-tabular text-[13px] font-semibold text-udhari">
-                                {formatINR(cust.balance)}
-                              </span>
+                              <CurrencyAmount
+                                value={cust.balance}
+                                className="text-sm font-medium text-udhari"
+                              />
                             ) : cust.status === "advance" ? (
-                              <span className="num-tabular text-xs font-semibold text-income">
+                              <span className="num-tabular text-xs font-medium text-income">
                                 {formatINR(Math.abs(cust.balance))} adv
                               </span>
                             ) : (
                               <Badge
                                 variant="secondary"
-                                className="border-transparent bg-income-soft text-[11px] font-medium text-income"
+                                className="border-transparent bg-income-soft text-xs font-medium text-income"
                               >
                                 Paid
                               </Badge>
@@ -583,68 +630,68 @@ export function UdhariView({
                     </div>
 
                     <div className="text-left sm:text-right">
-                      <div className="text-[11px] font-medium text-muted-foreground">
+                      <div className="text-xs font-normal text-muted-foreground">
                         {activeSummary.balance > 0
                           ? "Balance due"
                           : activeSummary.balance < 0
                             ? "Advance credit"
                             : "Settled"}
                       </div>
-                      <div
+                      <CurrencyAmount
+                        value={Math.abs(activeSummary.balance)}
+                        variant="hero"
                         className={cn(
-                          "num-tabular text-2xl font-semibold tracking-[-0.02em]",
+                          "text-[28px] leading-tight font-medium tracking-[-0.025em]",
                           activeSummary.balance > 0
                             ? "text-udhari"
                             : "text-income"
                         )}
-                      >
-                        {activeSummary.balance > 0
-                          ? formatINR(activeSummary.balance)
-                          : activeSummary.balance < 0
-                            ? formatINR(Math.abs(activeSummary.balance))
-                            : "₹0"}
-                      </div>
+                      />
                     </div>
                   </div>
 
-                  {/* Clean 3-Control Action Bar */}
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                  {/* Clean Responsive 3-Control Action Bar */}
+                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                     <Button
                       type="button"
                       size="sm"
                       onClick={handleOpenPaymentBar}
-                      className="h-8 text-xs font-medium"
+                      className="h-9 w-full text-xs font-medium sm:h-8 sm:w-auto"
                     >
-                      <IndianRupee data-icon="inline-start" />
+                      <IndianRupee data-icon="inline-start" strokeWidth={1.7} />
                       <span>Record Payment</span>
                     </Button>
 
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => onOpenAddOrder(activeSummary.customer)}
-                      className="h-8 border-border bg-card text-xs font-medium"
-                    >
-                      <Plus data-icon="inline-start" />
-                      <span>Add Order</span>
-                    </Button>
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-1 sm:items-center sm:justify-between">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onOpenAddOrder(activeSummary.customer)}
+                        className="h-9 w-full text-xs font-medium sm:h-8 sm:w-auto"
+                      >
+                        <Plus data-icon="inline-start" strokeWidth={1.7} />
+                        <span>Add Order</span>
+                      </Button>
 
-                    <div className="sm:ml-auto">
-                      <Popover>
-                        <PopoverTrigger
-                          render={
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-8 border-border bg-card text-xs font-medium"
-                            >
-                              <MessageSquareText data-icon="inline-start" />
-                              <span>WhatsApp Bill</span>
-                            </Button>
-                          }
-                        />
+                      <div>
+                        <Popover>
+                          <PopoverTrigger
+                            render={
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-9 w-full text-xs font-medium sm:h-8 sm:w-auto"
+                              >
+                                <MessageSquareText
+                                  data-icon="inline-start"
+                                  strokeWidth={1.6}
+                                />
+                                <span>WhatsApp Bill</span>
+                              </Button>
+                            }
+                          />
                         <PopoverContent
                           align="end"
                           className="w-88 space-y-3 p-3.5 sm:w-96"
@@ -718,6 +765,7 @@ export function UdhariView({
                           </div>
                         </PopoverContent>
                       </Popover>
+                      </div>
                     </div>
                   </div>
 
@@ -889,27 +937,131 @@ export function UdhariView({
                   )}
                 </div>
 
-                {/* Accumulated Statement Table */}
-                <div className="flex-1 overflow-x-auto overflow-y-auto">
+                {/* Mobile Stacked Statement List (< 640px — zero horizontal clipping!) */}
+                <div className="divide-y divide-border/75 sm:hidden">
+                  {activeSummary.timeline.map((item, idx) => {
+                    const showSettledDivider =
+                      item.runningBalance === 0 &&
+                      idx < activeSummary.timeline.length - 1;
+
+                    if (item.kind === "order") {
+                      const o = item.order;
+                      return (
+                        <React.Fragment key={o.id}>
+                          <div className="flex flex-col gap-1.5 px-4 py-3">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="truncate text-sm font-medium text-foreground">
+                                {o.productName}
+                              </span>
+                              <CurrencyAmount
+                                value={o.amount}
+                                className="shrink-0 text-sm font-medium text-foreground"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                              <span className="num-tabular truncate">
+                                {formatShortDate(o.date)} · {formatOrderQtyLabel(o)}
+                                {o.unitRate > 0
+                                  ? ` × ${formatINR(o.unitRate)}/${o.unit}`
+                                  : ""}
+                              </span>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <span className="num-tabular font-medium text-udhari">
+                                  Bal {formatINR(item.runningBalance)}
+                                </span>
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  aria-label="Delete order"
+                                  onClick={() => onDeleteOrder(o.id)}
+                                  className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+                                >
+                                  <Trash2 strokeWidth={1.6} />
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                          {showSettledDivider && (
+                            <div className="bg-surface-warm py-1.5 text-center text-xs font-medium text-income">
+                              — Settled ₹0 —
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    }
+
+                    const p = item.payment;
+                    return (
+                      <React.Fragment key={p.id}>
+                        <div className="flex flex-col gap-1.5 bg-income-soft/30 px-4 py-3">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-sm font-medium text-income">
+                              Payment Received ·{" "}
+                              {p.mode === "upi" ? "UPI" : "Cash"}
+                            </span>
+                            <CurrencyAmount
+                              value={p.amount}
+                              forceMinus
+                              className="shrink-0 text-sm font-medium text-income"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                            <button
+                              type="button"
+                              onClick={() => onInspectDate(p.date)}
+                              className="font-medium text-foreground underline underline-offset-2"
+                            >
+                              {formatShortDate(p.date)} Cashbook →
+                            </button>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span className="num-tabular font-medium text-foreground">
+                                Bal {formatINR(item.runningBalance)}
+                              </span>
+                              <Button
+                                type="button"
+                                size="icon-xs"
+                                variant="ghost"
+                                aria-label="Delete payment"
+                                onClick={() => onDeletePayment(p.id)}
+                                className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+                              >
+                                <Trash2 strokeWidth={1.6} />
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                        {showSettledDivider && (
+                          <div className="bg-surface-warm py-1.5 text-center text-xs font-medium text-income">
+                            — Settled ₹0 —
+                          </div>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Accumulated Statement Table (>= 640px) */}
+                <div className="hidden flex-1 overflow-x-auto overflow-y-auto sm:block">
                   <Table>
                     <TableHeader>
-                      <TableRow className="bg-muted/40 hover:bg-muted/40">
-                        <TableHead className="px-5 text-xs text-muted-foreground">
+                      <TableRow className="bg-surface-warm/60 hover:bg-surface-warm/60">
+                        <TableHead className="px-5 text-xs font-medium text-muted-foreground">
                           Date
                         </TableHead>
-                        <TableHead className="text-xs text-muted-foreground">
+                        <TableHead className="text-xs font-medium text-muted-foreground">
                           Particulars
                         </TableHead>
-                        <TableHead className="text-right text-xs text-muted-foreground">
+                        <TableHead className="text-right text-xs font-medium text-muted-foreground">
                           Billed
                         </TableHead>
-                        <TableHead className="text-right text-xs text-muted-foreground">
+                        <TableHead className="text-right text-xs font-medium text-muted-foreground">
                           Paid
                         </TableHead>
-                        <TableHead className="text-right text-xs text-muted-foreground">
+                        <TableHead className="text-right text-xs font-medium text-muted-foreground">
                           Balance
                         </TableHead>
-                        <TableHead className="w-12 pr-5 text-right text-xs text-muted-foreground">
+                        <TableHead className="w-12 pr-5 text-right">
                           <span className="sr-only">Actions</span>
                         </TableHead>
                       </TableRow>
@@ -942,14 +1094,20 @@ export function UdhariView({
                                     </span>
                                   </div>
                                 </TableCell>
-                                <TableCell className="num-tabular text-right font-medium text-foreground">
-                                  {formatINR(o.amount)}
+                                <TableCell className="text-right">
+                                  <CurrencyAmount
+                                    value={o.amount}
+                                    className="font-medium text-foreground"
+                                  />
                                 </TableCell>
                                 <TableCell className="num-tabular text-right text-muted-foreground">
                                   —
                                 </TableCell>
-                                <TableCell className="num-tabular text-right font-semibold text-foreground">
-                                  {formatINR(item.runningBalance)}
+                                <TableCell className="text-right">
+                                  <CurrencyAmount
+                                    value={item.runningBalance}
+                                    className="font-semibold text-foreground"
+                                  />
                                 </TableCell>
                                 <TableCell className="pr-5 text-right">
                                   <Button
@@ -1015,11 +1173,18 @@ export function UdhariView({
                               <TableCell className="num-tabular text-right text-muted-foreground">
                                 —
                               </TableCell>
-                              <TableCell className="num-tabular text-right font-semibold text-income">
-                                −{formatINR(p.amount)}
+                              <TableCell className="text-right">
+                                <CurrencyAmount
+                                  value={p.amount}
+                                  forceMinus
+                                  className="font-semibold text-income"
+                                />
                               </TableCell>
-                              <TableCell className="num-tabular text-right font-semibold text-foreground">
-                                {formatINR(item.runningBalance)}
+                              <TableCell className="text-right">
+                                <CurrencyAmount
+                                  value={item.runningBalance}
+                                  className="font-semibold text-foreground"
+                                />
                               </TableCell>
                               <TableCell className="pr-5 text-right">
                                 <Button

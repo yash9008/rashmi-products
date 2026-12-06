@@ -3,6 +3,7 @@
 import * as React from "react";
 import { RotateCcw } from "lucide-react";
 import { cn } from "cn";
+import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -14,7 +15,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
+import { formatDisplayDate, formatShortDate } from "@/lib/format";
 import {
   type CashAddedSource,
   type CashBoxMode,
@@ -60,7 +61,15 @@ function ReconcileSheetInner({
   const [cashDepositedDraft, setCashDepositedDraft] = React.useState<string | null>(null);
   const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
 
-  const openingValue = openingDraft ?? String(summary.openingCash);
+  const [openingFocused, setOpeningFocused] = React.useState(false);
+  const openingDisplayValue =
+    openingDraft !== null
+      ? openingDraft
+      : openingFocused
+        ? String(summary.openingCash)
+        : new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(
+            summary.openingCash
+          );
   const cashAddedValue =
     cashAddedDraft ?? (summary.cashAdded > 0 ? String(summary.cashAdded) : "");
   const cashDepositedValue =
@@ -180,21 +189,20 @@ function ReconcileSheetInner({
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetContent
-        side="right"
-        className="w-full overflow-y-auto bg-card p-0 sm:max-w-md"
-      >
-        <SheetHeader className="border-b border-border px-5 py-4">
-          <SheetTitle className="text-base font-semibold text-foreground">
-            Drawer Adjustments
-          </SheetTitle>
-          <SheetDescription className="text-xs text-muted-foreground">
-            {formatDisplayDate(summary.date)} · Opening float, pocket cash &amp;
-            bank deposits
-          </SheetDescription>
-        </SheetHeader>
+        <SheetContent
+          side="right"
+          className="flex h-full w-full flex-col gap-0 bg-card p-0 sm:max-w-[440px]"
+        >
+          <SheetHeader className="border-b border-border px-5 py-4">
+            <SheetTitle className="text-base font-medium tracking-[-0.015em] text-foreground">
+              Drawer Adjustments
+            </SheetTitle>
+            <SheetDescription className="text-xs text-muted-foreground">
+              {formatDisplayDate(summary.date)} · Opening float &amp; drawer transfers
+            </SheetDescription>
+          </SheetHeader>
 
-        <div className="flex flex-col gap-5 p-5">
+          <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-foreground">
@@ -283,12 +291,17 @@ function ReconcileSheetInner({
                 <Input
                   ref={openingRef}
                   id="sheet-opening-cash"
-                  type="number"
+                  type={openingFocused ? "number" : "text"}
+                  inputMode="decimal"
                   min="0"
                   step="any"
-                  value={openingValue}
+                  value={openingDisplayValue}
+                  onFocus={() => setOpeningFocused(true)}
                   onChange={(e) => setOpeningDraft(e.target.value)}
-                  onBlur={commitOpening}
+                  onBlur={() => {
+                    setOpeningFocused(false);
+                    commitOpening();
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
@@ -437,39 +450,47 @@ function ReconcileSheetInner({
 
           <Separator />
 
-          <div className="flex flex-col gap-2 rounded-md border border-border bg-muted p-3.5 text-xs">
+          <div className="flex flex-col gap-2 rounded-xl bg-surface-warm p-4 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Opening Cash</span>
-              <span className="num-tabular font-medium">
-                {formatINR(summary.openingCash)}
-              </span>
+              <span className="text-muted-foreground">Opening cash</span>
+              <CurrencyAmount
+                value={summary.openingCash}
+                className="font-medium text-foreground"
+              />
             </div>
             {summary.cashAdded > 0 && (
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">
-                  + Cash Added ({summary.cashAddedSource === "bank" ? "Bank/ATM" : "My Pocket"})
+                  + Cash added ({summary.cashAddedSource === "bank" ? "Bank/ATM" : "My Pocket"})
                 </span>
-                <span className="num-tabular font-medium">
-                  {formatINR(summary.cashAdded)}
-                </span>
+                <CurrencyAmount
+                  value={summary.cashAdded}
+                  className="font-medium text-foreground"
+                />
               </div>
             )}
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">+ Cash Income (जमा)</span>
-              <span className="num-tabular font-medium text-income">
-                {formatINR(summary.cashIncome)}
+              <span className="text-muted-foreground">
+                + Cash income <span className="marathi-cue">रोख जमा</span>
               </span>
+              <CurrencyAmount
+                value={summary.cashIncome}
+                className="font-medium text-income"
+              />
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">− Cash Expenses (नावे)</span>
-              <span className="num-tabular font-medium">
-                {formatINR(summary.cashExpenses)}
+              <span className="text-muted-foreground">
+                − Cash expenses <span className="marathi-cue">रोख खर्च</span>
               </span>
+              <CurrencyAmount
+                value={summary.cashExpenses}
+                className="font-medium text-foreground"
+              />
             </div>
             {summary.cashDeposited > 0 && (
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">
-                  − Cash Out (
+                  − Cash out (
                   {summary.cashDepositedTarget === "bank"
                     ? "Bank"
                     : summary.cashDepositedTarget === "reimburse"
@@ -477,19 +498,21 @@ function ReconcileSheetInner({
                       : "Handed Over"}
                   )
                 </span>
-                <span className="num-tabular font-medium">
-                  {formatINR(summary.cashDeposited)}
-                </span>
+                <CurrencyAmount
+                  value={summary.cashDeposited}
+                  className="font-medium text-foreground"
+                />
               </div>
             )}
             {summary.pouchSaved > 0 && (
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">
-                  − Moved to Rent &amp; Labour Pouch
+                  − Auto-swept to Pouch
                 </span>
-                <span className="num-tabular font-medium">
-                  {formatINR(summary.pouchSaved)}
-                </span>
+                <CurrencyAmount
+                  value={summary.pouchSaved}
+                  className="font-medium text-foreground"
+                />
               </div>
             )}
             {summary.pouchDrawerAdjustment !== 0 && (
@@ -497,22 +520,22 @@ function ReconcileSheetInner({
                 <span className="text-muted-foreground">
                   Pouch settlement adj.
                 </span>
-                <span className="num-tabular font-medium">
-                  {formatINR(summary.pouchDrawerAdjustment, { signed: true })}
-                </span>
+                <CurrencyAmount
+                  value={summary.pouchDrawerAdjustment}
+                  signed
+                  className="font-medium text-foreground"
+                />
               </div>
             )}
-            <Separator />
+            <Separator className="my-0.5" />
             <div className="flex items-center justify-between text-sm font-semibold">
-              <span>Book Closing Cash</span>
-              <span
+              <span className="text-foreground">Book closing cash</span>
+              <CurrencyAmount
+                value={summary.closingCash}
                 className={cn(
-                  "num-tabular",
                   summary.hasCashShortfall ? "text-expense" : "text-foreground"
                 )}
-              >
-                {formatINR(summary.closingCash)}
-              </span>
+              />
             </div>
           </div>
 
@@ -535,11 +558,25 @@ function ReconcileSheetInner({
                 }
               }}
               placeholder="e.g., Handed ₹5,000 to Mom, took ₹500 float..."
-              className="h-8.5 text-xs"
+              className="h-9 text-xs"
             />
           </div>
-        </div>
-      </SheetContent>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5">
+            <span className="text-xs text-muted-foreground">
+              Changes save automatically
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => handleOpenChange(false)}
+              className="h-8 px-4 text-xs font-medium"
+            >
+              Done
+            </Button>
+          </div>
+        </SheetContent>
     </Sheet>
   );
 }

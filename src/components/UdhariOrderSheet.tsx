@@ -1,11 +1,19 @@
 "use client";
 
 import * as React from "react";
-import { Check, Plus } from "lucide-react";
+import { CalendarDays, Check, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
+import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Sheet,
   SheetContent,
@@ -15,7 +23,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatINR } from "@/lib/format";
+import { formatINR, formatShortDate, shiftDate } from "@/lib/format";
 import { getRememberedUnitRate } from "@/lib/udhari";
 import {
   type ProductItem,
@@ -76,6 +84,7 @@ export function UdhariOrderSheet({
   const [customer, setCustomer] = React.useState(initialTrimmedCustomer);
   const [customerDropdown, setCustomerDropdown] = React.useState(false);
   const [orderDate, setOrderDate] = React.useState(defaultDate);
+  const [datePopoverOpen, setDatePopoverOpen] = React.useState(false);
   const [productId, setProductId] = React.useState<string>(
     () => firstProduct?.id ?? "custom"
   );
@@ -308,10 +317,10 @@ export function UdhariOrderSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="flex h-full w-full flex-col gap-0 p-0 data-[side=right]:sm:max-w-[460px]"
+        className="flex h-full w-full flex-col gap-0 bg-card p-0 data-[side=right]:sm:max-w-[440px]"
       >
         <SheetHeader className="border-b border-border bg-card px-5 py-4">
-          <SheetTitle className="text-base font-semibold text-foreground">
+          <SheetTitle className="text-base font-medium tracking-[-0.015em] text-foreground">
             New Udhari Order
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
@@ -325,7 +334,7 @@ export function UdhariOrderSheet({
             e.preventDefault();
             commitOrder(false);
           }}
-          className="flex-1 space-y-5 overflow-y-auto bg-background/60 px-5 py-5"
+          className="flex-1 space-y-5 overflow-y-auto bg-card px-5 py-5"
         >
           {/* Customer & Date */}
           <div className="space-y-2.5">
@@ -378,19 +387,71 @@ export function UdhariOrderSheet({
               </div>
 
               <div className="space-y-1.5">
-                <label
-                  htmlFor="udhari-sheet-date"
-                  className="block text-xs font-medium text-foreground"
-                >
+                <span className="block text-xs font-medium text-foreground">
                   Date
-                </label>
-                <Input
-                  id="udhari-sheet-date"
-                  type="date"
-                  value={orderDate}
-                  onChange={(e) => setOrderDate(e.target.value)}
-                  className="h-9 bg-card text-xs"
-                />
+                </span>
+                <Popover open={datePopoverOpen} onOpenChange={setDatePopoverOpen}>
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-9 w-full justify-start gap-2 bg-card px-2.5 text-[13px] font-normal text-foreground"
+                      >
+                        <CalendarDays
+                          className="size-3.5 text-muted-foreground"
+                          strokeWidth={1.6}
+                        />
+                        <span className="num-tabular truncate">
+                          {formatShortDate(orderDate || defaultDate)}
+                        </span>
+                      </Button>
+                    }
+                  />
+                  <PopoverContent align="end" className="w-60 space-y-2.5 p-3">
+                    <PopoverHeader>
+                      <PopoverTitle className="text-xs font-semibold">
+                        Order Date
+                      </PopoverTitle>
+                    </PopoverHeader>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          setOrderDate(defaultDate);
+                          setDatePopoverOpen(false);
+                        }}
+                      >
+                        Selected day
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          setOrderDate(shiftDate(defaultDate, -1));
+                          setDatePopoverOpen(false);
+                        }}
+                      >
+                        Previous day
+                      </Button>
+                    </div>
+                    <Input
+                      type="date"
+                      value={orderDate}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          setOrderDate(e.target.value);
+                          setDatePopoverOpen(false);
+                        }
+                      }}
+                      aria-label="Choose order date"
+                      className="h-8 bg-card text-xs"
+                    />
+                  </PopoverContent>
+                </Popover>
               </div>
             </div>
 
@@ -437,10 +498,10 @@ export function UdhariOrderSheet({
                 );
                 const subLabel =
                   rememberedRate !== null && rememberedRate > 0
-                    ? `${formatINR(rememberedRate)} / ${displayUnit}`
+                    ? `${formatINR(rememberedRate)}/${displayUnit} · ${prod.allowedUnits.includes("pkt") ? `${prod.piecesPerPacket ?? 2} pcs/pkt` : "Piece only"}`
                     : prod.allowedUnits.includes("pkt")
-                      ? `${prod.piecesPerPacket ?? 2} pcs / pkt`
-                      : "Piece only";
+                      ? `${prod.piecesPerPacket ?? 2} pcs/pkt · Enter rate`
+                      : "Piece only · Enter rate";
 
                 return (
                   <button
@@ -448,23 +509,32 @@ export function UdhariOrderSheet({
                     type="button"
                     onClick={() => handleSelectProduct(prod)}
                     className={cn(
-                      "flex flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors",
+                      "relative flex flex-col items-start rounded-lg border px-3 py-2.5 text-left transition-colors",
                       active
-                        ? "border-foreground bg-card ring-1 ring-foreground/15"
-                        : "border-border bg-card/70 hover:border-input hover:bg-card"
+                        ? "border-foreground bg-surface-warm"
+                        : "border-border bg-card hover:border-input hover:bg-surface-warm/50"
                     )}
                   >
-                    <span
-                      className={cn(
-                        "text-[13px] leading-snug",
-                        active
-                          ? "font-semibold text-foreground"
-                          : "font-medium text-body-ink"
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "text-[13px] leading-snug",
+                          active
+                            ? "font-medium text-foreground"
+                            : "font-normal text-body-ink"
+                        )}
+                      >
+                        {prod.name}
+                      </span>
+                      {active && (
+                        <Check
+                          className="size-3.5 shrink-0 text-foreground"
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
                       )}
-                    >
-                      {prod.name}
-                    </span>
-                    <span className="num-tabular mt-0.5 text-[11px] text-muted-foreground">
+                    </div>
+                    <span className="num-tabular mt-0.5 text-xs text-muted-foreground">
                       {subLabel}
                     </span>
                   </button>
@@ -475,24 +545,24 @@ export function UdhariOrderSheet({
                 type="button"
                 onClick={() => handleSelectProduct("custom")}
                 className={cn(
-                  "flex flex-col items-start justify-center rounded-lg border border-dashed px-3 py-2 text-left transition-colors",
+                  "col-span-2 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-left transition-colors",
                   productId === "custom"
-                    ? "border-foreground bg-card ring-1 ring-foreground/15"
-                    : "border-border bg-card/50 hover:border-input hover:bg-card"
+                    ? "border-foreground/55 bg-surface-warm"
+                    : "border-border bg-card hover:border-input hover:bg-surface-warm/50"
                 )}
               >
                 <span
                   className={cn(
-                    "inline-flex items-center gap-1 text-[13px]",
+                    "inline-flex items-center gap-1.5 text-[13px]",
                     productId === "custom"
-                      ? "font-semibold text-foreground"
-                      : "font-medium text-body-ink"
+                      ? "font-medium text-foreground"
+                      : "font-normal text-body-ink"
                   )}
                 >
-                  <Plus className="size-3.5" />
+                  <Plus className="size-3.5" strokeWidth={1.6} />
                   <span>Custom item</span>
                 </span>
-                <span className="mt-0.5 text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Other product
                 </span>
               </button>
@@ -638,6 +708,25 @@ export function UdhariOrderSheet({
               onChange={(e) => setNote(e.target.value)}
               placeholder="Morning delivery, crate details..."
               className="h-9 bg-card text-xs"
+            />
+          </div>
+          {/* Live Order Summary Preview — calm borderless surface */}
+          <div className="flex items-center justify-between rounded-xl bg-surface-warm px-3.5 py-3 text-xs">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-medium text-foreground">
+                {selectedProduct
+                  ? selectedProduct.name
+                  : customProductName.trim() || "Custom item"}
+              </span>
+              <span className="text-muted-foreground">
+                {customer.trim()
+                  ? `Adding to ${customer.trim()}'s Khata`
+                  : "Enter customer name above"}
+              </span>
+            </div>
+            <CurrencyAmount
+              value={Number(amountRaw) > 0 ? Number(amountRaw) : 0}
+              className="text-base font-semibold text-udhari"
             />
           </div>
         </form>
