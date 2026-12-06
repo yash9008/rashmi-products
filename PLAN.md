@@ -25,7 +25,7 @@
 - [x] **Install updated `app-debug.apk` on Mother's Android phone** and connect Cloud Sync to `https://rashmi-products.vercel.app`
 - [x] **Verify multi-device live sync** across Mother's Android, iPhone Safari, and Mac laptop
 - [ ] **Collect real field feedback** from ongoing daily usage (entry friction, reconciliation flow, WhatsApp bills)
-- [ ] **Rent & Labour Pouch + Online/UPI Tab + Reconcile Cleanup (`feature/rent-labour-pouch`):** Web + Android implementations & additive Supabase sync complete (100% Automatic Cash-Only Pouch Sweep + dedicated `Online / UPI` tab + Pure Cash Daily Cashbook); next: run Supabase SQL migration, merge/deploy Web & Android `feature/rent-labour-pouch` to `main` after confirmation, and install updated APK on phone
+- [x] **Rent & Labour Pouch + Online/UPI Tab + Reconcile Cleanup (`feature/rent-labour-pouch` → `main`):** Supabase SQL migration verified live, Web + Android merged to `main`, Web deployed to Vercel, and `v1.1` `app-debug.apk` built; install updated APK on Mother's phone next
 - [ ] **Ship signed Android Release APK** (export JSON backup from debug build first before switching to release-signed build)
 
 ---
