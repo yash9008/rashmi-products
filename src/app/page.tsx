@@ -13,8 +13,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { MonthlyStatementView } from "@/components/MonthlyStatementView";
 import { OnlineMetricStrip } from "@/components/OnlineMetricStrip";
 import { PinGate } from "@/components/PinGate";
-import { PouchBar } from "@/components/PouchBar";
-import { PouchSettlementSheet } from "@/components/PouchSettlementSheet";
 import { ReconcileSheet } from "@/components/ReconcileSheet";
 import { TopBar } from "@/components/TopBar";
 import {
@@ -27,10 +25,8 @@ import {
   computeAllDaySummaries,
   computeMonthlyStatement,
   computePeriodStatement,
-  computePouchDayStatus,
   createBlankDayRecord,
   listAvailableMonths,
-  listPendingPouchSettlements,
 } from "@/lib/accounting";
 import {
   formatCompactRangeLabel,
@@ -83,7 +79,6 @@ import {
   type LedgerEntry,
   type LedgerStore,
   type PaymentMode,
-  type PouchSettlement,
   type ProductItem,
   type UdhariOrder,
   type UdhariPayment,
@@ -155,9 +150,6 @@ export default function DailyCashTallyPage() {
   const [reconcileFocus, setReconcileFocus] = React.useState<
     "opening" | "added" | "deposited" | null
   >(null);
-  const [settlePouchMonth, setSettlePouchMonth] = React.useState<string | null>(
-    null
-  );
 
   const incomeInputRef = React.useRef<HTMLInputElement>(null);
   const expenseInputRef = React.useRef<HTMLInputElement>(null);
@@ -265,7 +257,6 @@ export default function DailyCashTallyPage() {
               data.changes.products.length > 0 ||
               data.changes.udhariOrders.length > 0 ||
               data.changes.udhariPayments.length > 0 ||
-              (data.changes.pouchSettlements?.length ?? 0) > 0 ||
               data.changes.settings !== null;
 
             if (hasChanges) {
@@ -639,8 +630,6 @@ export default function DailyCashTallyPage() {
             d.expenseCount > 0 ||
             d.cashAdded > 0 ||
             d.cashDeposited > 0 ||
-            d.pouchSaved > 0 ||
-            d.pouchDrawerAdjustment !== 0 ||
             d.openingSource === "manual" ||
             d.actualCashCount !== null
         )
@@ -668,21 +657,6 @@ export default function DailyCashTallyPage() {
       net: Math.round((roundedIncome - roundedExpenses) * 100) / 100,
     };
   }, [allSummaries, selectedYearMonth]);
-
-  const pouchStatus = React.useMemo(
-    () => computePouchDayStatus(selectedDate, store),
-    [selectedDate, store]
-  );
-
-  const pendingPouchSettlements = React.useMemo(
-    () => listPendingPouchSettlements(store, selectedDate),
-    [store, selectedDate]
-  );
-
-  const settleSheetStatus = React.useMemo(() => {
-    if (!settlePouchMonth) return null;
-    return computePouchDayStatus(`${settlePouchMonth}-28`, store);
-  }, [settlePouchMonth, store]);
 
   const udhariSummaries = React.useMemo(
     () =>
@@ -1428,65 +1402,12 @@ export default function DailyCashTallyPage() {
           cashAddedSource: updatedDay.cashAddedSource,
           cashDeposited: updatedDay.cashDeposited,
           cashDepositedTarget: updatedDay.cashDepositedTarget,
-          pouchSaved: updatedDay.pouchSaved ?? null,
           actualCashCount: updatedDay.actualCashCount,
           note: updatedDay.note,
         }),
       ],
       { debounceMs: opts?.debounceMs ?? 250 }
     );
-  };
-
-  const handleUpdatePouchSettings = ({
-    dailyTarget,
-    startDate,
-  }: {
-    dailyTarget: number;
-    startDate: string;
-  }) => {
-    commitMutation(
-      (prev) => ({
-        ...prev,
-        pouchDailyTarget: dailyTarget,
-        pouchStartDate: startDate,
-      }),
-      [
-        createSyncOp("update_settings", {
-          pouchDailyTarget: dailyTarget,
-          pouchStartDate: startDate,
-        }),
-      ]
-    );
-    toast.success("Updated pouch settings");
-  };
-
-  const handleSavePouchSettlement = (settlement: PouchSettlement) => {
-    commitMutation(
-      (prev) => ({
-        ...prev,
-        pouchSettlements: {
-          ...(prev.pouchSettlements ?? {}),
-          [settlement.yearMonth]: settlement,
-        },
-      }),
-      [createSyncOp("upsert_pouch_settlement", { settlement })]
-    );
-    toast.success(`Settled ${formatMonthShort(settlement.yearMonth)} pouch`);
-  };
-
-  const handleDeletePouchSettlement = (yearMonth: string) => {
-    commitMutation(
-      (prev) => {
-        const nextSettlements = { ...(prev.pouchSettlements ?? {}) };
-        delete nextSettlements[yearMonth];
-        return {
-          ...prev,
-          pouchSettlements: nextSettlements,
-        };
-      },
-      [createSyncOp("delete_pouch_settlement", { yearMonth })]
-    );
-    toast(`Removed ${formatMonthShort(yearMonth)} pouch settlement`);
   };
 
   const handleChangeCashBoxMode = (cashBoxMode: CashBoxMode) => {
@@ -1721,13 +1642,6 @@ export default function DailyCashTallyPage() {
               onOpenReconcile={(target) => openReconcile(target ?? null)}
               viewModeSlot={ledgerViewToggle}
             />
-            <PouchBar
-              selectedDate={selectedDate}
-              pouchStatus={pouchStatus}
-              pendingSettlements={pendingPouchSettlements}
-              onUpdatePouchSettings={handleUpdatePouchSettings}
-              onOpenSettlePouch={setSettlePouchMonth}
-            />
             <LedgerWorkspace
               key="daily-cash"
               fixedMode="cash"
@@ -1827,7 +1741,6 @@ export default function DailyCashTallyPage() {
                 setActiveView("daily");
               }}
               onOpenUdhari={() => setActiveView("udhari")}
-              onOpenSettlePouch={setSettlePouchMonth}
             />
           </main>
         )}
@@ -1879,17 +1792,6 @@ export default function DailyCashTallyPage() {
             note: note.trim() ? note : undefined,
           }))
         }
-      />
-
-      <PouchSettlementSheet
-        yearMonth={settlePouchMonth}
-        onClose={() => setSettlePouchMonth(null)}
-        savedTotal={settleSheetStatus?.savedTotalThisMonth ?? 0}
-        rolledInFromPrevMonth={settleSheetStatus?.rolledInFromPrevMonth ?? 0}
-        existingSettlement={settleSheetStatus?.settlement ?? null}
-        defaultSettledDate={todayISO || selectedDate}
-        onSaveSettlement={handleSavePouchSettlement}
-        onDeleteSettlement={handleDeletePouchSettlement}
       />
     </div>
   );

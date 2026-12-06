@@ -767,7 +767,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
   return {
     version: 1,
     ...(maxClientTs > 0 ? { updatedAt: maxClientTs } : {}),
-    cashBoxMode: settings?.cashBoxMode ?? "monthly-reset",
+    cashBoxMode: settings?.cashBoxMode ?? "continuous",
     pouchDailyTarget: settings?.pouchDailyTarget ?? DEFAULT_POUCH_DAILY_TARGET,
     pouchStartDate: settings?.pouchStartDate ?? DEFAULT_POUCH_START_DATE,
     pouchSettlements: activeSettlements,

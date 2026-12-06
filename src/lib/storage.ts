@@ -12,7 +12,7 @@ import {
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
 export const STORAGE_SYNC_KEY = "rojmel.ledger.sync.v1";
-export const DEFAULT_POUCH_DAILY_TARGET = 3000;
+export const DEFAULT_POUCH_DAILY_TARGET = 0;
 export const DEFAULT_POUCH_START_DATE = "2026-12-01";
 
 export interface LedgerSyncMeta {
@@ -85,7 +85,7 @@ function cloneDefaultProducts(): ProductItem[] {
 export function createSampleStore(): LedgerStore {
   return {
     version: 1,
-    cashBoxMode: "monthly-reset",
+    cashBoxMode: "continuous",
     pouchDailyTarget: DEFAULT_POUCH_DAILY_TARGET,
     pouchStartDate: DEFAULT_POUCH_START_DATE,
     pouchSettlements: {},
@@ -216,7 +216,7 @@ export function createSampleStore(): LedgerStore {
 export function createEmptyStore(): LedgerStore {
   return {
     version: 1,
-    cashBoxMode: "monthly-reset",
+    cashBoxMode: "continuous",
     pouchDailyTarget: DEFAULT_POUCH_DAILY_TARGET,
     pouchStartDate: DEFAULT_POUCH_START_DATE,
     pouchSettlements: {},
@@ -566,7 +566,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
       candidate.cashBoxMode === "continuous" ||
       candidate.cashBoxMode === "monthly-reset"
         ? candidate.cashBoxMode
-        : "monthly-reset",
+        : "continuous",
     pouchDailyTarget,
     pouchStartDate,
     pouchSettlements,

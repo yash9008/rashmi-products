@@ -24,34 +24,6 @@ export interface PouchSettlement {
   createdAt: string;
 }
 
-export interface PouchDayStatus {
-  yearMonth: string;
-  dailyTarget: number;
-  startDate: string;
-  isEligibleDate: boolean;
-  monthTarget: number;
-  rolledInFromPrevMonth: number;
-  savedBeforeDate: number;
-  savedToday: number;
-  isManualOverride: boolean;
-  autoSweepAmount: number;
-  availableCashBeforePouch: number;
-  savedThroughDate: number;
-  savedTotalThisMonth: number;
-  targetToDate: number;
-  dueToday: number;
-  remainingDueToday: number;
-  isMonthSettled: boolean;
-  settlement: PouchSettlement | null;
-}
-
-export interface PendingPouchSettlement {
-  yearMonth: string;
-  savedTotal: number;
-  rolledInFromPrevMonth: number;
-  monthTarget: number;
-}
-
 export type ProductUnit = "pkt" | "pc";
 
 export interface ProductItem {
@@ -166,12 +138,6 @@ export interface DaySummary {
   upiExpenses: number;
   totalExpenses: number;
   operatingNet: number;
-  pouchSaved: number;
-  pouchAutoAmount: number;
-  isPouchManual: boolean;
-  availableCashBeforePouch: number;
-  pouchReserveApplied: number;
-  pouchDrawerAdjustment: number;
   dayNet: number;
   cashDayNet: number;
   upiNet: number;
@@ -234,19 +200,6 @@ export interface MonthlyStatement {
   operatingProfit: number;
   totalExpenses: number;
   netProfit: number;
-  pouchDailyTarget: number;
-  pouchAccruedReserve: number;
-  pouchActualRent: number;
-  pouchActualLabour: number;
-  pouchActualOther: number;
-  pouchActualTotal: number;
-  pouchExpenseApplied: number;
-  pouchIsSettled: boolean;
-  pouchSettlement: PouchSettlement | null;
-  totalPouchSaved: number;
-  pouchRolledIn: number;
-  pouchMonthTarget: number;
-  pouchDrawerAdjustment: number;
   profitMarginPercent: number | null;
   avgDailyIncome: number;
   bestDay: DaySummary | null;

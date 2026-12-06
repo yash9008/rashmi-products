@@ -755,7 +755,7 @@ async function applySupabaseOperation(
 
       const basePayload = {
         id: "default",
-        cash_box_mode: op.cashBoxMode ?? existing?.cash_box_mode ?? "monthly-reset",
+        cash_box_mode: op.cashBoxMode ?? existing?.cash_box_mode ?? "continuous",
         known_income_parties:
           op.knownIncomeParties ?? existing?.known_income_parties ?? [],
         known_expense_labels:
@@ -1223,7 +1223,7 @@ async function replaceStoreInSupabase(
     const { error } = await supabase.from("ledger_settings").upsert(
       {
         ...baseSettings,
-        pouch_daily_target: rows.settings.pouchDailyTarget ?? 3000,
+        pouch_daily_target: rows.settings.pouchDailyTarget ?? 0,
         pouch_start_date: rows.settings.pouchStartDate ?? "2026-12-01",
       },
       { onConflict: "id" }

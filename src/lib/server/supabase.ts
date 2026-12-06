@@ -314,7 +314,7 @@ export function dbToSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
     row.cash_box_mode === "continuous" ||
     row.cash_box_mode === "monthly-reset"
       ? row.cash_box_mode
-      : "monthly-reset";
+      : "continuous";
   const pouchDailyTarget = toOptionalNumber(row.pouch_daily_target);
   const pouchStartDate = toOptionalString(row.pouch_start_date);
   return {

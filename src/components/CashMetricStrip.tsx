@@ -44,11 +44,7 @@ export function CashMetricStrip({
     ? `Today · ${formatShortDate(summary.date)}`
     : formatDisplayDate(summary.date);
 
-  const operatingNetBeforePouch =
-    Math.round((summary.cashIncome - summary.cashExpenses) * 100) / 100;
-
   const adjustmentSummary = [
-    summary.pouchSaved > 0 ? `Pouch −${formatINR(summary.pouchSaved)}` : null,
     summary.cashAdded > 0 ? `Float +${formatINR(summary.cashAdded)}` : null,
     summary.cashDeposited > 0
       ? `Dep −${formatINR(summary.cashDeposited)}`
@@ -114,12 +110,20 @@ export function CashMetricStrip({
                   </button>
                 </div>
               </div>
-            ) : adjustmentSummary ? (
-              <span className="num-tabular text-xs text-muted-foreground">
-                {adjustmentSummary}
-              </span>
             ) : (
-              <span className="text-xs text-muted-foreground">In drawer</span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                <span className="num-tabular text-muted-foreground">
+                  {adjustmentSummary || "In box"}
+                </span>
+                <span className="text-muted-foreground/50">·</span>
+                <button
+                  type="button"
+                  onClick={() => onOpenReconcile("deposited")}
+                  className="font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground"
+                >
+                  Deposit
+                </button>
+              </div>
             )}
           </div>
 
@@ -144,11 +148,6 @@ export function CashMetricStrip({
                 ))}
               <CurrencyAmount value={summary.cashDayNet} signed />
             </span>
-            {summary.pouchReserveApplied > 0 && (
-              <span className="num-tabular whitespace-nowrap text-[11px] text-muted-foreground">
-                Incl. −{formatINR(summary.pouchReserveApplied)} pouch
-              </span>
-            )}
           </div>
         </div>
 
@@ -235,9 +234,19 @@ export function CashMetricStrip({
               </button>
             </div>
           ) : (
-            <span className="num-tabular text-xs text-muted-foreground">
-              {adjustmentSummary || "Physical cash in drawer"}
-            </span>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+              <span className="num-tabular text-muted-foreground">
+                {adjustmentSummary || "Physical cash in box"}
+              </span>
+              <span className="text-muted-foreground/50">·</span>
+              <button
+                type="button"
+                onClick={() => onOpenReconcile("deposited")}
+                className="whitespace-nowrap font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+              >
+                Deposit to Bank/Safe
+              </button>
+            </div>
           )}
         </div>
 
@@ -318,9 +327,7 @@ export function CashMetricStrip({
             <CurrencyAmount value={summary.cashDayNet} signed />
           </span>
           <span className="num-tabular text-xs text-muted-foreground">
-            {summary.pouchReserveApplied > 0
-              ? `Cash ${formatINR(operatingNetBeforePouch, { signed: true })} · Pouch −${formatINR(summary.pouchReserveApplied)}`
-              : "Pure cash P&L"}
+            Pure cash P&amp;L
           </span>
         </div>
       </div>

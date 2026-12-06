@@ -213,8 +213,8 @@ function ReconcileSheetInner({
                 onValueChange={(vals) => {
                   const next = vals[vals.length - 1];
                   if (
-                    next === "monthly-reset" ||
                     next === "continuous" ||
+                    next === "monthly-reset" ||
                     next === "daily-zero"
                   ) {
                     onChangeCashBoxMode(next);
@@ -225,16 +225,16 @@ function ReconcileSheetInner({
                 aria-label="Cash box mode"
               >
                 <ToggleGroupItem
-                  value="monthly-reset"
-                  className="h-7 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  Monthly
-                </ToggleGroupItem>
-                <ToggleGroupItem
                   value="continuous"
                   className="h-7 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
                 >
                   Continuous
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="monthly-reset"
+                  className="h-7 rounded-md border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Monthly
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="daily-zero"
@@ -245,10 +245,10 @@ function ReconcileSheetInner({
               </ToggleGroup>
             </div>
             <p className="text-xs text-muted-foreground">
-              {cashBoxMode === "monthly-reset"
-                ? "Carries Closing Cash day-to-day within the month, and resets Opening Cash to ₹0 on the 1st of every month."
-                : cashBoxMode === "continuous"
-                  ? "Today's Net resets to ₹0 daily, while yesterday's Closing Cash carries forward across months."
+              {cashBoxMode === "continuous"
+                ? "Today's Net resets to ₹0 daily, while yesterday's Closing Cash carries forward continuously across months."
+                : cashBoxMode === "monthly-reset"
+                  ? "Carries Closing Cash day-to-day within the month, and resets Opening Cash to ₹0 on the 1st of every month."
                   : "Both Today's Net and Opening Cash start fresh from ₹0 every morning."}
             </p>
           </div>
@@ -381,7 +381,7 @@ function ReconcileSheetInner({
                   htmlFor="sheet-cash-deposited"
                   className="text-xs font-medium text-foreground"
                 >
-                  Cash Out / Deposited
+                  Deposit to Bank / Safe
                 </label>
                 <span className="text-[11px] text-muted-foreground">
                   Excluded from business expenses
@@ -415,8 +415,8 @@ function ReconcileSheetInner({
                 onValueChange={(vals) => {
                   const next = vals[vals.length - 1];
                   if (
-                    next === "owner" ||
                     next === "bank" ||
+                    next === "owner" ||
                     next === "reimburse"
                   ) {
                     onSetCashDepositedTarget(next);
@@ -427,16 +427,16 @@ function ReconcileSheetInner({
                 aria-label="Cash deposited target"
               >
                 <ToggleGroupItem
-                  value="owner"
-                  className="h-6.5 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                >
-                  Handed Over
-                </ToggleGroupItem>
-                <ToggleGroupItem
                   value="bank"
                   className="h-6.5 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
                 >
-                  Bank
+                  Bank / Safe
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="owner"
+                  className="h-6.5 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                >
+                  Owner Draw
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="reimburse"
@@ -490,39 +490,16 @@ function ReconcileSheetInner({
             {summary.cashDeposited > 0 && (
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">
-                  − Cash out (
+                  − Deposit (
                   {summary.cashDepositedTarget === "bank"
-                    ? "Bank"
+                    ? "Bank / Safe"
                     : summary.cashDepositedTarget === "reimburse"
                       ? "Reimburse Me"
-                      : "Handed Over"}
+                      : "Owner Draw"}
                   )
                 </span>
                 <CurrencyAmount
                   value={summary.cashDeposited}
-                  className="font-medium text-foreground"
-                />
-              </div>
-            )}
-            {summary.pouchSaved > 0 && (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">
-                  − Auto-swept to Pouch
-                </span>
-                <CurrencyAmount
-                  value={summary.pouchSaved}
-                  className="font-medium text-foreground"
-                />
-              </div>
-            )}
-            {summary.pouchDrawerAdjustment !== 0 && (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">
-                  Pouch settlement adj.
-                </span>
-                <CurrencyAmount
-                  value={summary.pouchDrawerAdjustment}
-                  signed
                   className="font-medium text-foreground"
                 />
               </div>
