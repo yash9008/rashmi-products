@@ -2,14 +2,14 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (`feature/remove-pouch` → `main` / `origin/main`, Web + Android `v1.3`)
-- **Removed Rent & Labour Pouch (Web `c3b2f0a` + Android `0ab35bf`):** Deleted `PouchBar` / `PouchSettlementSheet` / `PouchBarCard`, stripped daily `₹3,000` reserve & settlement logic from `accounting.ts`, `AccountingEngine.kt`, `CashMetricStrip`, `MonthlyStatementView`, `StatementsScreen`, and `StatementPdfExporter`, while keeping dormant Supabase & Room v3 sync columns intact for zero-downtime backward compatibility.
-- **2-Place Cash System & Deploy:** Switched default `cashBoxMode` from `"monthly-reset"` to `"continuous"`, reordered `Cash Box Mode` to `Continuous | Monthly | Fresh ₹0`, relabeled deposits to `Deposit to Bank / Safe` (`Bank / Safe | Owner Draw | Reimburse Me`, defaulting to `"bank"`), added quick `Deposit` links under `Closing cash`, updated `PRODUCT.md`, `DESIGN.md`, `PLAN.md`, and `HANDOVER.md`, and pushed Web `main` (`1bcda00`) to GitHub/Vercel.
+## Done This Session (`feature/fix-rupee-truncation` → Android `main` `7b615c9`)
+- **Fixed Android `RupeeText` Premature Ellipsis Truncation (`7b615c9`):** Updated `RupeeText.kt` to default `letterSpacing` to `TextUnit.Unspecified` (with a negative-value guard), use relative `.em` sizing for `sign`/`₹` spans, and set `softWrap = maxLines > 1` with `TextOverflow.Clip` so Android `StaticLayout` no longer truncates multi-digit rupee figures (`−₹3...`, `−₹1,7...`, `₹18,4...`).
+- **Cleaned Up Call Sites & Verified:** Removed explicit negative `letterSpacing` overrides across `CashbookScreen.kt`, `OnlineScreen.kt` (also balanced left hero `Column` with `Modifier.weight(1f)`), `StatementsScreen.kt`, and `UdhariScreen.kt`. Verified with `./gradlew testDebugUnitTest lint assembleDebug` (`21/21` unit tests, `0` lint errors) and visually verified all 4 tabs on `medium_phone` emulator (API 36).
 
 ## Current State & Bugs
-- **No known bugs.** Both repos merged cleanly into `main`.
+- **No known bugs.** Android fix merged cleanly into `main` (`7b615c9`); Web repo untouched (`CurrencyAmount.tsx` unaffected).
 - **Web (`main` / `origin/main`):** Pushed to GitHub/Vercel (`https://rashmi-products.vercel.app`), verified (`tsc`, `eslint`, `next build` clean).
-- **Android (`main`, `v1.3`, `versionCode = 4`):** Verified (`21/21` unit tests, `0` lint errors) with non-destructive Room v3 APK at `/Users/yashsawant/Documents/Projects/rashmi-products-android/app/build/outputs/apk/debug/app-debug.apk`.
+- **Android (`main`, `7b615c9`, `v1.3`, `versionCode = 4`):** Verified (`21/21` unit tests, `0` lint errors, emulator visual sign-off) with updated non-destructive Room v3 APK at `/Users/yashsawant/Documents/Projects/rashmi-products-android/app/build/outputs/apk/debug/app-debug.apk`.
 - **Cloud Sync Note:** Live Supabase settings still hold `"monthly-reset"` until tapped once (`Adjust → Continuous`) on any synced device.
 
 ## Locked Decisions (Do Not Override in New Sessions)
@@ -20,5 +20,5 @@
 - **Devices & Boundaries:** Web on iPhone/Mac; native Android for Mother; **no Android `NotificationListenerService` GPay scraping**; multi-branch `भिडे` dispatch matrix deferred to Phase 2.
 
 ## Exact Next Step
-1. Install the updated `v1.3` `app-debug.apk` on Mother's Android phone, switch `Adjust → Continuous` once on any device so Cloud Sync updates all devices, and verify live sync across Android, iPhone, and Mac.
+1. Install the updated `app-debug.apk` (`7b615c9`) on Mother's Android phone, switch `Adjust → Continuous` once on any device so Cloud Sync updates all devices, and verify live sync across Android, iPhone, and Mac.
 2. Collect ongoing field feedback and prepare signed Android Release APK (export JSON backup first before switching).
