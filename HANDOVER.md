@@ -2,8 +2,8 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (`feature/statement-revamp` → `main`)
-- **5-Pillar Treasury-Grade Statements Revamp (`src/components/MonthlyStatementView.tsx`, `DayAuditSheet.tsx`, `TopBar.tsx`, `accounting.ts`, `ledger.ts`, `page.tsx`):**
+## Done This Session (`feature/statement-revamp` → `main` / `origin/main`)
+- **5-Pillar Treasury-Grade Statements Revamp (`18c8884`, merged `016b234` & pushed to Vercel):**
   - Unboxed 4-column hairline KPI strip + `All Business | Cash | Online / UPI` scope switcher + dynamic period subtitle + conditional Attention Strip (`Filter exceptions →`).
   - 2-column Treasury Row: itemized Cash Reconciliation waterfall (`Deposited to Bank / Safe`, `Owner Draw`, `Reimbursed to Pocket`, count variance) paired with truthful `100% = Revenue` Allocation bar, clickable Settlement Rails (`Physical Cash` vs `Online / UPI`), and Udhari Credit Pulse.
   - Upgraded Daily Cashflow chart (`Daily Flow | Net Trend`, active-day `Avg/day` benchmark line, centered percentage X-axis ticks, anchored day popover with `Inspect day →`).
@@ -11,8 +11,8 @@
   - Audit-grade Daily Statement table (`Recorded | All | Exceptions`, honest scope-specific columns, sortable Date/Day Net, mobile cards), new right-edge `DayAuditSheet` on row click, 1-click Handoff Presets + UTF-8 CSV export in `TopBar`, and A4 Print letterhead + Handoff Sign-Off footer.
 
 ## Current State & Bugs
-- **No known bugs.** Merged cleanly into local `main` (ahead of `origin/main`; not pushed yet).
-- **Web (`main`):** Verified (`npx tsc --noEmit`, `npm run lint`, `npm run build`, `impeccable detect` clean, live desktop/mobile screenshots inspected).
+- **No known bugs.** Feature merged into `main` (`016b234`) and pushed to `origin/main` / Vercel (`https://rashmi-products.vercel.app`).
+- **Web (`main`):** Verified (`npx tsc --noEmit`, `npm run lint`, `npm run build`, `impeccable detect` clean, live desktop & mobile screenshots inspected).
 - **Android (`main`, `v1.3`, `versionCode = 4`):** Unchanged this session; debug APK at `/Users/yashsawant/Documents/Projects/rashmi-products-android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Locked Decisions (Do Not Override in New Sessions)
@@ -23,5 +23,5 @@
 - **Devices & Boundaries:** Web on iPhone/Mac; native Android for Mother; **no Android `NotificationListenerService` GPay scraping**; multi-branch `भिडे` dispatch matrix deferred to Phase 2.
 
 ## Exact Next Step
-1. Push `main` to `origin/main` when ready to deploy the revamped Statements page to Vercel.
-2. Optionally bring the same 5-pillar Statements parity (Channel Scope, itemized Cash Bridge, Expense MoM, Day Audit sheet) to Android `StatementsScreen`.
+1. Verify the revamped Statements tab live on `https://rashmi-products.vercel.app` (iPhone & Mac).
+2. Optionally port the 5-pillar Statements parity (Channel Scope, itemized Cash Bridge, Expense MoM, Day Audit sheet) to Android `StatementsScreen`, or prepare the signed Android Release APK.
