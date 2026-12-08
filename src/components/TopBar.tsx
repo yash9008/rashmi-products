@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   Menu,
   Printer,
   Search,
@@ -30,6 +31,10 @@ import {
   formatMonthYear,
   formatShortDate,
   getCurrentYearMonth,
+  getMonthDateBounds,
+  getTodayISO,
+  shiftDate,
+  shiftYearMonth,
 } from "@/lib/format";
 import { type AppView } from "@/components/AppSidebar";
 import {
@@ -62,6 +67,7 @@ interface TopBarProps {
   onSelectStatementMonth: (yearMonth: string) => void;
   onShiftStatementMonth: (delta: number) => void;
   onSelectCustomRange: (startDate: string, endDate: string) => void;
+  onExportStatementCSV?: () => void;
 }
 
 export function TopBar({
@@ -88,6 +94,7 @@ export function TopBar({
   onSelectStatementMonth,
   onShiftStatementMonth,
   onSelectCustomRange,
+  onExportStatementCSV,
 }: TopBarProps) {
   const [dateOpen, setDateOpen] = React.useState(false);
   const [periodOpen, setPeriodOpen] = React.useState(false);
@@ -144,6 +151,38 @@ export function TopBar({
       b.yearMonth.localeCompare(a.yearMonth)
     );
   }, [availableMonths, todayISO]);
+
+  // Quick handoff presets anchor on today (falling back to the latest recorded
+  // month end, then the real system date) so one tap jumps to the right window.
+  const presetAnchor = React.useMemo(() => {
+    if (todayISO) return todayISO;
+    const latestMonth = availableMonths
+      .map((item) => item.yearMonth)
+      .sort((a, b) => b.localeCompare(a))[0];
+    if (latestMonth) return getMonthDateBounds(latestMonth).endDate;
+    return getTodayISO();
+  }, [todayISO, availableMonths]);
+
+  const presetCurrentYM = getCurrentYearMonth(todayISO || presetAnchor);
+
+  const quickPresets: Array<{ label: string; apply: () => void }> = [
+    {
+      label: "This Month",
+      apply: () => onSelectStatementMonth(presetCurrentYM),
+    },
+    {
+      label: "Last 3 Days",
+      apply: () => onSelectCustomRange(shiftDate(presetAnchor, -2), presetAnchor),
+    },
+    {
+      label: "Last 7 Days",
+      apply: () => onSelectCustomRange(shiftDate(presetAnchor, -6), presetAnchor),
+    },
+    {
+      label: "Last Month",
+      apply: () => onSelectStatementMonth(shiftYearMonth(presetCurrentYM, -1)),
+    },
+  ];
 
   const statusMeta =
     statementStatus === "mtd"
@@ -214,6 +253,24 @@ export function TopBar({
           }
         />
         <PopoverContent align="end" className="w-72 p-2.5">
+          <div className="grid grid-cols-2 gap-1.5 pb-0.5">
+            {quickPresets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  preset.apply();
+                  setPeriodOpen(false);
+                }}
+                className="rounded-lg border border-border bg-card px-2 py-1.5 text-left text-xs font-medium text-body-ink transition-colors hover:bg-surface-warm hover:text-foreground"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <Separator className="my-1.5" />
+
           <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
             <span className="text-xs font-semibold text-foreground">
               Statement Period
@@ -438,7 +495,8 @@ export function TopBar({
           ) : (
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate text-[13px] font-medium text-muted-foreground">
-                Financial Statements
+                <span className="sm:hidden">Statements</span>
+                <span className="hidden sm:inline">Financial Statements</span>
               </span>
               <span
                 className={cn(
@@ -591,6 +649,24 @@ export function TopBar({
               />
               <span>Print</span>
             </Button>
+
+            {onExportStatementCSV && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onExportStatementCSV}
+                aria-label="Export statement as CSV"
+                className="h-8 px-2.5 text-xs font-medium text-foreground"
+              >
+                <Download
+                  data-icon="inline-start"
+                  strokeWidth={1.6}
+                  className="text-muted-foreground"
+                />
+                <span>CSV</span>
+              </Button>
+            )}
           </div>
         )}
 
