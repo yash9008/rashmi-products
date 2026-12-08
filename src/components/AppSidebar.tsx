@@ -12,14 +12,17 @@ import {
   HandCoins,
   HardDrive,
   Lock,
+  Moon,
   QrCode,
   RefreshCw,
   RotateCcw,
+  Sun,
   Trash2,
   Upload,
 } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { useTheme } from "@/components/ThemeProvider";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -72,6 +75,12 @@ function formatSyncTime(ts: number | null): string {
   }
 }
 
+const sectionLabelClass =
+  "px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]";
+
+const railUtilityClass =
+  "flex w-full shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-normal text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75 [&_svg:not([class*='size-'])]:size-3.5";
+
 function SidebarBody({
   activeView,
   onChangeView,
@@ -96,6 +105,7 @@ function SidebarBody({
   onNavigate,
 }: SidebarBodyProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const { isDark, toggleTheme } = useTheme();
   const [syncOpen, setSyncOpen] = React.useState(false);
   const [backupOpen, setBackupOpen] = React.useState(false);
   const [confirmAction, setConfirmAction] = React.useState<
@@ -110,7 +120,7 @@ function SidebarBody({
           <RefreshCw
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="animate-spin text-muted-foreground"
+            className="animate-spin text-[#94A3B8]"
           />
         ),
       };
@@ -122,7 +132,7 @@ function SidebarBody({
           <AlertCircle
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="text-expense"
+            className="text-rose-400"
           />
         ),
       };
@@ -135,7 +145,7 @@ function SidebarBody({
           <CloudOff
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="text-udhari"
+            className="text-amber-400"
           />
         ),
       };
@@ -147,7 +157,7 @@ function SidebarBody({
           <HardDrive
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="text-muted-foreground"
+            className="text-[#94A3B8]"
           />
         ),
       };
@@ -158,7 +168,7 @@ function SidebarBody({
         <Cloud
           data-icon="inline-start"
           strokeWidth={1.6}
-          className="text-income"
+          className="text-emerald-400"
         />
       ),
     };
@@ -169,32 +179,40 @@ function SidebarBody({
 
   const navItemClass = (isActive: boolean) =>
     cn(
-      "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-[13px] transition-colors",
+      "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75",
       isActive
-        ? "border-border bg-card font-medium text-foreground"
-        : "border-transparent font-normal text-body-ink hover:bg-foreground/[0.035] hover:text-foreground"
+        ? "bg-primary font-medium text-primary-foreground shadow-xs"
+        : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     );
+
+  const navIconClass = (isActive: boolean) =>
+    cn("size-4 shrink-0", isActive ? "text-primary-foreground" : "text-[#94A3B8]");
 
   return (
     <div className="flex h-full flex-col justify-between bg-sidebar text-sidebar-foreground">
       <div className="flex flex-col gap-5 px-3 py-4">
         {/* Brand */}
         <div className="flex items-center gap-2.5 px-2">
-          <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
-            <BookOpen className="size-3.5" strokeWidth={1.75} />
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
+            <BookOpen className="size-4" strokeWidth={1.9} />
           </div>
           <div className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+            <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-white">
               Rashmi Products
             </span>
-            <span className="truncate text-[11px] font-normal text-muted-foreground">
+            <span className="truncate text-[11px] font-normal text-[#94A3B8]">
               Daily Cash Tally
             </span>
           </div>
         </div>
 
         {/* Primary Navigation */}
-        <nav aria-label="Primary navigation" className="flex flex-col gap-0.5">
+        <nav
+          aria-label="Primary navigation"
+          className="flex flex-col gap-0.5"
+        >
+          <span className={cn(sectionLabelClass, "pb-1.5")}>Menu</span>
+
           <button
             type="button"
             onClick={() => {
@@ -205,12 +223,7 @@ function SidebarBody({
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <BookOpen
-                className={cn(
-                  "size-4 shrink-0",
-                  activeView === "daily"
-                    ? "text-foreground"
-                    : "text-muted-foreground"
-                )}
+                className={navIconClass(activeView === "daily")}
                 strokeWidth={1.6}
               />
               <span>Daily Cashbook</span>
@@ -227,12 +240,7 @@ function SidebarBody({
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <QrCode
-                className={cn(
-                  "size-4 shrink-0",
-                  activeView === "online"
-                    ? "text-foreground"
-                    : "text-muted-foreground"
-                )}
+                className={navIconClass(activeView === "online")}
                 strokeWidth={1.6}
               />
               <span>Online / UPI</span>
@@ -243,7 +251,11 @@ function SidebarBody({
                 signed
                 className={cn(
                   "shrink-0 text-xs font-normal",
-                  monthUpiNet > 0 ? "text-income" : "text-muted-foreground"
+                  activeView === "online"
+                    ? "text-primary-foreground"
+                    : monthUpiNet > 0
+                      ? "text-emerald-400"
+                      : "text-rose-400"
                 )}
               />
             )}
@@ -259,12 +271,7 @@ function SidebarBody({
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <HandCoins
-                className={cn(
-                  "size-4 shrink-0",
-                  activeView === "udhari"
-                    ? "text-foreground"
-                    : "text-muted-foreground"
-                )}
+                className={navIconClass(activeView === "udhari")}
                 strokeWidth={1.6}
               />
               <span>Udhari</span>
@@ -272,7 +279,10 @@ function SidebarBody({
             {totalUdhariPending > 0 && (
               <CurrencyAmount
                 value={totalUdhariPending}
-                className="shrink-0 text-xs font-medium text-udhari"
+                className={cn(
+                  "shrink-0 text-xs font-medium",
+                  activeView === "udhari" ? "text-primary-foreground" : "text-amber-400"
+                )}
               />
             )}
           </button>
@@ -287,17 +297,19 @@ function SidebarBody({
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <BarChart3
-                className={cn(
-                  "size-4 shrink-0",
-                  activeView === "statements"
-                    ? "text-foreground"
-                    : "text-muted-foreground"
-                )}
+                className={navIconClass(activeView === "statements")}
                 strokeWidth={1.6}
               />
               <span>Statements</span>
             </span>
-            <span className="num-tabular shrink-0 whitespace-nowrap text-xs font-normal text-muted-foreground">
+            <span
+              className={cn(
+                "num-tabular shrink-0 whitespace-nowrap text-xs font-normal",
+                activeView === "statements"
+                  ? "text-primary-foreground"
+                  : "text-[#94A3B8]"
+              )}
+            >
               {statementBadgeLabel}
             </span>
           </button>
@@ -306,9 +318,9 @@ function SidebarBody({
         {/* Contextual Days List (Daily & Online only) */}
         {(activeView === "daily" || activeView === "online") && (
           <div className="flex flex-col gap-1 border-t border-sidebar-border/80 pt-4">
-            <div className="flex items-center justify-between px-2.5 pb-1">
-              <span className="text-xs font-medium text-muted-foreground">
-                {activeView === "online" ? "UPI Days" : "Days"}
+            <div className="flex items-center justify-between pb-1.5">
+              <span className={sectionLabelClass}>
+                {activeView === "online" ? "UPI Days" : "Recent Days"}
               </span>
             </div>
 
@@ -322,16 +334,16 @@ function SidebarBody({
                     onNavigate?.();
                   }}
                   className={cn(
-                    "flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                    "flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75",
                     selectedDate === todayISO
-                      ? "bg-foreground/[0.065] font-medium text-foreground"
-                      : "font-normal text-body-ink hover:bg-foreground/[0.035] hover:text-foreground"
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                      : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   )}
                 >
                   <span className="truncate">
                     {formatWeekdayShort(todayISO)} · Today
                   </span>
-                  <span className="num-tabular shrink-0 text-muted-foreground">
+                  <span className="num-tabular shrink-0 text-slate-300">
                     ₹0
                   </span>
                 </button>
@@ -354,10 +366,10 @@ function SidebarBody({
                       onNavigate?.();
                     }}
                     className={cn(
-                      "flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors",
+                      "flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75",
                       isSelected
-                        ? "bg-foreground/[0.065] font-medium text-foreground"
-                        : "font-normal text-body-ink hover:bg-foreground/[0.035] hover:text-foreground"
+                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                        : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     )}
                   >
                     <span className="truncate">
@@ -370,10 +382,10 @@ function SidebarBody({
                       className={cn(
                         "shrink-0 text-xs font-normal",
                         daySidebarNet > 0
-                          ? "text-income"
+                          ? "text-emerald-400"
                           : daySidebarNet < 0
-                            ? "text-expense/85"
-                            : "text-muted-foreground"
+                            ? "text-rose-400"
+                            : "text-slate-300"
                       )}
                     />
                   </button>
@@ -389,15 +401,10 @@ function SidebarBody({
         <Popover open={syncOpen} onOpenChange={setSyncOpen}>
           <PopoverTrigger
             render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start text-xs font-normal text-muted-foreground hover:text-foreground"
-              >
+              <button type="button" className={railUtilityClass}>
                 {syncDisplay.icon}
                 <span>{syncDisplay.label}</span>
-              </Button>
+              </button>
             }
           />
           <PopoverContent align="start" side="top" className="w-60 p-2.5">
@@ -469,15 +476,10 @@ function SidebarBody({
         >
           <PopoverTrigger
             render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start text-xs font-normal text-muted-foreground hover:text-foreground"
-              >
+              <button type="button" className={railUtilityClass}>
                 <DatabaseBackup data-icon="inline-start" strokeWidth={1.6} />
                 <span>Backup &amp; Data</span>
-              </Button>
+              </button>
             }
           />
           <PopoverContent align="start" side="top" className="w-60 p-2">
@@ -530,7 +532,7 @@ function SidebarBody({
                     <Button
                       type="button"
                       size="xs"
-                      className="bg-expense text-white hover:bg-expense/90"
+                      className="bg-expense text-white dark:text-background hover:bg-expense/90"
                       onClick={() => {
                         if (confirmAction === "clear") {
                           onClearAll();
@@ -586,6 +588,18 @@ function SidebarBody({
             />
           </PopoverContent>
         </Popover>
+
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+          className={railUtilityClass}
+        >
+          <Moon className="size-3.5 dark:hidden" strokeWidth={1.6} />
+          <Sun className="hidden size-3.5 dark:block" strokeWidth={1.6} />
+          <span className="dark:hidden">Dark mode</span>
+          <span className="hidden dark:inline">Light mode</span>
+        </button>
       </div>
     </div>
   );
@@ -630,7 +644,10 @@ export function AppSidebar({
       </aside>
 
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
-        <SheetContent side="left" className="w-[264px] p-0">
+        <SheetContent
+          side="left"
+          className="w-[264px] border-sidebar-border bg-sidebar p-0 [&_[data-slot=sheet-close]]:text-[#94A3B8] [&_[data-slot=sheet-close]]:hover:text-white"
+        >
           <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
           <SidebarBody
             {...props}
@@ -642,10 +659,10 @@ export function AppSidebar({
       {/* Mobile Native Bottom Tab Bar (< 768px) */}
       <nav
         aria-label="Mobile navigation"
-        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur-sm md:hidden"
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card dark:bg-surface-warm md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        <div className="grid h-14 grid-cols-4">
+        <div className="grid h-14 grid-cols-4 px-2">
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = props.activeView === tab.id;
@@ -658,23 +675,23 @@ export function AppSidebar({
                 className={cn(
                   "relative flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors",
                   isActive
-                    ? "font-medium text-foreground"
+                    ? "font-semibold text-primary"
                     : "font-normal text-muted-foreground"
                 )}
               >
                 <span
                   className={cn(
-                    "relative inline-flex items-center justify-center rounded-full px-3.5 py-0.5 transition-colors",
-                    isActive && "bg-foreground/[0.08]"
+                    "relative inline-flex items-center justify-center rounded-md px-3.5 py-1 transition-colors",
+                    isActive && "bg-primary-soft"
                   )}
                 >
                   <Icon
                     className="size-[18px]"
-                    strokeWidth={isActive ? 1.8 : 1.6}
+                    strokeWidth={isActive ? 1.9 : 1.6}
                   />
                   {tab.badgeDot && (
                     <span
-                      className="absolute top-0 right-2 size-1.5 rounded-full bg-udhari"
+                      className="absolute top-0.5 right-2.5 size-1.5 rounded-full bg-udhari"
                       aria-hidden="true"
                     />
                   )}

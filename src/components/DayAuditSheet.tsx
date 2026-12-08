@@ -76,8 +76,8 @@ function EntryRow({
           className={cn(
             "rounded-[6px] px-1.5 py-0.5 text-[10px] font-medium",
             entry.mode === "upi"
-              ? "bg-foreground/[0.055] text-muted-foreground"
-              : "bg-surface-warm text-body-ink"
+              ? "bg-primary-soft text-primary"
+              : "bg-muted text-muted-foreground"
           )}
         >
           {entry.mode === "upi" ? "UPI" : "Cash"}
@@ -139,10 +139,10 @@ export function DayAuditSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="flex h-full w-full flex-col gap-0 bg-card p-0 sm:max-w-[440px]"
+        className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 sm:max-w-[440px]"
       >
-        <SheetHeader className="border-b border-border px-5 py-4">
-          <SheetTitle className="text-base font-medium tracking-[-0.015em] text-foreground">
+        <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
+          <SheetTitle className="text-base font-semibold tracking-[-0.015em] text-foreground">
             {formatDisplayDate(summary.date)}
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
@@ -152,16 +152,25 @@ export function DayAuditSheet({
 
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
           {/* 3-column mini KPI strip */}
-          <div className="grid grid-cols-3 divide-x divide-border border-y border-border">
-            <div className="flex flex-col gap-0.5 pr-3 py-2.5">
-              <span className="text-[11px] font-normal text-muted-foreground">
+          <div className="grid grid-cols-3 gap-2">
+            <div
+              className={cn(
+                "metric-card flex flex-col gap-0.5 border-t-[2px] p-2.5",
+                summary.dayNet > 0
+                  ? "border-t-[#059669]"
+                  : summary.dayNet < 0
+                    ? "border-t-[#DC2626]"
+                    : "border-t-border"
+              )}
+            >
+              <span className="metric-label whitespace-nowrap text-[10px] sm:text-[11px]">
                 Day Net
               </span>
               <CurrencyAmount
                 value={summary.dayNet}
                 signed
                 className={cn(
-                  "text-[15px] font-medium tracking-[-0.01em]",
+                  "text-[14px] font-medium tracking-[-0.01em] sm:text-[15px]",
                   summary.dayNet > 0
                     ? "text-income"
                     : summary.dayNet < 0
@@ -177,14 +186,14 @@ export function DayAuditSheet({
               </span>
             </div>
 
-            <div className="flex flex-col gap-0.5 px-3 py-2.5">
-              <span className="text-[11px] font-normal text-muted-foreground">
-                Cash Closing
+            <div className="metric-card flex flex-col gap-0.5 border-t-[2px] border-t-primary p-2.5">
+              <span className="metric-label whitespace-nowrap text-[10px] sm:text-[11px]">
+                Cash close
               </span>
               <CurrencyAmount
                 value={summary.closingCash}
                 className={cn(
-                  "text-[15px] font-medium tracking-[-0.01em]",
+                  "text-[14px] font-medium tracking-[-0.01em] sm:text-[15px]",
                   summary.hasCashShortfall ? "text-expense" : "text-foreground"
                 )}
               />
@@ -193,20 +202,20 @@ export function DayAuditSheet({
               </span>
             </div>
 
-            <div className="flex flex-col gap-0.5 pl-3 py-2.5">
-              <span className="text-[11px] font-normal text-muted-foreground">
+            <div className="metric-card flex flex-col gap-0.5 border-t-[2px] border-t-[#059669] p-2.5">
+              <span className="metric-label whitespace-nowrap text-[10px] sm:text-[11px]">
                 UPI Net
               </span>
               <CurrencyAmount
                 value={summary.upiNet}
                 signed
                 className={cn(
-                  "text-[15px] font-medium tracking-[-0.01em]",
+                  "text-[14px] font-medium tracking-[-0.01em] sm:text-[15px]",
                   summary.upiNet > 0
                     ? "text-income"
                     : summary.upiNet < 0
                       ? "text-expense"
-                      : "text-muted-foreground"
+                      : "text-foreground"
                 )}
               />
               <span className="num-tabular text-[11px] text-muted-foreground">
@@ -306,7 +315,7 @@ export function DayAuditSheet({
                 No income recorded.
               </p>
             ) : (
-              <ul className="divide-y divide-border/60">
+              <ul className="divide-y divide-border">
                 {incomeEntries.map((entry) => (
                   <EntryRow key={entry.id} entry={entry} tone="income" />
                 ))}
@@ -328,7 +337,7 @@ export function DayAuditSheet({
                 No expenses recorded.
               </p>
             ) : (
-              <ul className="divide-y divide-border/60">
+              <ul className="divide-y divide-border">
                 {expenseEntries.map((entry) => (
                   <EntryRow key={entry.id} entry={entry} tone="expense" />
                 ))}
@@ -371,14 +380,14 @@ export function DayAuditSheet({
           )}
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-border bg-card px-5 py-3.5">
+        <div className="flex flex-col gap-2 border-t border-border bg-surface-warm px-5 py-3.5">
           <div className="flex items-center justify-between gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => onOpenChange(false)}
-              className="h-8 px-3 text-xs font-medium text-body-ink"
+              className="h-8 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
             >
               Close
             </Button>
@@ -389,7 +398,7 @@ export function DayAuditSheet({
                 variant="outline"
                 size="sm"
                 onClick={handleOpenOnline}
-                className="h-8 px-3 text-xs font-medium text-body-ink"
+                className="h-8 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
               >
                 <Landmark
                   data-icon="inline-start"

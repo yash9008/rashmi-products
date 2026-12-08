@@ -17,6 +17,15 @@ interface CashMetricStripProps {
   viewModeSlot?: React.ReactNode;
 }
 
+const metricLabelClass = "metric-label";
+
+const metricHelpClass = "num-tabular text-xs text-muted-foreground";
+
+const metricCardClass = "metric-card";
+
+const metricLinkClass =
+  "whitespace-nowrap font-medium text-primary hover:underline hover:underline-offset-2";
+
 export function CashMetricStrip({
   summary,
   todayISO,
@@ -58,14 +67,14 @@ export function CashMetricStrip({
       aria-label="Daily cash overview"
       className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4"
     >
-      {/* Page Title Row — calm, zero redundant tab repetition */}
+      {/* Page Title Row */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-2.5">
-          <h1 className="text-[22px] leading-tight font-medium tracking-[-0.02em] text-foreground sm:text-[24px]">
+          <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[24px]">
             {headingLabel}
           </h1>
           {isPastDay && (
-            <span className="rounded-full bg-foreground/[0.055] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            <span className="rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
               Past day
             </span>
           )}
@@ -74,175 +83,190 @@ export function CashMetricStrip({
         {viewModeSlot && <div className="shrink-0">{viewModeSlot}</div>}
       </div>
 
-      {/* Mobile Compact Unboxed Hero + 3-Cell Micro Strip */}
-      <div className="mt-3 sm:hidden">
-        <div className="flex items-start justify-between gap-3 pb-3">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-xs font-normal text-muted-foreground">
-              Closing cash
-            </span>
-            <CurrencyAmount
-              value={summary.closingCash}
-              variant="hero"
-              className={cn(
-                "text-[30px] leading-tight font-medium tracking-[-0.025em]",
-                summary.hasCashShortfall ? "text-expense" : "text-foreground"
-              )}
-            />
-            {summary.hasCashShortfall ? (
-              <div className="mt-1 flex flex-col gap-0.5 text-xs">
-                <span className="text-expense/90">Drawer shortfall</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenReconcile("opening")}
-                    className="font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground"
-                  >
-                    Set opening
-                  </button>
+      {/* Compact two-tier KPI cards below lg (640–1023px tablets stay readable) */}
+      <div className="mt-3 flex flex-col gap-2.5 lg:hidden">
+        <div
+          className={cn(
+            metricCardClass,
+            "border-l-[3px] border-l-primary p-3.5"
+          )}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className={metricLabelClass}>Closing cash</span>
+              <CurrencyAmount
+                value={summary.closingCash}
+                variant="hero"
+                className={cn(
+                  "text-[30px] leading-tight font-semibold tracking-[-0.025em]",
+                  summary.hasCashShortfall ? "text-expense" : "text-foreground"
+                )}
+              />
+              {summary.hasCashShortfall ? (
+                <div className="mt-1 flex flex-col gap-0.5 text-xs">
+                  <span className="font-medium text-expense">
+                    Drawer shortfall
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenReconcile("opening")}
+                      className={metricLinkClass}
+                    >
+                      Set opening
+                    </button>
+                    <span className="text-muted-foreground/60">·</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenReconcile("added")}
+                      className={metricLinkClass}
+                    >
+                      Add float
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                  <span className={metricHelpClass}>
+                    {adjustmentSummary || "In box"}
+                  </span>
                   <span className="text-muted-foreground/60">·</span>
                   <button
                     type="button"
-                    onClick={() => onOpenReconcile("added")}
-                    className="font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground"
+                    onClick={() => onOpenReconcile("deposited")}
+                    className={metricLinkClass}
                   >
-                    Add float
+                    Deposit
                   </button>
                 </div>
-              </div>
-            ) : (
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                <span className="num-tabular text-muted-foreground">
-                  {adjustmentSummary || "In box"}
-                </span>
-                <span className="text-muted-foreground/50">·</span>
-                <button
-                  type="button"
-                  onClick={() => onOpenReconcile("deposited")}
-                  className="font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground"
-                >
-                  Deposit
-                </button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
 
-          <div className="flex flex-col items-end gap-0.5 text-right">
-            <span className="text-xs font-normal text-muted-foreground">
-              {isViewingToday ? "Today's net" : "Day net"}
-            </span>
-            <span className="inline-flex items-center gap-1 text-[18px] leading-tight font-medium tracking-[-0.015em] text-foreground">
-              {summary.cashDayNet !== 0 &&
-                (summary.cashDayNet > 0 ? (
-                  <ArrowUpRight
-                    className="size-3.5 text-income"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <ArrowDownRight
-                    className="size-3.5 text-expense"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ))}
-              <CurrencyAmount value={summary.cashDayNet} signed />
-            </span>
+            <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+              <span className={metricLabelClass}>
+                {isViewingToday ? "Today's net" : "Day net"}
+              </span>
+              <span className="inline-flex items-center gap-1 text-[18px] leading-tight font-semibold tracking-[-0.015em] text-foreground">
+                {summary.cashDayNet !== 0 &&
+                  (summary.cashDayNet > 0 ? (
+                    <ArrowUpRight
+                      className="size-3.5 text-income"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ArrowDownRight
+                      className="size-3.5 text-expense"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  ))}
+                <CurrencyAmount value={summary.cashDayNet} signed />
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 divide-x divide-border/80 border-t border-border/80 pt-2.5">
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => onOpenReconcile("opening")}
-            className="flex flex-col gap-0.5 pr-2.5 text-left"
+            className={cn(
+              metricCardClass,
+              "flex min-w-0 flex-col gap-1 overflow-hidden border-l-[3px] border-l-muted-foreground/40 p-2.5 text-left transition-colors hover:bg-surface-warm"
+            )}
           >
-            <span className="text-xs font-normal text-muted-foreground">
-              Opening
-            </span>
+            <span className={metricLabelClass}>Opening</span>
             <CurrencyAmount
               value={summary.openingCash}
-              className="text-[15px] font-medium text-foreground"
+              className="min-w-0 truncate text-[14px] font-semibold text-foreground"
             />
           </button>
 
-          <div className="flex flex-col gap-0.5 px-2.5">
-            <span className="text-xs font-normal text-muted-foreground">
-              Cash in
-            </span>
+          <div
+            className={cn(
+              metricCardClass,
+              "flex min-w-0 flex-col gap-1 overflow-hidden border-l-[3px] border-l-[#059669] p-2.5"
+            )}
+          >
+            <span className={metricLabelClass}>Cash in</span>
             <CurrencyAmount
               value={summary.cashIncome}
               className={cn(
-                "text-[15px] font-medium",
+                "min-w-0 truncate text-[14px] font-semibold",
                 summary.cashIncome > 0 ? "text-income" : "text-muted-foreground"
               )}
             />
           </div>
 
-          <div className="flex flex-col gap-0.5 pl-2.5">
-            <span className="text-xs font-normal text-muted-foreground">
-              Cash out
-            </span>
+          <div
+            className={cn(
+              metricCardClass,
+              "flex min-w-0 flex-col gap-1 overflow-hidden border-l-[3px] border-l-[#DC2626] p-2.5"
+            )}
+          >
+            <span className={metricLabelClass}>Cash out</span>
             <CurrencyAmount
               value={summary.cashExpenses}
               className={cn(
-                "text-[15px] font-medium",
-                summary.cashExpenses > 0
-                  ? "text-foreground"
-                  : "text-muted-foreground"
+                "min-w-0 truncate text-[14px] font-semibold",
+                summary.cashExpenses > 0 ? "text-expense" : "text-muted-foreground"
               )}
             />
           </div>
         </div>
       </div>
 
-      {/* Desktop Unboxed Mercury-Style Metric Strip: Unified Top Label & Bottom Caption Baselines */}
-      <div className="mt-4 hidden border-b border-border/80 pb-4 sm:grid sm:grid-cols-[1.45fr_repeat(4,1fr)] sm:items-stretch sm:divide-x sm:divide-border/80">
-        {/* Hero: Closing cash (left-aligned primary focal point) */}
-        <div className="flex flex-col justify-between gap-2 pr-6">
-          <span className="text-xs font-normal text-muted-foreground">
-            Closing cash
-          </span>
+      {/* Desktop KPI Summary Cards */}
+      <div className="mt-4 hidden gap-3 lg:grid lg:grid-cols-[1.45fr_repeat(4,1fr)]">
+        {/* Hero: Closing cash */}
+        <div
+          className={cn(
+            metricCardClass,
+            "flex flex-col justify-between gap-2 border-l-[3px] border-l-primary p-4"
+          )}
+        >
+          <span className={metricLabelClass}>Closing cash</span>
           <CurrencyAmount
             value={summary.closingCash}
             variant="hero"
             className={cn(
-              "text-[34px] leading-none font-medium tracking-[-0.025em]",
+              "text-[32px] leading-none font-semibold tracking-[-0.025em]",
               summary.hasCashShortfall ? "text-expense" : "text-foreground"
             )}
           />
           {summary.hasCashShortfall ? (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-              <span className="whitespace-nowrap text-expense/90">
+              <span className="whitespace-nowrap font-medium text-expense">
                 Drawer shortfall
               </span>
-              <span className="text-muted-foreground/50">·</span>
+              <span className="text-muted-foreground/60">·</span>
               <button
                 type="button"
                 onClick={() => onOpenReconcile("opening")}
-                className="whitespace-nowrap font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+                className={metricLinkClass}
               >
                 Set opening
               </button>
-              <span className="text-muted-foreground/50">·</span>
+              <span className="text-muted-foreground/60">·</span>
               <button
                 type="button"
                 onClick={() => onOpenReconcile("added")}
-                className="whitespace-nowrap font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+                className={metricLinkClass}
               >
                 Add float
               </button>
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-              <span className="num-tabular text-muted-foreground">
+              <span className={metricHelpClass}>
                 {adjustmentSummary || "Physical cash in box"}
               </span>
-              <span className="text-muted-foreground/50">·</span>
+              <span className="text-muted-foreground/60">·</span>
               <button
                 type="button"
                 onClick={() => onOpenReconcile("deposited")}
-                className="whitespace-nowrap font-medium text-body-ink underline decoration-border underline-offset-4 hover:text-foreground hover:decoration-foreground"
+                className={metricLinkClass}
               >
                 Deposit to Bank/Safe
               </button>
@@ -254,62 +278,79 @@ export function CashMetricStrip({
         <button
           type="button"
           onClick={() => onOpenReconcile("opening")}
-          className="group flex flex-col justify-between gap-2 px-5 text-left transition-colors"
+          className={cn(
+            metricCardClass,
+            "group flex flex-col justify-between gap-2 border-l-[3px] border-l-muted-foreground/40 p-4 text-left transition-colors hover:bg-surface-warm"
+          )}
         >
-          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground group-hover:text-foreground">
-            Opening cash
-          </span>
+          <span className={metricLabelClass}>Opening cash</span>
           <CurrencyAmount
             value={summary.openingCash}
-            className="text-[19px] leading-none font-medium tracking-[-0.015em] text-foreground"
+            className="text-[19px] leading-none font-semibold tracking-[-0.015em] text-foreground"
           />
-          <span className="text-xs text-muted-foreground">{openingOrigin}</span>
+          <span className="text-xs text-muted-foreground group-hover:text-foreground">
+            {openingOrigin}
+          </span>
         </button>
 
         {/* Cash Income */}
-        <div className="flex flex-col justify-between gap-2 px-5">
-          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">
-            Cash income
-          </span>
+        <div
+          className={cn(
+            metricCardClass,
+            "flex flex-col justify-between gap-2 border-l-[3px] border-l-[#059669] p-4"
+          )}
+        >
+          <span className={metricLabelClass}>Cash income</span>
           <CurrencyAmount
             value={summary.cashIncome}
             className={cn(
-              "text-[19px] leading-none font-medium tracking-[-0.015em]",
+              "text-[19px] leading-none font-semibold tracking-[-0.015em]",
               summary.cashIncome > 0 ? "text-income" : "text-muted-foreground"
             )}
           />
-          <span className="num-tabular text-xs text-muted-foreground">
+          <span className={metricHelpClass}>
             {summary.cashIncomeCount}{" "}
             {summary.cashIncomeCount === 1 ? "entry" : "entries"}
           </span>
         </div>
 
         {/* Cash Expenses */}
-        <div className="flex flex-col justify-between gap-2 px-5">
-          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">
-            Cash expenses
-          </span>
+        <div
+          className={cn(
+            metricCardClass,
+            "flex flex-col justify-between gap-2 border-l-[3px] border-l-[#DC2626] p-4"
+          )}
+        >
+          <span className={metricLabelClass}>Cash expenses</span>
           <CurrencyAmount
             value={summary.cashExpenses}
             className={cn(
-              "text-[19px] leading-none font-medium tracking-[-0.015em]",
-              summary.cashExpenses > 0
-                ? "text-foreground"
-                : "text-muted-foreground"
+              "text-[19px] leading-none font-semibold tracking-[-0.015em]",
+              summary.cashExpenses > 0 ? "text-expense" : "text-muted-foreground"
             )}
           />
-          <span className="num-tabular text-xs text-muted-foreground">
+          <span className={metricHelpClass}>
             {summary.cashExpenseCount}{" "}
             {summary.cashExpenseCount === 1 ? "entry" : "entries"}
           </span>
         </div>
 
-        {/* Day Net (calm charcoal ink + semantic micro-arrow + transparent pouch breakdown) */}
-        <div className="flex flex-col justify-between gap-2 pl-5">
-          <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">
+        {/* Day Net */}
+        <div
+          className={cn(
+            metricCardClass,
+            "flex flex-col justify-between gap-2 border-l-[3px] border-l-primary p-4"
+          )}
+        >
+          <span className={metricLabelClass}>
             {isViewingToday ? "Today's net" : "Day net"}
           </span>
-          <span className="inline-flex items-center gap-1 text-[19px] leading-none font-medium tracking-[-0.015em] text-foreground">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 text-[19px] leading-none font-semibold tracking-[-0.015em]",
+              summary.cashDayNet < 0 ? "text-expense" : "text-foreground"
+            )}
+          >
             {summary.cashDayNet !== 0 &&
               (summary.cashDayNet > 0 ? (
                 <ArrowUpRight
@@ -326,9 +367,7 @@ export function CashMetricStrip({
               ))}
             <CurrencyAmount value={summary.cashDayNet} signed />
           </span>
-          <span className="num-tabular text-xs text-muted-foreground">
-            Pure cash P&amp;L
-          </span>
+          <span className={metricHelpClass}>Pure cash P&amp;L</span>
         </div>
       </div>
     </section>

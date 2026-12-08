@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Noto_Sans_Devanagari } from "next/font/google";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 const inter = Inter({
@@ -22,6 +22,10 @@ export const metadata: Metadata = {
     "Two-column daily cashbook (जमा / नावे) with opening-to-closing cash reconciliation and multi-day trip handoff summary.",
 };
 
+// Runs synchronously while the browser parses <head>, before any content is
+// painted, so a stored Dark Mode preference never flashes light on reload.
+const themeInitScript = `(function(){try{var t=localStorage.getItem("rashmi-theme");if(t==="dark"||t==="light"){document.documentElement.classList.toggle("dark",t==="dark");document.documentElement.style.colorScheme=t}}catch(e){}})()`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -30,12 +34,15 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`${inter.variable} ${notoDevanagari.variable} h-full`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <TooltipProvider delay={200}>
-          {children}
-          <Toaster theme="light" position="bottom-right" richColors />
+          <ThemeProvider>{children}</ThemeProvider>
         </TooltipProvider>
       </body>
     </html>

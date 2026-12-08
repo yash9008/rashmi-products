@@ -2,28 +2,30 @@
 
 ## Visual World
 
-- **Mode:** Operate (Warm Paper & Ink accounting ledger)
-- **Lineage:** Tactile warm-paper daily cashbook paired with the two-column Indian *rojmel* (`जमा | नावे`) model, English-primary controls, and Mercury/Capy-caliber typographic and geometric restraint
-- **Signature Architecture:** Warm alabaster `#F7F6F2` workspace canvas, `#F4F2EC` left sidebar (`232px`) with `#FFFFFF` bordered active primary nav pills and soft warm-wash contextual day rows, unboxed hairline-divided KPI strips anchored by a single hero numeral, crisp white ledger sheets (`#FFFFFF`) bounded by `#E6E2D9` hairlines with zero drop shadows, unified compound entry composers (`[ Party | ₹ Amount | + Add ]`), authentic *rojmel* bottom totals footers, and clean edge-docked slide-over drawers.
+- **Mode:** Operate (Zoho Books–inspired Accounting Ledger, Light & persisted Dark Mode on Web; Android retains Warm Paper & Ink until ported)
+- **Lineage:** Crisp enterprise accounting ledger (Zoho Books / Tally clarity) paired with the two-column Indian *rojmel* (`जमा | नावे`) mental model and English-primary controls
+- **Signature Architecture:** Deep slate-navy left sidebar (`#1E2430` light / `#0B1018` dark, `232px`) with Zoho Blue active primary nav pills, crisp `#FFFFFF` (`#1C2536` dark) `56px` top bar, cool `#F4F6F9` (`#0F141D` dark) workspace canvas, structured semantic-accent KPI summary cards (`@utility metric-card` / `metric-label`), crisp `#FFFFFF` (`#161D29` dark) ledger sheets with `#F8FAFC` (`#1C2536` dark) header/footer bands, persisted `"rashmi-theme"` Dark Mode with zero-FOUC `<head>` script, and light-forced `@media print` A4 statements.
 
 ## Color System
 
-All tokens live in [src/app/globals.css](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/app/globals.css) and map through Tailwind v4 `@theme inline`.
+All tokens live in [src/app/globals.css](file:///Users/yashsawant/Documents/Projects/rashmi-products/src/app/globals.css) and map through Tailwind v4 `@theme inline` (with `@custom-variant dark (&:where(.dark, .dark *))`).
 
-| Role | Token | Value | Usage |
-|---|---|---|---|
-| Workspace Ground | `--background` | `#F7F6F2` | Warm alabaster paper canvas behind unboxed KPI strips & ledger sheets |
-| Sidebar Ground | `--sidebar` | `#F4F2EC` | Warm stone left navigation rail |
-| Card & Sheet Surface | `--card` | `#FFFFFF` | Ledger sheets, Udhari Khata, Monthly Statements, active primary nav, and drawers |
-| Warm Highlight Surface | `--surface-warm` | `#FAF9F5` | Composer bands, *rojmel* totals footers, drawer summaries, and Cash Reconciliation footer |
-| Primary Ink & Action | `--foreground` / `--primary` | `#191815` | Headings, metric figures, primary CTAs (`+ Add`, `Record Payment`, `Save Order`) |
-| Body Row Ink | `--body-ink` | `#35332E` | Secondary labels, sidebar links, and table cells |
-| Muted Label Ink | `--muted-foreground` | `#615D55` | ≥ 5.2:1 WCAG AA labels, captions, dates, notes, and column tags |
-| Subtle Surface | `--muted` | `#EFEDE7` | Segmented toggle tracks and table headers |
-| Hairline Border | `--border` | `#E6E2D9` | 1px dividers across sidebar, top bar, KPI strips, ledger sheets, and tables |
-| Income Accent | `--income` / `--income-soft` | `#0F6A47` / `#E7F4EE` | `जमा` inflow figures, positive deltas, and settled Udhari payments |
-| Udhari Credit Accent | `--udhari` / `--udhari-soft` | `#B45309` / `#FDF2DC` | Pending Udhari balances, credit badges, and daily credit footer |
-| Expense / Shortfall Accent | `--expense` / `--expense-soft` | `#C02E4F` / `#FCECEF` | Shortfall closing cash, negative statement net, and delete hover |
+| Role | Token | Light | Dark | Usage |
+|---|---|---|---|---|
+| Workspace Ground | `--background` | `#F4F6F9` | `#0F141D` | Cool accounting workspace canvas & dark segmented tracks |
+| Sidebar Ground | `--sidebar` | `#1E2430` | `#0B1018` | Deep slate-navy left navigation rail |
+| Card & Sheet Surface | `--card` | `#FFFFFF` | `#161D29` | KPI cards, ledger sheets, Udhari Khata, Statements, drawers |
+| Header / Band Surface | `--surface-warm` | `#F8FAFC` | `#1C2536` | Table/section headers, *rojmel* footers, dark sticky chrome |
+| Primary Ink | `--foreground` | `#0F172A` | `#F1F5F9` | Headings, metric figures, primary text |
+| Primary Action | `--primary` / `--primary-foreground` | `#2563EB` / `#FFFFFF` | `#60A5FA` / `#0B1220` | Primary CTAs, active nav pills, focus accents |
+| Primary Soft Tint | `--primary-soft` / `--primary-soft-border` | `#EFF6FF` / `#BFDBFE` | `#122044` / `#1E3A8A` | Active rows, selected chips, mobile active tab pill |
+| Body Row Ink | `--body-ink` | `#334155` | `#CBD5E1` | Secondary labels, outline button text, table cells |
+| Muted Label Ink | `--muted-foreground` | `#475569` | `#94A3B8` | WCAG AA labels, captions, dates, column headers |
+| Subtle Surface | `--muted` | `#F1F5F9` | `#1E293B` | Segmented toggle tracks (light) and subtle chips |
+| Hairline / Input Border | `--border` / `--input` | `#E2E8F0` / `#7C8EA6` | `#263244` / `#64748B` | 1px dividers and WCAG 3:1 input/outline borders |
+| Income Accent | `--income` / `--income-soft` | `#047857` / `#ECFDF5` | `#34D399` / `#0D2E26` | `जमा` inflow figures, positive deltas, settled Udhari |
+| Udhari Credit Accent | `--udhari` / `--udhari-soft` | `#B45309` / `#FFFBEB` | `#FBBF24` / `#352711` | Pending Udhari balances, credit badges, daily credit band |
+| Expense / Shortfall | `--expense` / `--expense-soft` | `#B91C1C` / `#FEF2F2` | `#F87171` / `#3B181E` | Outflow totals, shortfalls, negative statement net |
 
 ## Typography & Numerals
 

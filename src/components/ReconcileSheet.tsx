@@ -191,10 +191,10 @@ function ReconcileSheetInner({
     <Sheet open={open} onOpenChange={handleOpenChange}>
         <SheetContent
           side="right"
-          className="flex h-full w-full flex-col gap-0 bg-card p-0 sm:max-w-[440px]"
+          className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 sm:max-w-[440px]"
         >
-          <SheetHeader className="border-b border-border px-5 py-4">
-            <SheetTitle className="text-base font-medium tracking-[-0.015em] text-foreground">
+          <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
+            <SheetTitle className="text-base font-semibold tracking-[-0.015em] text-foreground">
               Drawer Adjustments
             </SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
@@ -202,7 +202,7 @@ function ReconcileSheetInner({
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
+          <div className="flex flex-1 flex-col gap-5 overflow-y-auto bg-card px-5 py-5">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-foreground">
@@ -221,7 +221,7 @@ function ReconcileSheetInner({
                   }
                 }}
                 spacing={0}
-                className="rounded-lg bg-muted p-0.5"
+                className="rounded-lg bg-muted p-0.5 dark:bg-background"
                 aria-label="Cash box mode"
               >
                 <ToggleGroupItem
@@ -308,7 +308,7 @@ function ReconcileSheetInner({
                       commitOpening();
                     }
                   }}
-                  className="num-tabular pl-6 text-right font-semibold"
+                  className="num-tabular bg-card pl-6 text-right font-semibold"
                 />
               </div>
             </div>
@@ -345,7 +345,7 @@ function ReconcileSheetInner({
                       commitAdded();
                     }
                   }}
-                  className="num-tabular pl-6 text-right font-semibold"
+                  className="num-tabular bg-card pl-6 text-right font-semibold"
                 />
               </div>
               <ToggleGroup
@@ -357,7 +357,7 @@ function ReconcileSheetInner({
                   }
                 }}
                 spacing={0}
-                className="w-full rounded-lg bg-muted p-0.5"
+                className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
                 aria-label="Cash added source"
               >
                 <ToggleGroupItem
@@ -407,7 +407,7 @@ function ReconcileSheetInner({
                       commitDeposited();
                     }
                   }}
-                  className="num-tabular pl-6 text-right font-semibold"
+                  className="num-tabular bg-card pl-6 text-right font-semibold"
                 />
               </div>
               <ToggleGroup
@@ -423,7 +423,7 @@ function ReconcileSheetInner({
                   }
                 }}
                 spacing={0}
-                className="w-full rounded-lg bg-muted p-0.5"
+                className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
                 aria-label="Cash deposited target"
               >
                 <ToggleGroupItem
@@ -450,7 +450,7 @@ function ReconcileSheetInner({
 
           <Separator />
 
-          <div className="flex flex-col gap-2 rounded-xl bg-surface-warm p-4 text-xs">
+          <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-warm p-4 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Opening cash</span>
               <CurrencyAmount
@@ -535,12 +535,12 @@ function ReconcileSheetInner({
                 }
               }}
               placeholder="e.g., Handed ₹5,000 to Mom, took ₹500 float..."
-              className="h-9 text-xs"
+              className="h-9 bg-card text-xs"
             />
           </div>
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5">
+          <div className="flex items-center justify-between gap-3 border-t border-border bg-surface-warm px-5 py-3.5">
             <span className="text-xs text-muted-foreground">
               Changes save automatically
             </span>
