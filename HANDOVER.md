@@ -12,7 +12,7 @@
   - Shared responsive `railGridClass` in Settlement Rails (exact header-to-value pixel alignment, 3-col mobile layout, `lg`/`xl` split tracks), aligned 40px Treasury headers, single-sign Cash Reconciliation waterfall, `flex-1 min-w-0` bar-aligned X-axis ticks, `flex-row-reverse` sortable net headers with visible `ChevronsUpDown`, and `DayAuditSheet` channel parity.
 
 ## Current State & Bugs
-- **No known bugs.** Merged into `main` and pushed to `origin/main` / Vercel (`https://rashmi-products.vercel.app`).
+- **No known bugs.** Merged into `main` (`245297c`) and pushed to `origin/main` / Vercel (`https://rashmi-products.vercel.app`).
 - **Web (`main`):** Verified (`npx tsc --noEmit`, `npm run lint`, `npm run build` all pass cleanly).
 - **Android (`main`, `v1.3`, `versionCode = 4`):** Unchanged this session (still Warm Paper & Ink); debug APK at `/Users/yashsawant/Documents/Projects/rashmi-products-android/app/build/outputs/apk/debug/app-debug.apk`.
 
