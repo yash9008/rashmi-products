@@ -220,6 +220,8 @@ export interface MonthlyStatement {
   pocketFloatAdded: number;
   bankWithdrawalAdded: number;
   reimbursedToPocket: number;
+  depositedToBank: number;
+  ownerDrawTotal: number;
   netPocketReimbursementDue: number;
   hasCashShortfall: boolean;
   udhariBilledThisMonth: number;

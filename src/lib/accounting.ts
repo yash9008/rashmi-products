@@ -344,6 +344,7 @@ interface BuildStatementRangeArgs {
   allSummaries: Record<string, DaySummary>;
   totalOutstandingUdhari: number;
   prevPartyMap?: Map<string, number>;
+  prevExpenseMap?: Map<string, number>;
 }
 
 function buildStatementRange({
@@ -357,6 +358,7 @@ function buildStatementRange({
   allSummaries,
   totalOutstandingUdhari,
   prevPartyMap,
+  prevExpenseMap,
 }: BuildStatementRangeArgs): MonthlyStatement {
   const normalizedStart = startDate <= endDate ? startDate : endDate;
   const normalizedEnd = startDate <= endDate ? endDate : startDate;
@@ -402,6 +404,8 @@ function buildStatementRange({
   let pocketFloatAdded = 0;
   let bankWithdrawalAdded = 0;
   let reimbursedToPocket = 0;
+  let depositedToBank = 0;
+  let ownerDrawTotal = 0;
 
   const incomeMap = new Map<string, GroupedStatBucket>();
   const expenseMap = new Map<string, GroupedStatBucket>();
@@ -493,8 +497,14 @@ function buildStatementRange({
       }
     }
 
-    if (summary.cashDeposited > 0 && summary.cashDepositedTarget === "reimburse") {
-      reimbursedToPocket += summary.cashDeposited;
+    if (summary.cashDeposited > 0) {
+      if (summary.cashDepositedTarget === "reimburse") {
+        reimbursedToPocket += summary.cashDeposited;
+      } else if (summary.cashDepositedTarget === "owner") {
+        ownerDrawTotal += summary.cashDeposited;
+      } else {
+        depositedToBank += summary.cashDeposited;
+      }
     }
 
     if (dayRecord) {
@@ -546,6 +556,8 @@ function buildStatementRange({
   const roundedPocketFloatAdded = roundMoney(pocketFloatAdded);
   const roundedBankWithdrawalAdded = roundMoney(bankWithdrawalAdded);
   const roundedReimbursedToPocket = roundMoney(reimbursedToPocket);
+  const roundedDepositedToBank = roundMoney(depositedToBank);
+  const roundedOwnerDrawTotal = roundMoney(ownerDrawTotal);
   const netPocketReimbursementDue = roundMoney(
     roundedPocketFloatAdded - roundedReimbursedToPocket
   );
@@ -647,6 +659,8 @@ function buildStatementRange({
     pocketFloatAdded: roundedPocketFloatAdded,
     bankWithdrawalAdded: roundedBankWithdrawalAdded,
     reimbursedToPocket: roundedReimbursedToPocket,
+    depositedToBank: roundedDepositedToBank,
+    ownerDrawTotal: roundedOwnerDrawTotal,
     netPocketReimbursementDue,
     hasCashShortfall: closingCash < 0,
     udhariBilledThisMonth,
@@ -655,7 +669,7 @@ function buildStatementRange({
     udhariPaymentCount,
     totalOutstandingUdhari,
     incomeByParty: buildGroupedTotals(incomeMap, totalIncome, prevPartyMap),
-    expensesByLabel: buildGroupedTotals(expenseMap, totalExpenses),
+    expensesByLabel: buildGroupedTotals(expenseMap, totalExpenses, prevExpenseMap),
     momComparison: null,
   };
 }
@@ -739,10 +753,17 @@ export function computeMonthlyStatement(
 
   let momComparison: StatementMoMComparison | null = null;
   let prevPartyMap: Map<string, number> | undefined;
+  let prevExpenseMap: Map<string, number> | undefined;
 
   if (prevStatement.activeDaysCount > 0) {
     prevPartyMap = new Map(
       prevStatement.incomeByParty.map((row) => [row.name.trim().toLowerCase(), row.total])
+    );
+    prevExpenseMap = new Map(
+      prevStatement.expensesByLabel.map((row) => [
+        row.name.trim().toLowerCase(),
+        row.total,
+      ])
     );
     momComparison = {
       prevYearMonth: prevYM,
@@ -772,6 +793,7 @@ export function computeMonthlyStatement(
     allSummaries,
     totalOutstandingUdhari,
     prevPartyMap,
+    prevExpenseMap,
   });
 
   if (momComparison) {
