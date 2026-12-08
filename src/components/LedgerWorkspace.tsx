@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   Check,
+  ChevronRight,
   Pencil,
   Plus,
   StickyNote,
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatINR, getDefaultEntryLabel } from "@/lib/format";
+import { groupLedgerEntries } from "@/lib/ledger-groups";
 import { formatOrderQtyLabel, normalizeCustomerKey } from "@/lib/udhari";
 import {
   type EntryType,
@@ -478,6 +480,21 @@ export function LedgerWorkspace({
   const [editAmount, setEditAmount] = React.useState("");
   const [editMode, setEditMode] = React.useState<PaymentMode>("cash");
 
+  // Rolled-up same-party groups the user has opened. Keys include the first
+  // entry id so expansions never leak across dates, channels, or tabs.
+  const [expandedGroups, setExpandedGroups] = React.useState<Set<string>>(
+    () => new Set()
+  );
+
+  const toggleExpandedGroup = React.useCallback((key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
   const effectiveModeFilter: ModeFilter = fixedMode ?? modeFilter;
 
   const modeScopedEntries = React.useMemo(
@@ -630,6 +647,188 @@ export function LedgerWorkspace({
     const hasFilter =
       search.trim().length > 0 || (!fixedMode && modeFilter !== "all");
 
+    const columnGroups = groupLedgerEntries(columnEntries);
+
+    const renderEntryRow = (entry: LedgerEntry, nested = false) => {
+      const isEditing = editingId === entry.id;
+      const fallbackName = getDefaultEntryLabel(entry.type, entry.mode);
+
+      if (isEditing) {
+        return (
+          <li
+            key={entry.id}
+            className={cn(
+              "flex flex-col gap-2 bg-surface-warm/60 py-2.5 pr-4 sm:pr-5",
+              nested ? "pl-8 sm:pl-10" : "pl-4 sm:pl-5"
+            )}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={editParty}
+                onChange={(e) => setEditParty(e.target.value)}
+                placeholder={fallbackName}
+                disabled={Boolean(entry.udhariPaymentId)}
+                title={
+                  entry.udhariPaymentId
+                    ? "Linked to Udhari customer — edit in Udhari tab"
+                    : undefined
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitEdit();
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+                className="h-8 min-w-32 flex-1 bg-card text-sm"
+                autoFocus={!entry.udhariPaymentId}
+              />
+              <ToggleGroup
+                value={[editMode]}
+                onValueChange={(vals) => {
+                  const next = vals[vals.length - 1];
+                  if (next === "cash" || next === "upi") setEditMode(next);
+                }}
+                spacing={0}
+                className="rounded-lg bg-muted p-0.5"
+              >
+                <ToggleGroupItem
+                  value="cash"
+                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                >
+                  Cash
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="upi"
+                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                >
+                  UPI
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitEdit();
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+                className="num-tabular h-8 w-24 bg-card text-right text-sm"
+              />
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  aria-label="Save entry"
+                  onClick={commitEdit}
+                >
+                  <Check strokeWidth={1.8} />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label="Cancel edit"
+                  onClick={() => setEditingId(null)}
+                >
+                  <X strokeWidth={1.8} />
+                </Button>
+              </div>
+            </div>
+            <Input
+              value={editNote}
+              onChange={(e) => setEditNote(e.target.value)}
+              placeholder="Optional note..."
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitEdit();
+                if (e.key === "Escape") setEditingId(null);
+              }}
+              className="h-8 bg-card text-xs"
+            />
+          </li>
+        );
+      }
+
+      return (
+        <li
+          key={entry.id}
+          className={cn(
+            "group relative flex min-h-[48px] items-center justify-between gap-3 py-2.5 pr-4 text-sm transition-colors hover:bg-surface-warm/80 sm:min-h-[44px] sm:pr-5",
+            nested ? "pl-8 sm:pl-10" : "pl-4 sm:pl-5"
+          )}
+        >
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={cn(
+                  "truncate",
+                  entry.party
+                    ? "font-normal text-foreground"
+                    : "italic font-normal text-muted-foreground"
+                )}
+              >
+                {entry.party || fallbackName}
+              </span>
+              {entry.udhariPaymentId && (
+                <Badge
+                  variant="secondary"
+                  className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
+                >
+                  Udhari
+                </Badge>
+              )}
+              {!fixedMode && entry.mode === "upi" && (
+                <Badge
+                  variant="outline"
+                  className="text-[11px] font-normal text-muted-foreground"
+                >
+                  UPI
+                </Badge>
+              )}
+            </div>
+            {entry.note && (
+              <span className="truncate text-xs text-muted-foreground">
+                {entry.note}
+              </span>
+            )}
+          </div>
+
+          {/* Zero static gutter shift on desktop: hover actions float cleanly over right edge */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-0">
+            <CurrencyAmount
+              value={entry.amount}
+              signed={isIncome}
+              className={cn(
+                "text-sm font-medium transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0",
+                isIncome ? "text-income" : "text-foreground"
+              )}
+            />
+            <div className="flex items-center gap-0.5 sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-4 sm:-translate-y-1/2 sm:rounded-md sm:bg-surface-warm/95 sm:pl-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Edit ${entry.party || fallbackName}`}
+                onClick={() => startEditing(entry)}
+                className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
+              >
+                <Pencil className="size-3.5" strokeWidth={1.6} />
+              </Button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Delete ${entry.party || fallbackName}`}
+                onClick={() => onDeleteEntry(entry.id)}
+                className="h-8 w-8 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
+              >
+                <Trash2 className="size-3.5" strokeWidth={1.6} />
+              </Button>
+            </div>
+          </div>
+        </li>
+      );
+    };
+
     return (
       <section
         aria-label={isIncome ? "Income ledger column" : "Expenses ledger column"}
@@ -707,177 +906,61 @@ export function LedgerWorkspace({
             </div>
           ) : (
             <ul className="divide-y divide-border/70">
-              {columnEntries.map((entry) => {
-                const isEditing = editingId === entry.id;
-                const fallbackName = getDefaultEntryLabel(entry.type, entry.mode);
-
-                if (isEditing) {
-                  return (
-                    <li
-                      key={entry.id}
-                      className="flex flex-col gap-2 bg-surface-warm/60 px-4 py-2.5 sm:px-5"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Input
-                          value={editParty}
-                          onChange={(e) => setEditParty(e.target.value)}
-                          placeholder={fallbackName}
-                          disabled={Boolean(entry.udhariPaymentId)}
-                          title={
-                            entry.udhariPaymentId
-                              ? "Linked to Udhari customer — edit in Udhari tab"
-                              : undefined
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitEdit();
-                            if (e.key === "Escape") setEditingId(null);
-                          }}
-                          className="h-8 min-w-32 flex-1 bg-card text-sm"
-                          autoFocus={!entry.udhariPaymentId}
-                        />
-                        <ToggleGroup
-                          value={[editMode]}
-                          onValueChange={(vals) => {
-                            const next = vals[vals.length - 1];
-                            if (next === "cash" || next === "upi")
-                              setEditMode(next);
-                          }}
-                          spacing={0}
-                          className="rounded-lg bg-muted p-0.5"
-                        >
-                          <ToggleGroupItem
-                            value="cash"
-                            className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
-                          >
-                            Cash
-                          </ToggleGroupItem>
-                          <ToggleGroupItem
-                            value="upi"
-                            className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
-                          >
-                            UPI
-                          </ToggleGroupItem>
-                        </ToggleGroup>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={editAmount}
-                          onChange={(e) => setEditAmount(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") commitEdit();
-                            if (e.key === "Escape") setEditingId(null);
-                          }}
-                          className="num-tabular h-8 w-24 bg-card text-right text-sm"
-                        />
-                        <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            aria-label="Save entry"
-                            onClick={commitEdit}
-                          >
-                            <Check strokeWidth={1.8} />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label="Cancel edit"
-                            onClick={() => setEditingId(null)}
-                          >
-                            <X strokeWidth={1.8} />
-                          </Button>
-                        </div>
-                      </div>
-                      <Input
-                        value={editNote}
-                        onChange={(e) => setEditNote(e.target.value)}
-                        placeholder="Optional note..."
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") commitEdit();
-                          if (e.key === "Escape") setEditingId(null);
-                        }}
-                        className="h-8 bg-card text-xs"
-                      />
-                    </li>
-                  );
+              {columnGroups.map((group) => {
+                if (!group.isGrouped) {
+                  return renderEntryRow(group.entries[0]);
                 }
 
-                return (
-                  <li
-                    key={entry.id}
-                    className="group relative flex min-h-[48px] items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-surface-warm/80 sm:min-h-[44px] sm:px-5"
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className={cn(
-                            "truncate",
-                            entry.party
-                              ? "font-normal text-foreground"
-                              : "italic font-normal text-muted-foreground"
-                          )}
-                        >
-                          {entry.party || fallbackName}
-                        </span>
-                        {entry.udhariPaymentId && (
-                          <Badge
-                            variant="secondary"
-                            className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
-                          >
-                            Udhari
-                          </Badge>
-                        )}
-                        {!fixedMode && entry.mode === "upi" && (
-                          <Badge
-                            variant="outline"
-                            className="text-[11px] font-normal text-muted-foreground"
-                          >
-                            UPI
-                          </Badge>
-                        )}
-                      </div>
-                      {entry.note && (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {entry.note}
-                        </span>
-                      )}
-                    </div>
+                const groupKey = `${type}:${group.key}:${group.entries[0].id}`;
+                const hasEditingChild = group.entries.some(
+                  (entry) => entry.id === editingId
+                );
+                const isExpanded =
+                  hasEditingChild || expandedGroups.has(groupKey);
 
-                    {/* Zero static gutter shift on desktop: hover actions float cleanly over right edge */}
-                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-0">
+                return (
+                  <li key={group.key}>
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleExpandedGroup(groupKey)}
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-warm/80 focus-visible:bg-surface-warm/70 focus-visible:ring-2 focus-visible:ring-foreground/15 focus-visible:outline-none sm:min-h-[44px] sm:px-5"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <ChevronRight
+                          className={cn(
+                            "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                            isExpanded && "rotate-90"
+                          )}
+                          strokeWidth={1.6}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate font-normal text-foreground">
+                          {group.displayName}
+                        </span>
+                        <Badge
+                          variant="secondary"
+                          className="num-tabular border-transparent bg-muted text-[11px] font-normal text-muted-foreground"
+                        >
+                          {group.entries.length}
+                        </Badge>
+                      </span>
                       <CurrencyAmount
-                        value={entry.amount}
+                        value={group.totalAmount}
                         signed={isIncome}
                         className={cn(
-                          "text-sm font-medium transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0",
+                          "shrink-0 text-sm font-medium",
                           isIncome ? "text-income" : "text-foreground"
                         )}
                       />
-                      <div className="flex items-center gap-0.5 sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-4 sm:-translate-y-1/2 sm:rounded-md sm:bg-surface-warm/95 sm:pl-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={`Edit ${entry.party || fallbackName}`}
-                          onClick={() => startEditing(entry)}
-                          className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
-                        >
-                          <Pencil className="size-3.5" strokeWidth={1.6} />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={`Delete ${entry.party || fallbackName}`}
-                          onClick={() => onDeleteEntry(entry.id)}
-                          className="h-8 w-8 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
-                        >
-                          <Trash2 className="size-3.5" strokeWidth={1.6} />
-                        </Button>
-                      </div>
-                    </div>
+                    </button>
+                    {isExpanded && (
+                      <ul className="divide-y divide-border/50 border-t border-border/70 bg-surface-warm/55">
+                        {group.entries.map((entry) =>
+                          renderEntryRow(entry, true)
+                        )}
+                      </ul>
+                    )}
                   </li>
                 );
               })}
@@ -911,6 +994,207 @@ export function LedgerWorkspace({
     if (next === "income" || next === "expense") {
       setTableAddType(next);
     }
+  };
+
+  // Table rows roll up per entry type so an income "Ramesh" never merges with
+  // an expense "Ramesh" in the same dual-column sheet.
+  const tableGroups = React.useMemo(
+    () =>
+      groupLedgerEntries(filteredEntries, (entry) =>
+        entry.party.trim()
+          ? `${entry.type}:${entry.party.trim().toLowerCase()}`
+          : ""
+      ),
+    [filteredEntries]
+  );
+
+  const renderTableEntryRow = (entry: LedgerEntry, nested = false) => {
+    const isIncome = entry.type === "income";
+    const fallback = getDefaultEntryLabel(entry.type, entry.mode);
+    const isEditing = editingId === entry.id;
+
+    if (isEditing) {
+      return (
+        <TableRow
+          key={entry.id}
+          className={cn("bg-surface-warm/60", nested && "bg-surface-warm/75")}
+        >
+          <TableCell className={cn("px-4 sm:px-5", nested && "pl-8 sm:pl-10")}>
+            <div className="flex flex-col gap-1.5">
+              <Input
+                value={editParty}
+                onChange={(e) => setEditParty(e.target.value)}
+                placeholder={fallback}
+                disabled={Boolean(entry.udhariPaymentId)}
+                className="h-8 bg-card text-sm"
+                autoFocus={!entry.udhariPaymentId}
+              />
+              <Input
+                value={editNote}
+                onChange={(e) => setEditNote(e.target.value)}
+                placeholder="Optional note..."
+                className="h-7.5 bg-card text-xs"
+              />
+            </div>
+          </TableCell>
+          {!fixedMode && (
+            <TableCell>
+              <ToggleGroup
+                value={[editMode]}
+                onValueChange={(vals) => {
+                  const next = vals[vals.length - 1];
+                  if (next === "cash" || next === "upi") setEditMode(next);
+                }}
+                spacing={0}
+                className="rounded-lg bg-muted p-0.5"
+              >
+                <ToggleGroupItem
+                  value="cash"
+                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                >
+                  Cash
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="upi"
+                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                >
+                  UPI
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </TableCell>
+          )}
+          <TableCell colSpan={2} className="pr-4 text-right sm:pr-5">
+            <div className="flex items-center justify-end gap-1.5">
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitEdit();
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+                className="num-tabular h-8 w-28 bg-card text-right text-sm"
+              />
+              <Button
+                type="button"
+                size="icon-xs"
+                aria-label="Save entry"
+                onClick={commitEdit}
+              >
+                <Check strokeWidth={1.6} />
+              </Button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Cancel edit"
+                onClick={() => setEditingId(null)}
+              >
+                <X strokeWidth={1.6} />
+              </Button>
+            </div>
+          </TableCell>
+        </TableRow>
+      );
+    }
+
+    return (
+      <TableRow
+        key={entry.id}
+        className={cn(
+          "group text-sm hover:bg-surface-warm/80",
+          nested && "bg-surface-warm/40"
+        )}
+      >
+        <TableCell
+          className={cn("px-4 py-3 sm:px-5", nested && "pl-8 sm:pl-10")}
+        >
+          <div className="flex flex-col">
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  entry.party
+                    ? "font-normal text-foreground"
+                    : "italic font-normal text-muted-foreground"
+                )}
+              >
+                {entry.party || fallback}
+              </span>
+              {entry.udhariPaymentId && (
+                <Badge
+                  variant="secondary"
+                  className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
+                >
+                  Udhari
+                </Badge>
+              )}
+            </div>
+            {entry.note && (
+              <span className="text-xs text-muted-foreground">
+                {entry.note}
+              </span>
+            )}
+          </div>
+        </TableCell>
+
+        {!fixedMode && (
+          <TableCell>
+            <span className="text-xs text-muted-foreground">
+              {entry.mode === "upi" ? "UPI" : "Cash"}
+            </span>
+          </TableCell>
+        )}
+
+        <TableCell className="text-right">
+          {isIncome ? (
+            <CurrencyAmount
+              value={entry.amount}
+              signed
+              className="font-medium text-income"
+            />
+          ) : (
+            <span className="text-muted-foreground/45">—</span>
+          )}
+        </TableCell>
+
+        <TableCell className="relative pr-4 text-right sm:pr-5">
+          <span className="transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0">
+            {!isIncome ? (
+              <CurrencyAmount
+                value={entry.amount}
+                className="font-medium text-foreground"
+              />
+            ) : (
+              <span className="text-muted-foreground/45">—</span>
+            )}
+          </span>
+          <div className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface-warm/95 pl-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 sm:flex">
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Edit ${entry.party || fallback}`}
+              onClick={() => startEditing(entry)}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <Pencil strokeWidth={1.6} />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={`Delete ${entry.party || fallback}`}
+              onClick={() => onDeleteEntry(entry.id)}
+              className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+            >
+              <Trash2 strokeWidth={1.6} />
+            </Button>
+          </div>
+        </TableCell>
+      </TableRow>
+    );
   };
 
   const tableIncomeMarathi =
@@ -1289,188 +1573,111 @@ export function LedgerWorkspace({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredEntries.map((entry) => {
-                      const isIncome = entry.type === "income";
-                      const fallback = getDefaultEntryLabel(
-                        entry.type,
-                        entry.mode
-                      );
-                      const isEditing = editingId === entry.id;
+                    {tableGroups.map((group) => {
+                      const firstEntry = group.entries[0];
 
-                      if (isEditing) {
-                        return (
-                          <TableRow key={entry.id} className="bg-surface-warm/60">
-                            <TableCell className="px-4 sm:px-5">
-                              <div className="flex flex-col gap-1.5">
-                                <Input
-                                  value={editParty}
-                                  onChange={(e) => setEditParty(e.target.value)}
-                                  placeholder={fallback}
-                                  disabled={Boolean(entry.udhariPaymentId)}
-                                  className="h-8 bg-card text-sm"
-                                  autoFocus={!entry.udhariPaymentId}
-                                />
-                                <Input
-                                  value={editNote}
-                                  onChange={(e) => setEditNote(e.target.value)}
-                                  placeholder="Optional note..."
-                                  className="h-7.5 bg-card text-xs"
-                                />
-                              </div>
-                            </TableCell>
-                            {!fixedMode && (
-                              <TableCell>
-                                <ToggleGroup
-                                  value={[editMode]}
-                                  onValueChange={(vals) => {
-                                    const next = vals[vals.length - 1];
-                                    if (next === "cash" || next === "upi")
-                                      setEditMode(next);
-                                  }}
-                                  spacing={0}
-                                  className="rounded-lg bg-muted p-0.5"
-                                >
-                                  <ToggleGroupItem
-                                    value="cash"
-                                    className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
-                                  >
-                                    Cash
-                                  </ToggleGroupItem>
-                                  <ToggleGroupItem
-                                    value="upi"
-                                    className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
-                                  >
-                                    UPI
-                                  </ToggleGroupItem>
-                                </ToggleGroup>
-                              </TableCell>
-                            )}
-                            <TableCell colSpan={2} className="pr-4 text-right sm:pr-5">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <Input
-                                  type="number"
-                                  min="0"
-                                  step="any"
-                                  value={editAmount}
-                                  onChange={(e) => setEditAmount(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") commitEdit();
-                                    if (e.key === "Escape") setEditingId(null);
-                                  }}
-                                  className="num-tabular h-8 w-28 bg-card text-right text-sm"
-                                />
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  aria-label="Save entry"
-                                  onClick={commitEdit}
-                                >
-                                  <Check strokeWidth={1.6} />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  aria-label="Cancel edit"
-                                  onClick={() => setEditingId(null)}
-                                >
-                                  <X strokeWidth={1.6} />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
+                      if (!group.isGrouped) {
+                        return renderTableEntryRow(firstEntry);
                       }
 
+                      const isIncome = firstEntry.type === "income";
+                      const fallback = getDefaultEntryLabel(
+                        firstEntry.type,
+                        firstEntry.mode
+                      );
+                      const groupKey = `table:${group.key}:${firstEntry.id}`;
+                      const hasEditingChild = group.entries.some(
+                        (entry) => entry.id === editingId
+                      );
+                      const isExpanded =
+                        hasEditingChild || expandedGroups.has(groupKey);
+                      const modes = Array.from(
+                        new Set(group.entries.map((entry) => entry.mode))
+                      );
+                      const modeLabel =
+                        modes.length > 1
+                          ? "Mixed"
+                          : modes[0] === "upi"
+                            ? "UPI"
+                            : "Cash";
+
                       return (
-                        <TableRow
-                          key={entry.id}
-                          className="group text-sm hover:bg-surface-warm/80"
-                        >
-                          <TableCell className="px-4 py-3 sm:px-5">
-                            <div className="flex flex-col">
-                              <div className="flex items-center gap-2">
-                                <span
+                        <React.Fragment key={groupKey}>
+                          <TableRow
+                            className="cursor-pointer bg-surface-warm/40 text-sm hover:bg-surface-warm/70"
+                            onClick={() => toggleExpandedGroup(groupKey)}
+                          >
+                            <TableCell className="px-4 py-3 sm:px-5">
+                              <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  toggleExpandedGroup(groupKey);
+                                }}
+                                className="flex w-full items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-foreground/15 focus-visible:outline-none"
+                              >
+                                <ChevronRight
                                   className={cn(
-                                    entry.party
-                                      ? "font-normal text-foreground"
-                                      : "italic font-normal text-muted-foreground"
+                                    "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                                    isExpanded && "rotate-90"
                                   )}
-                                >
-                                  {entry.party || fallback}
+                                  strokeWidth={1.6}
+                                  aria-hidden="true"
+                                />
+                                <span className="truncate font-normal text-foreground">
+                                  {group.displayName || fallback}
                                 </span>
-                                {entry.udhariPaymentId && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
-                                  >
-                                    Udhari
-                                  </Badge>
-                                )}
-                              </div>
-                              {entry.note && (
+                                <Badge
+                                  variant="secondary"
+                                  className="num-tabular border-transparent bg-muted text-[11px] font-normal text-muted-foreground"
+                                >
+                                  {group.entries.length}
+                                </Badge>
+                              </button>
+                            </TableCell>
+
+                            {!fixedMode && (
+                              <TableCell>
                                 <span className="text-xs text-muted-foreground">
-                                  {entry.note}
+                                  {modeLabel}
+                                </span>
+                              </TableCell>
+                            )}
+
+                            <TableCell className="text-right">
+                              {isIncome ? (
+                                <CurrencyAmount
+                                  value={group.totalAmount}
+                                  signed
+                                  className="font-medium text-income"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground/45">
+                                  —
                                 </span>
                               )}
-                            </div>
-                          </TableCell>
-
-                          {!fixedMode && (
-                            <TableCell>
-                              <span className="text-xs text-muted-foreground">
-                                {entry.mode === "upi" ? "UPI" : "Cash"}
-                              </span>
                             </TableCell>
-                          )}
 
-                          <TableCell className="text-right">
-                            {isIncome ? (
-                              <CurrencyAmount
-                                value={entry.amount}
-                                signed
-                                className="font-medium text-income"
-                              />
-                            ) : (
-                              <span className="text-muted-foreground/45">—</span>
-                            )}
-                          </TableCell>
-
-                          <TableCell className="relative pr-4 text-right sm:pr-5">
-                            <span className="transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0">
+                            <TableCell className="pr-4 text-right sm:pr-5">
                               {!isIncome ? (
                                 <CurrencyAmount
-                                  value={entry.amount}
+                                  value={group.totalAmount}
                                   className="font-medium text-foreground"
                                 />
                               ) : (
-                                <span className="text-muted-foreground/45">—</span>
+                                <span className="text-muted-foreground/45">
+                                  —
+                                </span>
                               )}
-                            </span>
-                            <div className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface-warm/95 pl-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 sm:flex">
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                aria-label={`Edit ${entry.party || fallback}`}
-                                onClick={() => startEditing(entry)}
-                                className="text-muted-foreground hover:text-foreground"
-                              >
-                                <Pencil strokeWidth={1.6} />
-                              </Button>
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                aria-label={`Delete ${entry.party || fallback}`}
-                                onClick={() => onDeleteEntry(entry.id)}
-                                className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
-                              >
-                                <Trash2 strokeWidth={1.6} />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
+                            </TableCell>
+                          </TableRow>
+
+                          {isExpanded &&
+                            group.entries.map((entry) =>
+                              renderTableEntryRow(entry, true)
+                            )}
+                        </React.Fragment>
                       );
                     })}
                   </TableBody>
