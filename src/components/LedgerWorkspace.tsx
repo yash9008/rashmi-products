@@ -133,17 +133,17 @@ function QuickAddComposer({
   const hasQuickPickRow = quickPickOptions.length > 0 || hasUdhariTrigger;
 
   return (
-    <div className="border-b border-border/80 bg-surface-warm/65 px-4 py-3 sm:px-5">
+    <div className="border-b border-border bg-surface-warm px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2">
-        {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | [inline Note when no chips] | Solid Ink Add) */}
+        {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | [inline Note when no chips] | Zoho Blue Add) */}
         <div
           className={cn(
-            "relative flex h-10 items-stretch rounded-lg border bg-card transition-colors focus-within:border-foreground/45 focus-within:ring-2 focus-within:ring-foreground/10",
-            amountError ? "border-expense" : "border-border"
+            "relative flex h-10 items-stretch rounded-md border bg-card transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15",
+            amountError ? "border-destructive" : "border-input"
           )}
         >
           {/* Party / Label input */}
-          <div className="relative flex min-w-0 flex-1 items-center">
+          <div className="relative flex min-w-0 flex-1 items-center rounded-l-[6px]">
             <input
               ref={partyInputRef}
               value={party}
@@ -191,13 +191,13 @@ function QuickAddComposer({
               }}
               placeholder={isIncome ? "Party / Shop" : "Expense label"}
               aria-label={isIncome ? "Income party name" : "Expense label"}
-              className="h-full w-full min-w-0 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
+              className="h-full w-full min-w-0 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
             />
 
             {dropdownOpen && filteredSuggestions.length > 0 && (
               <div
                 role="listbox"
-                className="absolute top-full left-0 z-20 mt-1.5 max-h-44 w-full overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md"
+                className="absolute top-full left-0 z-20 mt-1.5 max-h-44 w-full overflow-y-auto rounded-md border border-border bg-card p-1 shadow-[0_4px_12px_rgba(15,23,42,0.08)]"
               >
                 {filteredSuggestions.map((option, idx) => (
                   <button
@@ -212,8 +212,8 @@ function QuickAddComposer({
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs",
                       idx === activeIndex
-                        ? "bg-foreground/[0.06] font-medium text-foreground"
-                        : "font-normal text-body-ink hover:bg-foreground/[0.035]"
+                        ? "bg-primary-soft font-medium text-foreground"
+                        : "font-normal text-body-ink hover:bg-surface-warm"
                     )}
                   >
                     <span>{option}</span>
@@ -227,7 +227,7 @@ function QuickAddComposer({
           </div>
 
           {!fixedMode && (
-            <div className="flex shrink-0 items-center border-l border-border/80 px-1.5">
+            <div className="flex shrink-0 items-center border-l border-border px-1.5">
               <ToggleGroup
                 value={[mode]}
                 onValueChange={(vals) => {
@@ -237,18 +237,18 @@ function QuickAddComposer({
                   }
                 }}
                 spacing={0}
-                className="rounded-md bg-muted p-0.5"
+                className="rounded-md bg-muted p-0.5 dark:bg-background"
                 aria-label="Payment mode"
               >
                 <ToggleGroupItem
                   value="cash"
-                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                 >
                   Cash
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="upi"
-                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                 >
                   UPI
                 </ToggleGroupItem>
@@ -257,7 +257,7 @@ function QuickAddComposer({
           )}
 
           {/* Amount input with hairline left divider */}
-          <div className="relative flex w-24 shrink-0 items-center border-l border-border/80 sm:w-32">
+          <div className="relative flex w-24 shrink-0 items-center border-l border-border sm:w-32">
             <span className="pointer-events-none absolute left-2.5 text-xs text-muted-foreground/80">
               ₹
             </span>
@@ -281,7 +281,7 @@ function QuickAddComposer({
               }}
               placeholder="0"
               aria-label={isIncome ? "Income amount" : "Expense amount"}
-              className="num-tabular h-full w-full bg-transparent pr-2.5 pl-6 text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground/50"
+              className="num-tabular h-full w-full bg-transparent pr-2.5 pl-6 text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
             />
           </div>
 
@@ -295,21 +295,21 @@ function QuickAddComposer({
               title={showNote ? "Hide note" : "Add optional note"}
               onClick={() => setShowNote((prev) => !prev)}
               className={cn(
-                "flex shrink-0 items-center justify-center border-l border-border/80 px-2.5 transition-colors",
+                "flex shrink-0 items-center justify-center border-l border-border px-2.5 transition-colors",
                 showNote
-                  ? "bg-foreground/[0.06] text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-primary-soft text-primary"
+                  : "text-muted-foreground hover:text-primary"
               )}
             >
               <StickyNote className="size-3.5" strokeWidth={1.6} />
             </button>
           )}
 
-          {/* Primary solid charcoal-ink Add CTA attached cleanly */}
+          {/* Primary Zoho Blue Add CTA attached cleanly */}
           <button
             type="button"
             onClick={commit}
-            className="inline-flex shrink-0 items-center gap-1 rounded-r-[7px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/88 active:opacity-95 sm:px-3.5"
+            className="inline-flex shrink-0 items-center gap-1 rounded-r-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-95 sm:px-3.5"
           >
             <Plus className="size-3.5" strokeWidth={1.75} />
             <span>Add</span>
@@ -332,8 +332,8 @@ function QuickAddComposer({
                       className={cn(
                         "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
                         active
-                          ? "border-foreground bg-foreground text-background"
-                          : "border-border/80 bg-card text-body-ink hover:border-input hover:text-foreground"
+                          ? "border-primary bg-primary-soft text-primary"
+                          : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
                       )}
                     >
                       {chip}
@@ -352,8 +352,8 @@ function QuickAddComposer({
                 className={cn(
                   "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
                   showNote
-                    ? "bg-foreground/[0.08] font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground"
+                    ? "bg-primary-soft font-medium text-primary"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
                 <StickyNote className="size-3" strokeWidth={1.6} />
@@ -364,7 +364,7 @@ function QuickAddComposer({
                 <button
                   type="button"
                   onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/25 bg-udhari-soft/75 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari-soft sm:text-[11px]"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
                 >
                   <Plus className="size-3" strokeWidth={1.75} />
                   <span>Udhari</span>
@@ -391,7 +391,7 @@ function QuickAddComposer({
         )}
 
         {pendingMatch && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-udhari/25 bg-udhari-soft/65 px-3 py-1.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-udhari/30 bg-udhari-soft px-3 py-1.5 text-xs">
             <span className="num-tabular font-medium text-udhari">
               {pendingMatch.customer} has {formatINR(pendingMatch.balance)} pending Udhari
             </span>
@@ -399,7 +399,7 @@ function QuickAddComposer({
               <button
                 type="button"
                 onClick={() => onOpenCustomerUdhari(pendingMatch.customer)}
-                className="shrink-0 font-medium text-foreground underline underline-offset-2"
+                className="shrink-0 font-medium text-primary underline underline-offset-2"
               >
                 Settle in Udhari →
               </button>
@@ -658,7 +658,7 @@ export function LedgerWorkspace({
           <li
             key={entry.id}
             className={cn(
-              "flex flex-col gap-2 bg-surface-warm/60 py-2.5 pr-4 sm:pr-5",
+              "flex flex-col gap-2 bg-surface-warm py-2.5 pr-4 sm:pr-5",
               nested ? "pl-8 sm:pl-10" : "pl-4 sm:pl-5"
             )}
           >
@@ -687,17 +687,17 @@ export function LedgerWorkspace({
                   if (next === "cash" || next === "upi") setEditMode(next);
                 }}
                 spacing={0}
-                className="rounded-lg bg-muted p-0.5"
+                className="rounded-lg bg-muted p-0.5 dark:bg-background"
               >
                 <ToggleGroupItem
                   value="cash"
-                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                 >
                   Cash
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="upi"
-                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                 >
                   UPI
                 </ToggleGroupItem>
@@ -752,7 +752,7 @@ export function LedgerWorkspace({
         <li
           key={entry.id}
           className={cn(
-            "group relative flex min-h-[48px] items-center justify-between gap-3 py-2.5 pr-4 text-sm transition-colors hover:bg-surface-warm/80 sm:min-h-[44px] sm:pr-5",
+            "group relative flex min-h-[48px] items-center justify-between gap-3 py-2.5 pr-4 text-sm transition-colors hover:bg-surface-warm sm:min-h-[44px] sm:pr-5",
             nested ? "pl-8 sm:pl-10" : "pl-4 sm:pl-5"
           )}
         >
@@ -771,7 +771,7 @@ export function LedgerWorkspace({
               {entry.udhariPaymentId && (
                 <Badge
                   variant="secondary"
-                  className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
+                  className="border-udhari/30 bg-udhari-soft text-[11px] font-medium text-udhari"
                 >
                   Udhari
                 </Badge>
@@ -802,7 +802,7 @@ export function LedgerWorkspace({
                 isIncome ? "text-income" : "text-foreground"
               )}
             />
-            <div className="flex items-center gap-0.5 sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-4 sm:-translate-y-1/2 sm:rounded-md sm:bg-surface-warm/95 sm:pl-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+            <div className="flex items-center gap-0.5 sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-4 sm:-translate-y-1/2 sm:rounded-md sm:bg-card/95 sm:pl-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
               <Button
                 type="button"
                 size="icon-xs"
@@ -834,22 +834,23 @@ export function LedgerWorkspace({
         aria-label={isIncome ? "Income ledger column" : "Expenses ledger column"}
         className="flex min-h-[280px] flex-col bg-card lg:min-h-[360px] lg:flex-1"
       >
-        {/* Clean Restraint Header — title, Devanagari cue, and count only (footer owns the total, ending triple repetition) */}
+        {/* Crisp accounting column header band — accent rule, uppercase title, Devanagari cue, count */}
         <div
           className={cn(
-            "items-baseline justify-between border-b border-border/80 px-4 py-3 sm:px-5",
+            "items-baseline justify-between border-t-2 border-b border-border bg-surface-warm px-4 py-3 sm:px-5",
+            isIncome ? "border-t-[#059669]" : "border-t-[#DC2626]",
             hideHeaderOnMobile ? "hidden lg:flex" : "flex"
           )}
         >
           <div className="flex items-baseline gap-2">
-            <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-foreground">
+            <h2 className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
               {columnHeading}
             </h2>
-            <span className="marathi-cue text-muted-foreground">
+            <span className="marathi-cue text-[11px] text-muted-foreground">
               {columnMarathi}
             </span>
           </div>
-          <span className="num-tabular text-xs font-normal text-muted-foreground">
+          <span className="num-tabular text-[11px] font-normal text-muted-foreground">
             {columnEntries.length}{" "}
             {columnEntries.length === 1 ? "entry" : "entries"}
           </span>
@@ -898,14 +899,14 @@ export function LedgerWorkspace({
                 <button
                   type="button"
                   onClick={onClearSearch}
-                  className="mt-1 text-xs font-medium text-foreground underline"
+                  className="mt-1 text-xs font-medium text-primary underline"
                 >
                   Clear search
                 </button>
               )}
             </div>
           ) : (
-            <ul className="divide-y divide-border/70">
+            <ul className="divide-y divide-border">
               {columnGroups.map((group) => {
                 if (!group.isGrouped) {
                   return renderEntryRow(group.entries[0]);
@@ -924,7 +925,7 @@ export function LedgerWorkspace({
                       type="button"
                       aria-expanded={isExpanded}
                       onClick={() => toggleExpandedGroup(groupKey)}
-                      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-warm/80 focus-visible:bg-surface-warm/70 focus-visible:ring-2 focus-visible:ring-foreground/15 focus-visible:outline-none sm:min-h-[44px] sm:px-5"
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-warm focus-visible:bg-surface-warm focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none sm:min-h-[44px] sm:px-5"
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <ChevronRight
@@ -955,7 +956,7 @@ export function LedgerWorkspace({
                       />
                     </button>
                     {isExpanded && (
-                      <ul className="divide-y divide-border/50 border-t border-border/70 bg-surface-warm/55">
+                      <ul className="divide-y divide-border border-t border-border bg-surface-warm">
                         {group.entries.map((entry) =>
                           renderEntryRow(entry, true)
                         )}
@@ -968,9 +969,9 @@ export function LedgerWorkspace({
           )}
         </div>
 
-        {/* Authentic Paper-Rojmel Column Totals Footer (matching Devanagari label + exact pr-5 right edge) */}
-        <div className="mt-auto flex items-baseline justify-between border-t border-border/80 bg-surface-warm/60 px-4 py-2.5 sm:px-5">
-          <span className="text-xs font-medium text-muted-foreground">
+        {/* Rojmel column totals footer (matching Devanagari label + exact pr-5 right edge) */}
+        <div className="mt-auto flex items-baseline justify-between border-t border-border bg-surface-warm px-4 py-2.5 sm:px-5">
+          <span className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
             Total <span className="marathi-cue">{columnMarathi}</span>
           </span>
           <CurrencyAmount
@@ -981,7 +982,9 @@ export function LedgerWorkspace({
                 ? columnTotal > 0
                   ? "text-income"
                   : "text-muted-foreground"
-                : "text-foreground"
+                : columnTotal > 0
+                  ? "text-expense"
+                  : "text-muted-foreground"
             )}
           />
         </div>
@@ -1017,7 +1020,7 @@ export function LedgerWorkspace({
       return (
         <TableRow
           key={entry.id}
-          className={cn("bg-surface-warm/60", nested && "bg-surface-warm/75")}
+          className={cn("bg-surface-warm", nested && "bg-muted")}
         >
           <TableCell className={cn("px-4 sm:px-5", nested && "pl-8 sm:pl-10")}>
             <div className="flex flex-col gap-1.5">
@@ -1046,17 +1049,17 @@ export function LedgerWorkspace({
                   if (next === "cash" || next === "upi") setEditMode(next);
                 }}
                 spacing={0}
-                className="rounded-lg bg-muted p-0.5"
+                className="rounded-lg bg-muted p-0.5 dark:bg-background"
               >
                 <ToggleGroupItem
                   value="cash"
-                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                 >
                   Cash
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="upi"
-                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground"
+                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                 >
                   UPI
                 </ToggleGroupItem>
@@ -1104,8 +1107,8 @@ export function LedgerWorkspace({
       <TableRow
         key={entry.id}
         className={cn(
-          "group text-sm hover:bg-surface-warm/80",
-          nested && "bg-surface-warm/40"
+          "group text-sm hover:bg-surface-warm",
+          nested && "bg-surface-warm"
         )}
       >
         <TableCell
@@ -1125,7 +1128,7 @@ export function LedgerWorkspace({
               {entry.udhariPaymentId && (
                 <Badge
                   variant="secondary"
-                  className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
+                  className="border-udhari/30 bg-udhari-soft text-[11px] font-medium text-udhari"
                 >
                   Udhari
                 </Badge>
@@ -1155,7 +1158,7 @@ export function LedgerWorkspace({
               className="font-medium text-income"
             />
           ) : (
-            <span className="text-muted-foreground/45">—</span>
+            <span className="text-muted-foreground">—</span>
           )}
         </TableCell>
 
@@ -1167,10 +1170,10 @@ export function LedgerWorkspace({
                 className="font-medium text-foreground"
               />
             ) : (
-              <span className="text-muted-foreground/45">—</span>
+              <span className="text-muted-foreground">—</span>
             )}
           </span>
-          <div className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-surface-warm/95 pl-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 sm:flex">
+          <div className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-card/95 pl-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 sm:flex">
             <Button
               type="button"
               size="icon-xs"
@@ -1215,11 +1218,11 @@ export function LedgerWorkspace({
       return null;
     }
     return (
-      <div className="border-t border-border bg-udhari-soft/35 px-4 py-3 sm:px-5">
+      <div className="border-t border-udhari/30 bg-udhari-soft px-4 py-3 sm:px-5">
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
-              className="size-1.5 rounded-full bg-udhari"
+              className="size-1.5 rounded-full bg-[#D97706]"
               aria-hidden="true"
             />
             <span className="text-xs font-medium text-foreground">
@@ -1235,7 +1238,7 @@ export function LedgerWorkspace({
           />
         </div>
 
-        <ul className="divide-y divide-border/60">
+        <ul className="divide-y divide-udhari/30">
           {filteredDayUdhariOrders.map((order) => (
             <li
               key={order.id}
@@ -1263,7 +1266,7 @@ export function LedgerWorkspace({
                   <button
                     type="button"
                     onClick={() => onOpenCustomerUdhari(order.customer)}
-                    className="text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    className="text-xs font-medium text-udhari transition-colors hover:underline"
                   >
                     Open Khata →
                   </button>
@@ -1292,13 +1295,13 @@ export function LedgerWorkspace({
 
   return (
     <div className="flex flex-col px-4 pb-6 sm:px-6">
-      <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card">
+      <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         {/* Mobile 1-Tap Column / Table Switcher (<1024px) — 40px touch-friendly height */}
-        <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-surface-warm/50 px-3 py-2 lg:hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-2 lg:hidden">
           <div
             role="tablist"
             aria-label="Mobile ledger view"
-            className="grid w-full grid-cols-3 rounded-lg bg-muted p-0.5"
+            className="grid w-full grid-cols-3 rounded-lg bg-muted p-0.5 dark:bg-background"
           >
             <button
               type="button"
@@ -1311,7 +1314,7 @@ export function LedgerWorkspace({
               className={cn(
                 "num-tabular h-9 rounded-[6px] px-2 text-xs transition-colors",
                 viewMode === "split" && mobileColumn === "income"
-                  ? "bg-card font-medium text-foreground"
+                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
               )}
             >
@@ -1328,7 +1331,7 @@ export function LedgerWorkspace({
               className={cn(
                 "num-tabular h-9 rounded-[6px] px-2 text-xs transition-colors",
                 viewMode === "split" && mobileColumn === "expense"
-                  ? "bg-card font-medium text-foreground"
+                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
               )}
             >
@@ -1342,7 +1345,7 @@ export function LedgerWorkspace({
               className={cn(
                 "h-9 rounded-[6px] px-2 text-xs transition-colors",
                 viewMode === "table"
-                  ? "bg-card font-medium text-foreground"
+                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
               )}
             >
@@ -1353,14 +1356,14 @@ export function LedgerWorkspace({
 
         {/* Search clear banner (when searching in Split mode) */}
         {viewMode === "split" && search && (
-          <div className="flex items-center justify-between border-b border-border/80 bg-surface-warm/50 px-4 py-2 text-xs sm:px-5">
+          <div className="flex items-center justify-between border-b border-border bg-surface-warm px-4 py-2 text-xs sm:px-5">
             <span className="text-muted-foreground">
               Showing entries matching &ldquo;{search}&rdquo;
             </span>
             <button
               type="button"
               onClick={onClearSearch}
-              className="font-medium text-foreground underline underline-offset-2"
+              className="font-medium text-primary underline underline-offset-2"
             >
               Clear search
             </button>
@@ -1388,18 +1391,18 @@ export function LedgerWorkspace({
             </div>
 
             {/* Desktop 50/50 Rojmel Split (>=1024px) */}
-            <div className="hidden lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border/80">
+            <div className="hidden lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border">
               {renderSplitColumn("income", incomeEntries, displayedIncomeTotal)}
               {renderSplitColumn("expense", expenseEntries, displayedExpenseTotal)}
             </div>
 
-            {/* Subtle Warm-Amber Credit Given Today footer section */}
+            {/* Amber-tinted Credit Given Today footer section */}
             {renderCreditGivenBand()}
           </>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
             {/* Single Unified Table Toolbar (Filter + Add-as in ONE calm bar — zero triple-toggle clutter!) */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/80 bg-card px-4 py-2.5 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2.5 sm:px-5">
               <div className="flex flex-wrap items-center gap-2">
                 <ToggleGroup
                   value={[typeFilter]}
@@ -1414,24 +1417,24 @@ export function LedgerWorkspace({
                     }
                   }}
                   spacing={0}
-                  className="rounded-lg bg-muted p-0.5"
+                  className="rounded-lg bg-muted p-0.5 dark:bg-background"
                   aria-label="Filter entries"
                 >
                   <ToggleGroupItem
                     value="all"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                   >
                     All ({modeScopedCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="income"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                   >
                     Income ({modeScopedIncomeCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="expense"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                   >
                     Expenses ({modeScopedExpenseCount})
                   </ToggleGroupItem>
@@ -1447,24 +1450,24 @@ export function LedgerWorkspace({
                       }
                     }}
                     spacing={0}
-                    className="rounded-lg bg-muted p-0.5"
+                    className="rounded-lg bg-muted p-0.5 dark:bg-background"
                     aria-label="Filter by payment mode"
                   >
                     <ToggleGroupItem
                       value="all"
-                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                     >
                       All
                     </ToggleGroupItem>
                     <ToggleGroupItem
                       value="cash"
-                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                     >
                       Cash
                     </ToggleGroupItem>
                     <ToggleGroupItem
                       value="upi"
-                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                     >
                       UPI
                     </ToggleGroupItem>
@@ -1495,18 +1498,18 @@ export function LedgerWorkspace({
                       }
                     }}
                     spacing={0}
-                    className="rounded-lg bg-muted p-0.5"
+                    className="rounded-lg bg-muted p-0.5 dark:bg-background"
                     aria-label="Log entry type"
                   >
                     <ToggleGroupItem
                       value="income"
-                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-income"
+                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-income"
                     >
                       Income <span className="marathi-cue ml-1">{tableIncomeMarathi}</span>
                     </ToggleGroupItem>
                     <ToggleGroupItem
                       value="expense"
-                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                     >
                       Expense <span className="marathi-cue ml-1">{tableExpenseMarathi}</span>
                     </ToggleGroupItem>
@@ -1555,19 +1558,19 @@ export function LedgerWorkspace({
               ) : (
                 <Table>
                   <TableHeader>
-                    <TableRow className="bg-surface-warm/60 hover:bg-surface-warm/60">
-                      <TableHead className="px-4 text-xs font-medium text-muted-foreground sm:px-5">
+                    <TableRow className="bg-surface-warm hover:bg-surface-warm">
+                      <TableHead className="px-4 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:px-5">
                         Party / Particulars
                       </TableHead>
                       {!fixedMode && (
-                        <TableHead className="w-20 text-xs font-medium text-muted-foreground">
+                        <TableHead className="w-20 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                           Mode
                         </TableHead>
                       )}
-                      <TableHead className="w-36 text-right text-xs font-medium text-muted-foreground">
+                      <TableHead className="w-36 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Income <span className="marathi-cue">{tableIncomeMarathi}</span>
                       </TableHead>
-                      <TableHead className="w-40 pr-4 text-right text-xs font-medium text-muted-foreground sm:pr-5">
+                      <TableHead className="w-40 pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:pr-5">
                         Expenses <span className="marathi-cue">{tableExpenseMarathi}</span>
                       </TableHead>
                     </TableRow>
@@ -1604,7 +1607,7 @@ export function LedgerWorkspace({
                       return (
                         <React.Fragment key={groupKey}>
                           <TableRow
-                            className="cursor-pointer bg-surface-warm/40 text-sm hover:bg-surface-warm/70"
+                            className="cursor-pointer bg-surface-warm text-sm hover:bg-primary-soft"
                             onClick={() => toggleExpandedGroup(groupKey)}
                           >
                             <TableCell className="px-4 py-3 sm:px-5">
@@ -1615,7 +1618,7 @@ export function LedgerWorkspace({
                                   event.stopPropagation();
                                   toggleExpandedGroup(groupKey);
                                 }}
-                                className="flex w-full items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-foreground/15 focus-visible:outline-none"
+                                className="flex w-full items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
                               >
                                 <ChevronRight
                                   className={cn(
@@ -1653,7 +1656,7 @@ export function LedgerWorkspace({
                                   className="font-medium text-income"
                                 />
                               ) : (
-                                <span className="text-muted-foreground/45">
+                                <span className="text-muted-foreground">
                                   —
                                 </span>
                               )}
@@ -1666,7 +1669,7 @@ export function LedgerWorkspace({
                                   className="font-medium text-foreground"
                                 />
                               ) : (
-                                <span className="text-muted-foreground/45">
+                                <span className="text-muted-foreground">
                                   —
                                 </span>
                               )}
@@ -1681,11 +1684,11 @@ export function LedgerWorkspace({
                       );
                     })}
                   </TableBody>
-                  <TableFooter className="bg-surface-warm/70">
-                    <TableRow className="text-sm hover:bg-surface-warm/70">
+                  <TableFooter className="border-t border-border bg-surface-warm">
+                    <TableRow className="text-sm hover:bg-surface-warm">
                       <TableCell
                         colSpan={fixedMode ? 1 : 2}
-                        className="px-4 py-2.5 text-xs font-medium text-muted-foreground sm:px-5"
+                        className="px-4 py-2.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:px-5"
                       >
                         Total
                       </TableCell>
@@ -1703,7 +1706,12 @@ export function LedgerWorkspace({
                       <TableCell className="py-2.5 pr-4 text-right sm:pr-5">
                         <CurrencyAmount
                           value={displayedExpenseTotal}
-                          className="text-sm font-semibold text-foreground"
+                          className={cn(
+                            "text-sm font-semibold",
+                            displayedExpenseTotal > 0
+                              ? "text-expense"
+                              : "text-muted-foreground"
+                          )}
                         />
                       </TableCell>
                     </TableRow>

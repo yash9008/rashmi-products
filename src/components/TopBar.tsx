@@ -8,9 +8,11 @@ import {
   ChevronRight,
   Download,
   Menu,
+  Moon,
   Printer,
   Search,
   SlidersHorizontal,
+  Sun,
   X,
 } from "lucide-react";
 import { cn } from "cn";
@@ -24,6 +26,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import { useTheme } from "@/components/ThemeProvider";
 import {
   formatCompactRangeLabel,
   formatINR,
@@ -98,6 +101,7 @@ export function TopBar({
 }: TopBarProps) {
   const [dateOpen, setDateOpen] = React.useState(false);
   const [periodOpen, setPeriodOpen] = React.useState(false);
+  const { isDark, toggleTheme } = useTheme();
   const [customExpanded, setCustomExpanded] = React.useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
   const [draftStart, setDraftStart] = React.useState(customStart);
@@ -204,7 +208,7 @@ export function TopBar({
   const renderPeriodPicker = (fullWidth = false) => (
     <div
       className={cn(
-        "flex items-center rounded-lg border border-border bg-card",
+        "flex items-center rounded-lg border bg-card",
         fullWidth && "w-full justify-between"
       )}
     >
@@ -282,7 +286,7 @@ export function TopBar({
                   onSelectStatementMonth(statementMonth);
                   setPeriodOpen(false);
                 }}
-                className="text-xs font-medium text-income hover:underline"
+                className="text-xs font-medium text-primary hover:underline"
               >
                 Monthly view
               </button>
@@ -305,8 +309,8 @@ export function TopBar({
                   className={cn(
                     "flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
                     isSelected
-                      ? "bg-foreground/[0.06] font-medium text-foreground"
-                      : "font-normal text-body-ink hover:bg-foreground/[0.035] hover:text-foreground"
+                      ? "bg-primary-soft font-medium text-primary"
+                      : "font-normal text-body-ink hover:bg-muted hover:text-foreground"
                   )}
                 >
                   <span className="truncate">{item.shortLabel}</span>
@@ -409,7 +413,7 @@ export function TopBar({
   );
 
   return (
-    <header className="no-print sticky top-0 z-20 w-full border-b border-border/80 bg-background/95 backdrop-blur-sm">
+    <header className="no-print sticky top-0 z-20 w-full border-b border-border bg-card dark:bg-surface-warm">
       <div className="flex h-14 w-full items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           {/* Mobile menu button — sync dot shown ONLY on cloud error/offline */}
@@ -447,7 +451,7 @@ export function TopBar({
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchAriaLabel}
-                  className="h-8 border-transparent bg-foreground/[0.04] pr-8 pl-8 text-[13px] placeholder:text-muted-foreground/80 hover:bg-foreground/[0.055] focus-visible:border-border focus-visible:bg-card"
+                  className="h-8 bg-card pr-8 pl-8 text-[13px] placeholder:text-muted-foreground"
                 />
                 {search && (
                   <button
@@ -479,7 +483,7 @@ export function TopBar({
                 className={cn(
                   "relative h-9 w-9 shrink-0 sm:hidden",
                   mobileSearchOpen || search
-                    ? "bg-foreground/[0.06] text-foreground"
+                    ? "bg-primary-soft text-primary"
                     : "text-muted-foreground"
                 )}
               >
@@ -494,7 +498,10 @@ export function TopBar({
             </>
           ) : (
             <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[13px] font-medium text-muted-foreground">
+              <span className="hidden shrink-0 truncate text-[11px] font-medium text-muted-foreground sm:inline">
+                Rashmi Products /
+              </span>
+              <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
                 <span className="sm:hidden">Statements</span>
                 <span className="hidden sm:inline">Financial Statements</span>
               </span>
@@ -512,7 +519,7 @@ export function TopBar({
 
         {(activeView === "daily" || activeView === "online") && (
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <div className="flex items-center rounded-lg border border-border bg-card">
+            <div className="flex items-center rounded-lg border bg-card">
               <Button
                 type="button"
                 variant="ghost"
@@ -599,7 +606,7 @@ export function TopBar({
                 variant="outline"
                 size="sm"
                 onClick={() => onSelectDate(todayISO)}
-                className="hidden h-8 px-2.5 text-xs font-medium text-body-ink hover:text-foreground lg:inline-flex"
+                className="hidden h-8 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground lg:inline-flex"
               >
                 Today
               </Button>
@@ -617,7 +624,7 @@ export function TopBar({
                     ? "Cash shortfall — set opening cash or add float"
                     : "Drawer adjustments"
                 }
-                className="h-8 px-2.5 text-xs font-medium text-body-ink hover:text-foreground"
+                className="h-8 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground"
               >
                 <SlidersHorizontal
                   data-icon="inline-start"
@@ -640,7 +647,7 @@ export function TopBar({
               size="sm"
               onClick={() => window.print()}
               aria-label="Print statement"
-              className="h-8 px-2.5 text-xs font-medium text-foreground"
+              className="h-8 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground"
             >
               <Printer
                 data-icon="inline-start"
@@ -657,7 +664,7 @@ export function TopBar({
                 size="sm"
                 onClick={onExportStatementCSV}
                 aria-label="Export statement as CSV"
-                className="h-8 px-2.5 text-xs font-medium text-foreground"
+                className="h-8 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground"
               >
                 <Download
                   data-icon="inline-start"
@@ -681,6 +688,18 @@ export function TopBar({
               Sync ({pendingSyncCount})
             </button>
           )}
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={toggleTheme}
+          aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+          className="size-8 shrink-0 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring md:hidden"
+        >
+          <Moon className="size-[18px] dark:hidden" strokeWidth={1.6} />
+          <Sun className="hidden size-[18px] dark:block" strokeWidth={1.6} />
+        </Button>
       </div>
 
       {/* Mobile Expandable Search Row */}
@@ -688,7 +707,7 @@ export function TopBar({
         activeView === "online" ||
         activeView === "udhari") &&
         (mobileSearchOpen || Boolean(search)) && (
-          <div className="border-t border-border/70 px-4 py-2 sm:hidden">
+          <div className="border-t border-border px-4 py-2 sm:hidden">
             <div className="relative">
               <Search
                 strokeWidth={1.6}
@@ -719,7 +738,7 @@ export function TopBar({
 
       {/* Mobile Statements Period Stepper Row */}
       {activeView === "statements" && (
-        <div className="border-t border-border/70 px-4 py-2 sm:hidden">
+        <div className="border-t border-border px-4 py-2 sm:hidden">
           {renderPeriodPicker(true)}
         </div>
       )}

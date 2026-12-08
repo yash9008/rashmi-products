@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
   --color-background: var(--background);
@@ -12,11 +12,13 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-heading: var(--font-inter), -apple-system, BlinkMacSystemFont, var(--font-devanagari), system-ui, sans-serif;
 
-  /* Warm Paper & Ink ledger tokens */
+  /* Zoho Books accounting ledger tokens */
   --color-surface-warm: var(--surface-warm);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-income: var(--income);
   --color-income-soft: var(--income-soft);
   --color-udhari: var(--udhari);
@@ -38,6 +40,9 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-border: var(--primary-soft-border);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -52,40 +57,89 @@
 }
 
 :root {
-  --background: #f7f6f2;
-  --foreground: #191815;
-  --body-ink: #35332e;
+  --background: #f4f6f9;
+  --foreground: #0f172a;
+  --body-ink: #334155;
   --card: #ffffff;
-  --card-foreground: #191815;
+  --card-foreground: #0f172a;
   --popover: #ffffff;
-  --popover-foreground: #191815;
-  --primary: #191815;
-  --primary-foreground: #faf9f5;
-  --secondary: #efede7;
-  --secondary-foreground: #191815;
-  --muted: #efede7;
-  --muted-foreground: #615d55;
-  --accent: #efede7;
-  --accent-foreground: #191815;
-  --destructive: #c02e4f;
-  --border: #e6e2d9;
-  --input: #d8d4ca;
-  --ring: #191815;
+  --popover-foreground: #0f172a;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #eff6ff;
+  --primary-soft-border: #bfdbfe;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  --muted-foreground: #475569;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  --destructive: #dc2626;
+  --border: #e2e8f0;
+  --input: #7c8ea6;
+  --ring: #2563eb;
   --radius: 8px;
 
-  /* Warm Paper & Ink ledger palette */
-  --surface-warm: #faf9f5;
-  --sidebar: #f4f2ec;
-  --sidebar-foreground: #35332e;
-  --sidebar-border: #e6e2d9;
-  --income: #0f6a47;
-  --income-soft: #e7f4ee;
+  /* Zoho Books accounting ledger palette */
+  --surface-warm: #f8fafc;
+  --sidebar: #1e2430;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-border: #2d3548;
+  --sidebar-accent: #2a3346;
+  --sidebar-accent-foreground: #ffffff;
+  /* AA-contrast text tokens; bright #059669 / #D97706 / #DC2626 stay decorative */
+  --income: #047857;
+  --income-soft: #ecfdf5;
   --udhari: #b45309;
-  --udhari-soft: #fdf2dc;
-  --expense: #c02e4f;
-  --expense-soft: #fcecef;
-  --warning: #c02e4f;
-  --warning-soft: #fcecef;
+  --udhari-soft: #fffbeb;
+  --expense: #b91c1c;
+  --expense-soft: #fef2f2;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+}
+
+/* Dark mode — Zoho Books night ledger. Bound to `.dark` on <html> by
+   ThemeProvider (and pre-applied by the inline script in layout.tsx). */
+.dark {
+  --background: #0f141d;
+  --foreground: #f1f5f9;
+  --body-ink: #cbd5e1;
+  --card: #161d29;
+  --card-foreground: #f1f5f9;
+  --popover: #1a2232;
+  --popover-foreground: #f1f5f9;
+  --secondary: #1e293b;
+  --secondary-foreground: #f1f5f9;
+  --muted: #1e293b;
+  --muted-foreground: #94a3b8;
+  --accent: #1e293b;
+  --accent-foreground: #f1f5f9;
+  --destructive: #ef4444;
+  --border: #263244;
+  --input: #64748b;
+  --ring: #60a5fa;
+  --primary: #60a5fa;
+  --primary-foreground: #0b1220;
+  --primary-hover: #93c5fd;
+  --primary-soft: #122044;
+  --primary-soft-border: #1e3a8a;
+
+  /* Zoho Books accounting ledger palette (night) */
+  --surface-warm: #1c2536;
+  --sidebar: #0b1018;
+  --sidebar-foreground: #e2e8f0;
+  --sidebar-border: #1e293b;
+  --sidebar-accent: #1e293b;
+  --sidebar-accent-foreground: #ffffff;
+  --income: #34d399;
+  --income-soft: #0d2e26;
+  --udhari: #fbbf24;
+  --udhari-soft: #352711;
+  --expense: #f87171;
+  --expense-soft: #3b181e;
+  --warning: #fbbf24;
+  --warning-soft: #352711;
 }
 
 @layer base {
@@ -117,14 +171,14 @@
   }
 
   ::selection {
-    background: rgba(25, 24, 21, 0.12);
+    background: rgba(37, 99, 235, 0.16);
     color: var(--foreground);
   }
 
   button:focus-visible,
   a:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid rgba(25, 24, 21, 0.28);
+    outline: 2px solid rgba(37, 99, 235, 0.5);
     outline-offset: 1px;
   }
 
@@ -144,18 +198,48 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #d8d4ca;
+    background: #cbd5e1;
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #b8b3a8;
+    background: #94a3b8;
   }
+}
+
+/* Dark chrome: scrollbars, selection and focus rings need lighter ink than
+   the light-surface defaults above. */
+.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+.dark ::selection {
+  background: rgba(59, 130, 246, 0.3);
+}
+
+.dark button:focus-visible,
+.dark a:focus-visible,
+.dark [tabindex]:focus-visible {
+  outline-color: rgba(96, 165, 250, 0.65);
 }
 
 .num-tabular {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1, "cv02" 1, "cv11" 1;
+}
+
+/* Single owner for KPI card + label chrome across cash, UPI, udhari and
+   statement surfaces. Consumers add layout/spacing only. */
+@utility metric-card {
+  @apply rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+}
+
+@utility metric-label {
+  @apply text-[11px] font-semibold tracking-wider text-muted-foreground uppercase;
 }
 
 .marathi-cue {
@@ -172,7 +256,51 @@
 
   body {
     background: #ffffff !important;
-    color: #191815 !important;
+    color: #0f172a !important;
+  }
+
+  /* Printing from Dark Mode must land on crisp white paper with dark ink. */
+  html.dark {
+    color-scheme: light !important;
+  }
+
+  .dark {
+    --background: #ffffff;
+    --foreground: #0f172a;
+    --body-ink: #334155;
+    --card: #ffffff;
+    --card-foreground: #0f172a;
+    --popover: #ffffff;
+    --popover-foreground: #0f172a;
+    --secondary: #f1f5f9;
+    --secondary-foreground: #0f172a;
+    --muted: #f1f5f9;
+    --muted-foreground: #475569;
+    --accent: #f1f5f9;
+    --accent-foreground: #0f172a;
+    --destructive: #dc2626;
+    --border: #e2e8f0;
+    --input: #7c8ea6;
+    --ring: #2563eb;
+    --primary: #2563eb;
+    --primary-foreground: #ffffff;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --primary-soft-border: #bfdbfe;
+    --surface-warm: #f8fafc;
+    --sidebar: #ffffff;
+    --sidebar-foreground: #0f172a;
+    --sidebar-border: #e2e8f0;
+    --sidebar-accent: #f1f5f9;
+    --sidebar-accent-foreground: #0f172a;
+    --income: #047857;
+    --income-soft: #ecfdf5;
+    --udhari: #b45309;
+    --udhari-soft: #fffbeb;
+    --expense: #b91c1c;
+    --expense-soft: #fef2f2;
+    --warning: #b45309;
+    --warning-soft: #fffbeb;
   }
 
   .no-print {
@@ -180,11 +308,18 @@
   }
 
   .print-reset {
-    border-color: #d8d4ca !important;
+    border-color: #e2e8f0 !important;
     box-shadow: none !important;
   }
 
   .print-avoid-break {
     break-inside: avoid;
+  }
+
+  /* Keep chart bars, accent rules and soft fills visible on paper */
+  .print-exact,
+  .print-exact * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

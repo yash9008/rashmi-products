@@ -1693,19 +1693,19 @@ export default function DailyCashTallyPage() {
         if (next === "split" || next === "table") setLedgerViewMode(next);
       }}
       spacing={0}
-      className="hidden rounded-lg bg-foreground/[0.05] p-0.5 lg:inline-flex"
+      className="hidden rounded-lg border border-border bg-muted p-0.5 dark:bg-background lg:inline-flex"
       aria-label="Ledger layout view"
     >
       <ToggleGroupItem
         value="split"
-        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
       >
         <Columns2 className="size-3.5" strokeWidth={1.6} />
         <span>Split</span>
       </ToggleGroupItem>
       <ToggleGroupItem
         value="table"
-        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
       >
         <List className="size-3.5" strokeWidth={1.6} />
         <span>Table</span>

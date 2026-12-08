@@ -50,3 +50,6 @@ next-env.d.ts
 # Local cashbook data
 /data/ledger.json
 /data/*.tmp
+
+# Local OpenCode artifacts
+.opencode/

@@ -317,10 +317,10 @@ export function UdhariOrderSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="flex h-full w-full flex-col gap-0 bg-card p-0 data-[side=right]:sm:max-w-[440px]"
+        className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:sm:max-w-[440px]"
       >
-        <SheetHeader className="border-b border-border bg-card px-5 py-4">
-          <SheetTitle className="text-base font-medium tracking-[-0.015em] text-foreground">
+        <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
+          <SheetTitle className="text-base font-semibold tracking-[-0.015em] text-foreground">
             New Udhari Order
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
@@ -468,8 +468,8 @@ export function UdhariOrderSheet({
                       className={cn(
                         "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
                         active
-                          ? "border-foreground bg-foreground text-background"
-                          : "border-border bg-card text-body-ink hover:border-input hover:text-foreground"
+                          ? "border-primary bg-primary-soft text-primary"
+                          : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
                       )}
                     >
                       {chip}
@@ -511,8 +511,8 @@ export function UdhariOrderSheet({
                     className={cn(
                       "relative flex flex-col items-start rounded-lg border px-3 py-2.5 text-left transition-colors",
                       active
-                        ? "border-foreground bg-surface-warm"
-                        : "border-border bg-card hover:border-input hover:bg-surface-warm/50"
+                        ? "border-primary bg-primary-soft ring-1 ring-primary/20"
+                        : "border-border bg-card hover:border-input hover:bg-surface-warm"
                     )}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
@@ -528,7 +528,7 @@ export function UdhariOrderSheet({
                       </span>
                       {active && (
                         <Check
-                          className="size-3.5 shrink-0 text-foreground"
+                          className="size-3.5 shrink-0 text-primary"
                           strokeWidth={1.8}
                           aria-hidden="true"
                         />
@@ -547,8 +547,8 @@ export function UdhariOrderSheet({
                 className={cn(
                   "col-span-2 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-left transition-colors",
                   productId === "custom"
-                    ? "border-foreground/55 bg-surface-warm"
-                    : "border-border bg-card hover:border-input hover:bg-surface-warm/50"
+                    ? "border-primary bg-primary-soft ring-1 ring-primary/20"
+                    : "border-border bg-card hover:border-input hover:bg-surface-warm"
                 )}
               >
                 <span
@@ -601,7 +601,7 @@ export function UdhariOrderSheet({
                     }
                   }}
                   spacing={0}
-                  className="rounded-lg bg-muted p-0.5"
+                  className="rounded-lg bg-muted p-0.5 dark:bg-background"
                   aria-label="Unit"
                 >
                   <ToggleGroupItem
@@ -687,7 +687,7 @@ export function UdhariOrderSheet({
                     value={amountRaw}
                     onChange={(e) => handleAmountChange(e.target.value)}
                     placeholder="0"
-                    className="num-tabular h-9 bg-muted/40 pl-6 text-right text-sm font-semibold text-foreground"
+                    className="num-tabular h-9 bg-surface-warm pl-6 text-right text-sm font-semibold text-foreground"
                   />
                 </div>
               </div>
@@ -711,7 +711,7 @@ export function UdhariOrderSheet({
             />
           </div>
           {/* Live Order Summary Preview — calm borderless surface */}
-          <div className="flex items-center justify-between rounded-xl bg-surface-warm px-3.5 py-3 text-xs">
+          <div className="flex items-center justify-between rounded-lg border border-border bg-surface-warm px-3.5 py-3 text-xs">
             <div className="flex flex-col gap-0.5">
               <span className="font-medium text-foreground">
                 {selectedProduct
@@ -731,13 +731,13 @@ export function UdhariOrderSheet({
           </div>
         </form>
 
-        <SheetFooter className="flex-row items-center justify-end gap-2 border-t border-border bg-card px-5 py-3.5">
+        <SheetFooter className="flex-row items-center justify-end gap-2 border-t border-border bg-surface-warm px-5 py-3.5">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => commitOrder(true)}
-            className="h-9 px-3 text-xs font-medium"
+            className="h-9 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
           >
             Save &amp; Add Another
           </Button>

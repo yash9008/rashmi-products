@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, ArrowDown, ArrowRight, ArrowUp } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowRight, ArrowUp, ChevronsUpDown } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { DayAuditSheet } from "@/components/DayAuditSheet";
@@ -57,6 +57,14 @@ const SCOPE_OPTIONS: Array<{ value: ChannelScope; label: string }> = [
 ];
 
 const BREAKDOWN_LIMIT = 6;
+
+/**
+ * Shared column template for the Settlement Rails header and every rail row.
+ * `Outflow` is dropped below `sm`, where four numeric columns would clip `Net`
+ * on 320–375px phones.
+ */
+const railGridClass =
+  "grid items-center grid-cols-[minmax(0,1fr)_minmax(0,4.5rem)_minmax(0,5rem)] gap-x-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem] sm:gap-x-3 lg:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem_5rem] lg:gap-x-2 xl:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_6rem] xl:gap-x-3";
 
 function dayHasRecordedRow(day: DaySummary): boolean {
   return (
@@ -368,6 +376,11 @@ export function MonthlyStatementView({
     return build([0, mid, total - 1]);
   }, [chartDays, statement.mode]);
 
+  const chartTickByIndex = React.useMemo(
+    () => new Map(chartAxisTicks.map((tick) => [tick.index, tick])),
+    [chartAxisTicks]
+  );
+
   const activeChartDate = selectedChartDate ?? hoveredDate;
   const activeChartIndex = React.useMemo(
     () =>
@@ -539,12 +552,12 @@ export function MonthlyStatementView({
       </div>
 
       {/* Title Row + Channel Scope Switcher */}
-      <div className="no-print flex flex-wrap items-end justify-between gap-3">
+      <div className="no-print flex flex-wrap items-end justify-between gap-3 rounded-lg border border-border bg-card px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-baseline gap-2.5">
-          <h1 className="text-[22px] leading-tight font-medium tracking-[-0.02em] text-foreground sm:text-[24px]">
+          <h1 className="text-[20px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
             {periodLabel}
           </h1>
-          <span className="text-xs font-normal text-muted-foreground">
+          <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
             {subtitle}
           </span>
         </div>
@@ -552,7 +565,7 @@ export function MonthlyStatementView({
         <div
           role="group"
           aria-label="Channel scope"
-          className="no-print inline-flex shrink-0 items-center rounded-lg bg-muted p-0.5 text-[11px]"
+          className="no-print inline-flex shrink-0 items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px]"
         >
           {SCOPE_OPTIONS.map((option) => (
             <button
@@ -563,7 +576,7 @@ export function MonthlyStatementView({
               className={cn(
                 "rounded-md px-2 py-1 font-medium transition-colors",
                 scope === option.value
-                  ? "bg-card text-foreground"
+                  ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
@@ -575,7 +588,7 @@ export function MonthlyStatementView({
 
       {/* Quiet prompt when the selected month has no entries yet */}
       {showEmptyMonthBanner && fallbackMonth && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-xs">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <span className="text-body-ink">
             <strong className="font-semibold text-foreground">{periodLabel}</strong> has no
             entries yet.
@@ -593,21 +606,32 @@ export function MonthlyStatementView({
         </div>
       )}
 
-      {/* Pillar 1 — Unboxed 4-column KPI strip */}
-      <section aria-label="Statement highlights" className="print-avoid-break">
-        <div className="grid grid-cols-2 divide-border border-y border-border sm:grid-cols-4 sm:divide-x">
+      {/* Pillar 1 — Zoho Books summary cards */}
+      <section aria-label="Statement highlights" className="print-exact print-avoid-break">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:grid-cols-4">
           {/* Net */}
-          <div className="col-span-2 flex flex-col justify-between gap-1.5 border-b border-border px-1 py-3.5 sm:col-span-1 sm:border-b-0 sm:pr-5 sm:pl-1">
-            <span className="text-xs font-normal text-muted-foreground">
+          <div className="metric-card relative col-span-2 overflow-hidden px-4 py-3.5 lg:col-span-1 print:col-span-1">
+            <span
+              className={cn(
+                "absolute inset-x-0 top-0 h-[2px]",
+                scoped.net > 0
+                  ? "bg-[#059669]"
+                  : scoped.net < 0
+                    ? "bg-[#DC2626]"
+                    : "bg-muted-foreground/40"
+              )}
+              aria-hidden="true"
+            />
+            <span className="metric-label">
               {scopeNetLabel}
             </span>
-            <div className="flex flex-wrap items-baseline gap-2">
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
               <CurrencyAmount
                 value={scoped.net}
                 signed
                 variant="hero"
                 className={cn(
-                  "text-[30px] leading-none font-medium tracking-[-0.025em] sm:text-[34px]",
+                  "text-[26px] leading-none font-semibold tracking-[-0.025em] sm:text-[30px] print:text-xl",
                   scoped.net > 0
                     ? "text-income"
                     : scoped.net < 0
@@ -641,21 +665,27 @@ export function MonthlyStatementView({
                 </span>
               )}
             </div>
-            <span className="num-tabular text-[11px] text-muted-foreground">
+            <span className="num-tabular mt-1.5 block text-[11px] text-muted-foreground">
               {summaryLineParts.join(" · ")}
             </span>
           </div>
 
           {/* Inflow */}
-          <div className="flex flex-col justify-between gap-1.5 border-b border-border px-1 py-3.5 sm:border-b-0 sm:px-5">
-            <span className="text-xs font-normal text-muted-foreground">
+          <div className="metric-card relative overflow-hidden px-4 py-3.5">
+            <span
+              className="absolute inset-x-0 top-0 h-[2px] bg-[#059669]"
+              aria-hidden="true"
+            />
+            <span className="metric-label">
               {scopeIncomeLabel}
             </span>
-            <CurrencyAmount
-              value={scoped.inflow}
-              className="text-[19px] leading-none font-medium tracking-[-0.015em] text-income"
-            />
-            <div className="flex flex-col gap-0.5">
+            <div className="mt-1.5">
+              <CurrencyAmount
+                value={scoped.inflow}
+                className="text-[20px] leading-none font-semibold tracking-[-0.015em] text-income sm:text-[22px] print:text-[16px]"
+              />
+            </div>
+            <div className="mt-1.5 flex flex-col gap-0.5">
               {mom && scope === "all" && (
                 <span>{renderMoMDelta(mom.incomeDeltaAmount, mom.incomeDeltaPercent)}</span>
               )}
@@ -668,15 +698,21 @@ export function MonthlyStatementView({
           </div>
 
           {/* Outflow */}
-          <div className="flex flex-col justify-between gap-1.5 px-1 py-3.5 sm:px-5">
-            <span className="text-xs font-normal text-muted-foreground">
+          <div className="metric-card relative overflow-hidden px-4 py-3.5">
+            <span
+              className="absolute inset-x-0 top-0 h-[2px] bg-[#DC2626]"
+              aria-hidden="true"
+            />
+            <span className="metric-label">
               {scopeExpenseLabel}
             </span>
-            <CurrencyAmount
-              value={scoped.outflow}
-              className="text-[19px] leading-none font-medium tracking-[-0.015em] text-foreground"
-            />
-            <div className="flex flex-col gap-0.5">
+            <div className="mt-1.5">
+              <CurrencyAmount
+                value={scoped.outflow}
+                className="text-[20px] leading-none font-semibold tracking-[-0.015em] text-expense sm:text-[22px] print:text-[16px]"
+              />
+            </div>
+            <div className="mt-1.5 flex flex-col gap-0.5">
               {mom && scope === "all" && (
                 <span>
                   {renderMoMDelta(
@@ -697,25 +733,33 @@ export function MonthlyStatementView({
           </div>
 
           {/* Closing cash / UPI net */}
-          <div className="col-span-2 flex flex-col justify-between gap-1.5 px-1 py-3.5 sm:col-span-1 sm:pl-5">
-            <span className="text-xs font-normal text-muted-foreground">
+          <div className="metric-card relative col-span-2 overflow-hidden px-4 py-3.5 lg:col-span-1 print:col-span-1">
+            <span
+              className="absolute inset-x-0 top-0 h-[2px] bg-primary"
+              aria-hidden="true"
+            />
+            <span className="metric-label">
               {scope === "upi" ? "Bank / UPI Net" : "Closing Cash"}
             </span>
-            <CurrencyAmount
-              value={scope === "upi" ? statement.upiNet : statement.closingCash}
-              signed={scope === "upi"}
-              className={cn(
-                "text-[19px] leading-none font-medium tracking-[-0.015em]",
-                scope === "upi"
-                  ? statement.upiNet >= 0
-                    ? "text-income"
-                    : "text-expense"
-                  : statement.hasCashShortfall
-                    ? "text-expense"
-                    : "text-foreground"
-              )}
-            />
-            <span className="num-tabular text-[11px] text-muted-foreground">
+            <div className="mt-1.5">
+              <CurrencyAmount
+                value={scope === "upi" ? statement.upiNet : statement.closingCash}
+                signed={scope === "upi"}
+                className={cn(
+                  "text-[22px] leading-none font-semibold tracking-[-0.015em] print:text-[18px]",
+                  scope === "upi"
+                    ? statement.upiNet > 0
+                      ? "text-income"
+                      : statement.upiNet < 0
+                        ? "text-expense"
+                        : "text-muted-foreground"
+                    : statement.hasCashShortfall
+                      ? "text-expense"
+                      : "text-foreground"
+                )}
+              />
+            </div>
+            <span className="num-tabular mt-1.5 block text-[11px] text-muted-foreground">
               {scope === "upi"
                 ? `Cash in hand ${formatINR(statement.closingCash)}`
                 : `Bank / UPI net ${formatINR(statement.upiNet)}`}
@@ -726,7 +770,7 @@ export function MonthlyStatementView({
 
       {/* Conditional attention strip */}
       {showAttentionStrip && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface-warm px-4 py-2.5">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-udhari/30 bg-udhari-soft px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <AlertCircle
@@ -751,7 +795,7 @@ export function MonthlyStatementView({
           <button
             type="button"
             onClick={handleFilterExceptions}
-            className="inline-flex items-center gap-1 text-xs font-medium text-body-ink hover:text-foreground"
+            className="inline-flex items-center gap-1 text-xs font-medium text-udhari hover:underline"
           >
             <span>Filter exceptions</span>
             <ArrowRight className="size-3" strokeWidth={1.6} />
@@ -765,18 +809,13 @@ export function MonthlyStatementView({
         className="grid grid-cols-1 gap-5 lg:grid-cols-2 print-avoid-break"
       >
         {/* Left — Cash Reconciliation */}
-        <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card print-reset">
-          <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-            <div className="flex flex-col">
-              <h2 className="text-sm font-semibold text-foreground">
-                Cash Reconciliation
-              </h2>
-              <span className="text-[11px] text-muted-foreground">
-                Physical Cash Drawer
-              </span>
-            </div>
+        <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] print-exact print-reset">
+          <div className="flex min-h-10 items-center justify-between gap-2 border-b border-border bg-surface-warm px-5 py-2.5 lg:h-10">
+            <h2 className="metric-label">
+              Cash Reconciliation
+            </h2>
             {statement.hasCashShortfall ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-expense-soft px-2 py-0.5 text-[11px] font-medium text-expense">
+              <span className="inline-flex items-center gap-1 rounded-full bg-expense-soft px-2 py-0.5 text-[11px] leading-none font-medium text-expense">
                 <AlertCircle className="size-3" strokeWidth={1.6} aria-hidden="true" />
                 <span>Shortfall</span>
               </span>
@@ -799,9 +838,10 @@ export function MonthlyStatementView({
 
           <div className="flex flex-1 flex-col gap-2 px-5 py-3.5 text-[13px]">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-body-ink">+ Cash income</span>
+              <span className="text-body-ink">Cash income</span>
               <CurrencyAmount
                 value={statement.cashIncome}
+                signed
                 className={cn(
                   "font-medium",
                   statement.cashIncome > 0 ? "text-income" : "text-muted-foreground"
@@ -810,7 +850,7 @@ export function MonthlyStatementView({
             </div>
 
             <div className="flex items-center justify-between gap-3">
-              <span className="text-body-ink">− Cash expenses</span>
+              <span className="text-body-ink">Cash expenses</span>
               <CurrencyAmount
                 value={statement.cashExpenses}
                 forceMinus={statement.cashExpenses > 0}
@@ -821,7 +861,7 @@ export function MonthlyStatementView({
             {statement.totalCashAdded > 0 && (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-body-ink">
-                  + Cash added
+                  Cash added
                   {statement.pocketFloatAdded > 0 && statement.bankWithdrawalAdded > 0
                     ? " (Pocket + Bank/ATM)"
                     : statement.bankWithdrawalAdded > 0
@@ -830,15 +870,17 @@ export function MonthlyStatementView({
                         ? " (Pocket Float)"
                         : ""}
                 </span>
-                <span className="num-tabular font-medium text-foreground">
-                  +{formatINR(statement.totalCashAdded)}
-                </span>
+                <CurrencyAmount
+                  value={statement.totalCashAdded}
+                  signed
+                  className="font-medium text-foreground"
+                />
               </div>
             )}
 
             {statement.depositedToBank > 0 && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-body-ink">− Deposited to Bank / Safe</span>
+                <span className="text-body-ink">Deposited to Bank / Safe</span>
                 <CurrencyAmount
                   value={statement.depositedToBank}
                   forceMinus
@@ -849,7 +891,7 @@ export function MonthlyStatementView({
 
             {statement.ownerDrawTotal > 0 && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-body-ink">− Owner Draw</span>
+                <span className="text-body-ink">Owner Draw</span>
                 <CurrencyAmount
                   value={statement.ownerDrawTotal}
                   forceMinus
@@ -860,7 +902,7 @@ export function MonthlyStatementView({
 
             {statement.reimbursedToPocket > 0 && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-body-ink">− Reimbursed to Pocket</span>
+                <span className="text-body-ink">Reimbursed to Pocket</span>
                 <CurrencyAmount
                   value={statement.reimbursedToPocket}
                   forceMinus
@@ -875,37 +917,41 @@ export function MonthlyStatementView({
                   ± Count variance ({statement.varianceDaysCount}{" "}
                   {statement.varianceDaysCount === 1 ? "day" : "days"})
                 </span>
-                <span
+                <CurrencyAmount
+                  value={statement.totalCountVariance}
+                  signed
                   className={cn(
-                    "num-tabular font-medium",
+                    "font-medium",
                     statement.totalCountVariance > 0 ? "text-income" : "text-expense"
                   )}
-                >
-                  {formatINR(statement.totalCountVariance, { signed: true })}
-                </span>
+                />
               </div>
             )}
 
             {statement.monthResetAdjustment !== 0 && (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Month-end cash reset</span>
-                <span className="num-tabular font-medium text-muted-foreground">
-                  {formatINR(statement.monthResetAdjustment, { signed: true })}
-                </span>
+                <CurrencyAmount
+                  value={statement.monthResetAdjustment}
+                  signed
+                  className="font-medium text-muted-foreground"
+                />
               </div>
             )}
 
             {statement.manualOpeningAdjustment !== 0 && (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted-foreground">Manual opening adj.</span>
-                <span className="num-tabular font-medium text-muted-foreground">
-                  {formatINR(statement.manualOpeningAdjustment, { signed: true })}
-                </span>
+                <CurrencyAmount
+                  value={statement.manualOpeningAdjustment}
+                  signed
+                  className="font-medium text-muted-foreground"
+                />
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t-2 border-border bg-surface-warm px-5 py-3">
+          <div className="flex items-center justify-between gap-3 border-t border-border bg-surface-warm px-5 py-3">
             <span className="text-[13px] font-semibold text-foreground">
               {statement.cashBoxMode === "daily-zero"
                 ? "Net cash flow"
@@ -922,11 +968,11 @@ export function MonthlyStatementView({
         </div>
 
         {/* Right — three stacked modules */}
-        <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-card print-reset">
+        <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] print-exact print-reset">
           {/* 1. Revenue allocation */}
-          <div className="flex flex-col gap-2 border-b border-border px-5 py-3.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-foreground">
+          <div className="border-b border-border">
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-warm px-5 py-2.5 lg:h-10">
+              <h2 className="metric-label">
                 Revenue Allocation
               </h2>
               <span className="num-tabular text-[11px] text-muted-foreground">
@@ -934,64 +980,66 @@ export function MonthlyStatementView({
               </span>
             </div>
 
-            {scoped.inflow > 0 ? (
-              scoped.net >= 0 ? (
-                <div className="flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-l-full bg-body-ink transition-all"
-                    style={{
-                      width: `${Math.min(100, (scoped.outflow / scoped.inflow) * 100)}%`,
-                    }}
-                  />
-                  <div
-                    className="h-full rounded-r-full bg-income transition-all"
-                    style={{
-                      width: `${Math.max(0, 100 - Math.min(100, (scoped.outflow / scoped.inflow) * 100))}%`,
-                    }}
-                  />
-                </div>
+            <div className="flex flex-col gap-2 px-5 py-3.5">
+              {scoped.inflow > 0 ? (
+                scoped.net >= 0 ? (
+                  <div className="flex h-2.5 w-full gap-[2px] overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-l-full bg-[#DC2626] transition-all"
+                      style={{
+                        width: `${Math.min(100, (scoped.outflow / scoped.inflow) * 100)}%`,
+                      }}
+                    />
+                    <div
+                      className="h-full rounded-r-full bg-[#059669] transition-all"
+                      style={{
+                        width: `${Math.max(0, 100 - Math.min(100, (scoped.outflow / scoped.inflow) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#DC2626]" />
+                )
               ) : (
-                <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-expense" />
-              )
-            ) : (
-              <div className="h-2.5 w-full rounded-full bg-muted" />
-            )}
+                <div className="h-2.5 w-full rounded-full bg-muted" />
+              )}
 
-            <div className="num-tabular flex items-center justify-between text-[11px] text-muted-foreground">
-              <span
-                className={cn(
-                  scoped.outflow > scoped.inflow && "font-medium text-expense"
-                )}
-              >
-                Expenses{" "}
-                {outflowSharePercent !== null
-                  ? `${outflowSharePercent.toFixed(1)}%`
-                  : "0.0%"}
-              </span>
-              <span
-                className={cn(
-                  scoped.net >= 0 ? "text-income" : "font-medium text-expense"
-                )}
-              >
-                {scoped.net < 0 ? "Overrun" : "Margin"}{" "}
-                {scopedMarginPercent !== null
-                  ? `${scopedMarginPercent < 0 ? "−" : ""}${Math.abs(scopedMarginPercent).toFixed(1)}%`
-                  : "—"}
-              </span>
+              <div className="num-tabular flex items-center justify-between text-[11px] text-muted-foreground">
+                <span
+                  className={cn(
+                    scoped.outflow > scoped.inflow && "font-medium text-expense"
+                  )}
+                >
+                  Expenses{" "}
+                  {outflowSharePercent !== null
+                    ? `${outflowSharePercent.toFixed(1)}%`
+                    : "0.0%"}
+                </span>
+                <span
+                  className={cn(
+                    scoped.net >= 0 ? "text-income" : "font-medium text-expense"
+                  )}
+                >
+                  {scoped.net < 0 ? "Overrun" : "Margin"}{" "}
+                  {scopedMarginPercent !== null
+                    ? `${scopedMarginPercent < 0 ? "−" : ""}${Math.abs(scopedMarginPercent).toFixed(1)}%`
+                    : "—"}
+                </span>
+              </div>
+
+              {scoped.inflow > 0 && scoped.net < 0 && (
+                <span className="num-tabular text-[11px] font-medium text-expense">
+                  Expenses exceed inflow by{" "}
+                  {formatINR(scoped.outflow - scoped.inflow)}
+                </span>
+              )}
             </div>
-
-            {scoped.inflow > 0 && scoped.net < 0 && (
-              <span className="num-tabular text-[11px] font-medium text-expense">
-                Expenses exceed inflow by{" "}
-                {formatINR(scoped.outflow - scoped.inflow)}
-              </span>
-            )}
           </div>
 
           {/* 2. Settlement rails */}
-          <div className="border-b border-border px-5 py-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-foreground">
+          <div className="border-b border-border">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border bg-surface-warm px-5 py-2.5">
+              <h2 className="metric-label">
                 Settlement Rails
               </h2>
               <span className="text-[11px] text-muted-foreground">
@@ -999,83 +1047,100 @@ export function MonthlyStatementView({
               </span>
             </div>
 
-            <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 text-[11px]">
-              <span className="text-muted-foreground">Channel</span>
-              <span className="text-right text-muted-foreground">Inflow</span>
-              <span className="text-right text-muted-foreground">Outflow</span>
-              <span className="w-16 text-right text-muted-foreground">Net</span>
+            <div className="px-3 py-3 sm:px-5">
+              <div className="flex flex-col gap-1 text-[11px]">
+                <div
+                  className={cn(
+                    railGridClass,
+                    "border border-transparent px-1.5 py-1.5 text-muted-foreground"
+                  )}
+                >
+                  <span className="pl-3">Channel</span>
+                  <span className="text-right">Inflow</span>
+                  <span className="hidden justify-end sm:flex">Outflow</span>
+                  <span className="text-right">Net</span>
+                </div>
 
-              {(
-                [
-                  {
-                    value: "cash" as ChannelScope,
-                    label: "Physical Cash",
-                    inflow: statement.cashIncome,
-                    outflow: statement.cashExpenses,
-                    net: statement.cashNet,
-                  },
-                  {
-                    value: "upi" as ChannelScope,
-                    label: "Online / UPI",
-                    inflow: statement.upiIncome,
-                    outflow: statement.upiExpenses,
-                    net: statement.upiNet,
-                  },
-                ] satisfies Array<{
-                  value: ChannelScope;
-                  label: string;
-                  inflow: number;
-                  outflow: number;
-                  net: number;
-                }>
-              ).map((rail) => {
-                const isActive = scope === rail.value;
-                return (
-                  <button
-                    key={rail.value}
-                    type="button"
-                    onClick={() => setScope(isActive ? "all" : rail.value)}
-                    aria-pressed={isActive}
-                    className={cn(
-                      "col-span-4 mt-1 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 rounded-md px-1.5 py-1.5 text-left transition-colors",
-                      isActive
-                        ? "bg-surface-warm text-foreground"
-                        : "hover:bg-foreground/[0.035]"
-                    )}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-body-ink">
-                      <span
-                        className={cn(
-                          "size-1.5 rounded-full",
-                          rail.value === "cash" ? "bg-foreground/70" : "bg-income"
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate">{rail.label}</span>
-                    </span>
-                    <CurrencyAmount
-                      value={rail.inflow}
-                      className="text-[13px] text-income"
-                    />
-                    <CurrencyAmount
-                      value={rail.outflow}
-                      className="text-[13px] text-body-ink"
-                    />
-                    <CurrencyAmount
-                      value={rail.net}
-                      signed
+                {(
+                  [
+                    {
+                      value: "cash" as ChannelScope,
+                      label: "Physical Cash",
+                      inflow: statement.cashIncome,
+                      outflow: statement.cashExpenses,
+                      net: statement.cashNet,
+                    },
+                    {
+                      value: "upi" as ChannelScope,
+                      label: "Online / UPI",
+                      inflow: statement.upiIncome,
+                      outflow: statement.upiExpenses,
+                      net: statement.upiNet,
+                    },
+                  ] satisfies Array<{
+                    value: ChannelScope;
+                    label: string;
+                    inflow: number;
+                    outflow: number;
+                    net: number;
+                  }>
+                ).map((rail) => {
+                  const isActive = scope === rail.value;
+                  return (
+                    <button
+                      key={rail.value}
+                      type="button"
+                      onClick={() => setScope(isActive ? "all" : rail.value)}
+                      aria-pressed={isActive}
                       className={cn(
-                        "w-16 justify-end text-[13px] font-semibold",
-                        rail.net >= 0 ? "text-income" : "text-expense"
+                        railGridClass,
+                        "w-full rounded-md border px-1.5 py-1.5 text-left transition-colors",
+                        isActive
+                          ? "border-primary-soft-border bg-primary-soft text-foreground"
+                          : "border-transparent hover:bg-surface-warm"
                       )}
-                    />
-                  </button>
-                );
-              })}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-body-ink">
+                        <span
+                          className={cn(
+                            "size-1.5 rounded-full",
+                            rail.value === "cash" ? "bg-muted-foreground" : "bg-[#059669]"
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{rail.label}</span>
+                      </span>
+                      <CurrencyAmount
+                        value={rail.inflow}
+                        className={cn(
+                          "justify-end text-[13px]",
+                          rail.inflow > 0 ? "text-income" : "text-muted-foreground"
+                        )}
+                      />
+                      <CurrencyAmount
+                        value={rail.outflow}
+                        className="hidden justify-end text-[13px] text-body-ink sm:flex"
+                      />
+                      <CurrencyAmount
+                        value={rail.net}
+                        signed
+                        className={cn(
+                          "justify-end text-[13px] font-semibold",
+                          rail.net > 0
+                            ? "text-income"
+                            : rail.net < 0
+                              ? "text-expense"
+                              : "text-muted-foreground"
+                        )}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* 3. Udhari credit pulse */}
+          {/* 3. Udhari credit pulse — Settlement rails above already draw the rule */}
           <div className="flex flex-1 flex-col justify-center gap-1 bg-surface-warm px-5 py-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <span className="text-xs text-body-ink">
@@ -1106,11 +1171,11 @@ export function MonthlyStatementView({
       {/* Pillar 3 — Actionable daily cashflow chart */}
       <section
         aria-label="Daily cashflow chart"
-        className="overflow-hidden rounded-xl border border-border bg-card print-reset print-avoid-break"
+        className="print-exact overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] print-reset print-avoid-break"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <h2 className="text-sm font-semibold text-foreground">
+            <h2 className="metric-label">
               Daily Cashflow
             </h2>
             <span className="text-xs text-muted-foreground">{scopeLabel}</span>
@@ -1119,14 +1184,14 @@ export function MonthlyStatementView({
                 <>
                   <span className="inline-flex items-center gap-1.5">
                     <span
-                      className="size-2 rounded-[2px] bg-income"
+                      className="size-2 rounded-[2px] bg-[#059669]"
                       aria-hidden="true"
                     />
                     <span>Inflow</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span
-                      className="size-2 rounded-[2px] bg-foreground/75"
+                      className="size-2 rounded-[2px] bg-[#DC2626]"
                       aria-hidden="true"
                     />
                     <span>Outflow</span>
@@ -1136,14 +1201,14 @@ export function MonthlyStatementView({
                 <>
                   <span className="inline-flex items-center gap-1.5">
                     <span
-                      className="size-2 rounded-[2px] bg-income"
+                      className="size-2 rounded-[2px] bg-[#059669]"
                       aria-hidden="true"
                     />
                     <span>Surplus</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span
-                      className="size-2 rounded-[2px] bg-expense"
+                      className="size-2 rounded-[2px] bg-[#F43F5E]"
                       aria-hidden="true"
                     />
                     <span>Deficit</span>
@@ -1157,16 +1222,16 @@ export function MonthlyStatementView({
             <div
               role="group"
               aria-label="Chart mode"
-              className="inline-flex items-center rounded-lg bg-muted p-0.5 text-[11px]"
+              className="inline-flex items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px]"
             >
               <button
                 type="button"
                 onClick={() => setChartMode("flow")}
                 aria-pressed={chartMode === "flow"}
                 className={cn(
-                  "rounded-md px-2 py-0.5 font-medium transition-colors",
+                  "rounded-md px-2 py-1 font-medium transition-colors",
                   chartMode === "flow"
-                    ? "bg-card text-foreground"
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -1177,9 +1242,9 @@ export function MonthlyStatementView({
                 onClick={() => setChartMode("trend")}
                 aria-pressed={chartMode === "trend"}
                 className={cn(
-                  "rounded-md px-2 py-0.5 font-medium transition-colors",
+                  "rounded-md px-2 py-1 font-medium transition-colors",
                   chartMode === "trend"
-                    ? "bg-card text-foreground"
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -1191,16 +1256,16 @@ export function MonthlyStatementView({
               <div
                 role="group"
                 aria-label="Chart date range"
-                className="inline-flex items-center rounded-lg bg-muted p-0.5 text-[11px]"
+                className="inline-flex items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px]"
               >
                 <button
                   type="button"
                   onClick={() => setShowFullMonthChart(false)}
                   aria-pressed={!showFullMonthChart}
                   className={cn(
-                    "num-tabular rounded-md px-2 py-0.5 font-medium transition-colors",
+                    "num-tabular rounded-md px-2 py-1 font-medium transition-colors",
                     !showFullMonthChart
-                      ? "bg-card text-foreground"
+                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -1215,9 +1280,9 @@ export function MonthlyStatementView({
                   onClick={() => setShowFullMonthChart(true)}
                   aria-pressed={showFullMonthChart}
                   className={cn(
-                    "num-tabular rounded-md px-2 py-0.5 font-medium transition-colors",
+                    "num-tabular rounded-md px-2 py-1 font-medium transition-colors",
                     showFullMonthChart
-                      ? "bg-card text-foreground"
+                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -1288,7 +1353,7 @@ export function MonthlyStatementView({
                   {chartMode === "trend" && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-border"
+                      className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-primary/30"
                     />
                   )}
 
@@ -1300,7 +1365,7 @@ export function MonthlyStatementView({
                       style={{ bottom: `${avgLineBottomPercent}%` }}
                     >
                       <div className="border-t border-dashed border-udhari/45" />
-                      <span className="num-tabular absolute -top-2 left-0 inline-flex rounded-full border border-udhari/25 bg-card px-1.5 py-[1px] text-[10px] font-medium text-udhari">
+                      <span className="num-tabular absolute -top-2 left-0 inline-flex rounded-full border border-udhari/30 bg-card px-1.5 py-[1px] text-[10px] font-medium text-udhari">
                         Avg {formatINR(avgDailyInflow)}/day
                       </span>
                     </div>
@@ -1311,7 +1376,7 @@ export function MonthlyStatementView({
                       "relative flex h-36 gap-1 border-b border-border pb-px sm:gap-1.5",
                       chartMode === "flow" ? "items-end" : "items-stretch"
                     )}
-                    role="list"
+                    role="group"
                     aria-label="Daily cashflow bars"
                   >
                     {chartDays.map((day) => {
@@ -1342,7 +1407,6 @@ export function MonthlyStatementView({
                         <button
                           key={day.date}
                           type="button"
-                          role="listitem"
                           onClick={() => handleBarClick(day.date)}
                           onMouseEnter={() => setHoveredDate(day.date)}
                           onMouseLeave={() =>
@@ -1356,15 +1420,16 @@ export function MonthlyStatementView({
                               prev === day.date ? null : prev
                             )
                           }
+                          aria-pressed={isActive}
                           aria-label={`${formatDisplayDate(day.date)}: Inflow ${formatINR(income)}, Outflow ${formatINR(expense)}, Net ${formatINR(net, { signed: true })}`}
                           className={cn(
-                            "group relative flex h-full min-w-0 flex-1 justify-center rounded-t-[4px] px-0.5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-foreground/40",
+                            "group relative flex h-full min-w-0 flex-1 justify-center rounded-t-[4px] px-0.5 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/50",
                             chartMode === "flow"
                               ? "items-end gap-[3px]"
                               : "items-stretch",
                             isActive
-                              ? "bg-foreground/[0.055]"
-                              : "hover:bg-foreground/[0.03]"
+                              ? "bg-primary/[0.06]"
+                              : "hover:bg-primary/[0.035]"
                           )}
                         >
                           {chartMode === "flow" ? (
@@ -1373,7 +1438,7 @@ export function MonthlyStatementView({
                                 {income > 0 && (
                                   <span
                                     className={cn(
-                                      "w-full max-w-[16px] rounded-t-[3px] bg-income transition-opacity",
+                                      "w-full max-w-[16px] rounded-t-[3px] bg-[#059669] transition-opacity",
                                       !isActive && "opacity-90"
                                     )}
                                     style={{ height: `${incomePct}%` }}
@@ -1382,8 +1447,8 @@ export function MonthlyStatementView({
                                 {expense > 0 && (
                                   <span
                                     className={cn(
-                                      "w-full max-w-[16px] rounded-t-[3px] bg-foreground/75 transition-opacity",
-                                      isActive && "bg-foreground"
+                                      "w-full max-w-[16px] rounded-t-[3px] bg-[#DC2626] transition-opacity",
+                                      !isActive && "opacity-90"
                                     )}
                                     style={{ height: `${expensePct}%` }}
                                   />
@@ -1401,7 +1466,7 @@ export function MonthlyStatementView({
                             <span
                               className={cn(
                                 "absolute left-1/2 w-full max-w-[14px] -translate-x-1/2 rounded-[2px] transition-opacity",
-                                net >= 0 ? "bg-income" : "bg-expense",
+                                net >= 0 ? "bg-[#059669]" : "bg-[#F43F5E]",
                                 !isActive && "opacity-90"
                               )}
                               style={
@@ -1436,7 +1501,7 @@ export function MonthlyStatementView({
                     role="dialog"
                     aria-label={`Day summary for ${formatDisplayDate(activeChartDay.date)}`}
                     className={cn(
-                      "no-print absolute top-1 z-20 w-56 rounded-lg border border-border bg-card p-2.5 text-xs",
+                      "no-print absolute top-1 z-20 w-56 rounded-lg border border-border bg-card p-2.5 text-xs shadow-[0_4px_16px_rgba(15,23,42,0.10)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.55)]",
                       activeChartAlign === "center" && "-translate-x-1/2"
                     )}
                     style={
@@ -1512,26 +1577,32 @@ export function MonthlyStatementView({
                   </div>
                 )}
 
-                {/* Exact centered x-axis ticks */}
-                <div className="relative mt-2 h-4 text-[11px] text-muted-foreground">
-                  {chartAxisTicks.length > 0 &&
-                    chartAxisTicks.map((tick) => (
+                {/* Centered x-axis ticks — one flex slot per day so each tick sits
+                    exactly under its bar (gap-matched to the bar strip) */}
+                <div className="mt-2 flex h-4 gap-1 text-[11px] text-muted-foreground sm:gap-1.5">
+                  {chartDays.map((day, index) => {
+                    const tick = chartTickByIndex.get(index);
+                    return (
                       <span
-                        key={tick.index}
-                        className="num-tabular absolute top-0 -translate-x-1/2 text-center"
-                        style={{
-                          left: `${((tick.index + 0.5) / chartDays.length) * 100}%`,
-                        }}
+                        key={day.date}
+                        className="relative flex min-w-0 flex-1 justify-center"
                       >
-                        {tick.label}
-                        {tick.hasVariance && (
-                          <span
-                            className="absolute -top-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-udhari/70"
-                            aria-hidden="true"
-                          />
+                        {tick && (
+                          <>
+                            <span className="num-tabular whitespace-nowrap">
+                              {tick.label}
+                            </span>
+                            {tick.hasVariance && (
+                              <span
+                                className="absolute -top-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-udhari/70"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </>
                         )}
                       </span>
-                    ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -1542,10 +1613,10 @@ export function MonthlyStatementView({
       {/* Pillar 4 — Symmetric breakdowns */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Income by party */}
-        <section className="flex flex-col overflow-hidden rounded-xl border border-border bg-card print-reset print-avoid-break">
-          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <section className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] print-exact print-reset print-avoid-break">
+          <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
             <div className="flex min-w-0 items-baseline gap-2">
-              <h2 className="text-sm font-semibold text-foreground">
+              <h2 className="metric-label">
                 {scope === "upi" ? "UPI Inflow by Party" : "Income by Party"}
               </h2>
               {incomeRows.length >= 3 && (
@@ -1565,7 +1636,7 @@ export function MonthlyStatementView({
               No income entries in this period.
             </p>
           ) : (
-            <ul className="divide-y divide-border/70">
+            <ul className="divide-y divide-border">
               {visibleIncomeRows.map((row) => (
                 <li
                   key={row.name}
@@ -1599,7 +1670,7 @@ export function MonthlyStatementView({
                   <div className="flex shrink-0 items-center gap-2">
                     <div className="h-1.5 w-8 overflow-hidden rounded-full bg-muted sm:w-10">
                       <div
-                        className="h-full rounded-full bg-income/80"
+                        className="h-full rounded-full bg-[#059669]"
                         style={{ width: `${Math.min(100, row.sharePercent)}%` }}
                       />
                     </div>
@@ -1632,10 +1703,10 @@ export function MonthlyStatementView({
         </section>
 
         {/* Expenses by category */}
-        <section className="flex flex-col overflow-hidden rounded-xl border border-border bg-card print-reset print-avoid-break">
-          <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <section className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] print-exact print-reset print-avoid-break">
+          <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
             <div className="flex min-w-0 items-baseline gap-2">
-              <h2 className="text-sm font-semibold text-foreground">
+              <h2 className="metric-label">
                 Expenses by Category
               </h2>
               {expenseRows.length >= 3 && (
@@ -1655,7 +1726,7 @@ export function MonthlyStatementView({
               No expense entries in this period.
             </p>
           ) : (
-            <ul className="divide-y divide-border/70">
+            <ul className="divide-y divide-border">
               {visibleExpenseRows.map((row) => (
                 <li
                   key={row.name}
@@ -1689,7 +1760,7 @@ export function MonthlyStatementView({
                   <div className="flex shrink-0 items-center gap-2">
                     <div className="h-1.5 w-8 overflow-hidden rounded-full bg-muted sm:w-10">
                       <div
-                        className="h-full rounded-full bg-foreground/70"
+                        className="h-full rounded-full bg-[#DC2626]"
                         style={{ width: `${Math.min(100, row.sharePercent)}%` }}
                       />
                     </div>
@@ -1725,11 +1796,11 @@ export function MonthlyStatementView({
       {/* Pillar 5 — Audit-grade daily statement */}
       <section
         ref={tableSectionRef}
-        className="overflow-hidden rounded-xl border border-border bg-card print-reset"
+        className="print-exact overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] print-reset"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
           <div className="flex items-baseline gap-2.5">
-            <h2 className="text-sm font-semibold text-foreground">
+            <h2 className="metric-label">
               Daily Statement
             </h2>
             <span className="hidden text-xs text-muted-foreground sm:inline">
@@ -1740,7 +1811,7 @@ export function MonthlyStatementView({
           <div
             role="group"
             aria-label="Statement day filter"
-            className="no-print inline-flex items-center rounded-lg bg-muted p-0.5 text-xs"
+            className="no-print inline-flex items-center rounded-md border border-border bg-muted p-0.5 text-[11px] dark:bg-background"
           >
             {(
               [
@@ -1762,9 +1833,9 @@ export function MonthlyStatementView({
                 onClick={() => setTableFilter(option.key)}
                 aria-pressed={tableFilter === option.key}
                 className={cn(
-                  "num-tabular rounded-md px-2.5 py-1 font-medium transition-colors",
+                  "num-tabular rounded-md px-2 py-1 font-medium transition-colors",
                   tableFilter === option.key
-                    ? "bg-card text-foreground"
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -1783,7 +1854,7 @@ export function MonthlyStatementView({
         ) : (
           <>
             {/* Mobile stacked cards */}
-            <div className="divide-y divide-border/75 sm:hidden">
+            <div className="divide-y divide-border sm:hidden">
               {sortedRows.map((day) => {
                 const isRecorded = dayHasRecordedRow(day);
                 const isFuture = Boolean(todayISO) && day.date > todayISO;
@@ -1868,7 +1939,7 @@ export function MonthlyStatementView({
                         </span>
                       )}
                       {day.upiIncome > 0 && scope !== "upi" && (
-                        <span className="num-tabular rounded-[6px] bg-foreground/[0.055] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                        <span className="num-tabular rounded-[6px] bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                           UPI in {formatINR(day.upiIncome)}
                         </span>
                       )}
@@ -1932,7 +2003,7 @@ export function MonthlyStatementView({
                 <TableHeader>
                   {scope === "all" ? (
                     <>
-                      <TableRow className="bg-muted/60 hover:bg-muted/60">
+                      <TableRow className="border-b border-border bg-surface-warm hover:bg-surface-warm">
                         <TableHead
                           rowSpan={2}
                           aria-sort={
@@ -1942,40 +2013,43 @@ export function MonthlyStatementView({
                                 : "descending"
                               : "none"
                           }
-                          className="px-4 align-bottom text-xs text-muted-foreground"
+                          className="px-4 align-bottom text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                         >
                           <button
                             type="button"
                             onClick={() => toggleSort("date")}
-                            className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                            className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
                           >
                             <span>Date</span>
-                            {sort.key === "date" &&
-                              (sort.dir === "asc" ? (
+                            {sort.key === "date" ? (
+                              sort.dir === "asc" ? (
                                 <ArrowUp className="size-3" strokeWidth={1.8} />
                               ) : (
                                 <ArrowDown className="size-3" strokeWidth={1.8} />
-                              ))}
+                              )
+                            ) : (
+                              <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground/75" />
+                            )}
                           </button>
                         </TableHead>
                         <TableHead
                           colSpan={3}
-                          className="border-l border-border text-center text-xs text-muted-foreground"
+                          className="border-l border-border text-center text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                         >
                           Business Flow (Cash + UPI)
                         </TableHead>
                         <TableHead
                           colSpan={2}
-                          className="border-l border-border bg-surface-warm/60 text-center text-xs text-muted-foreground"
+                          className="border-l border-border bg-muted text-center text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                         >
                           Cash Drawer (Physical)
                         </TableHead>
                       </TableRow>
-                      <TableRow className="bg-muted/40 hover:bg-muted/40">
-                        <TableHead className="border-l border-border text-right text-xs text-muted-foreground">
+                      <TableRow className="border-b border-border bg-surface-warm hover:bg-surface-warm">
+                        <TableHead className="border-l border-border text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                           Income
                         </TableHead>
-                        <TableHead className="text-right text-xs text-muted-foreground">
+                        <TableHead className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                           Expenses
                         </TableHead>
                         <TableHead
@@ -1986,32 +2060,35 @@ export function MonthlyStatementView({
                                 : "descending"
                               : "none"
                           }
-                          className="text-right text-xs text-muted-foreground"
+                          className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                         >
                           <button
                             type="button"
                             onClick={() => toggleSort("net")}
-                            className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                            className="inline-flex flex-row-reverse items-center gap-1 text-muted-foreground hover:text-foreground"
                           >
                             <span>Day Net</span>
-                            {sort.key === "net" &&
-                              (sort.dir === "asc" ? (
+                            {sort.key === "net" ? (
+                              sort.dir === "asc" ? (
                                 <ArrowUp className="size-3" strokeWidth={1.8} />
                               ) : (
                                 <ArrowDown className="size-3" strokeWidth={1.8} />
-                              ))}
+                              )
+                            ) : (
+                              <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground/75" />
+                            )}
                           </button>
                         </TableHead>
-                        <TableHead className="border-l border-border bg-surface-warm/60 text-right text-xs text-muted-foreground">
+                        <TableHead className="border-l border-border bg-muted text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                           Opening
                         </TableHead>
-                        <TableHead className="bg-surface-warm/60 pr-4 text-right text-xs text-muted-foreground">
+                        <TableHead className="bg-muted pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                           Closing
                         </TableHead>
                       </TableRow>
                     </>
                   ) : scope === "cash" ? (
-                    <TableRow className="bg-muted/60 hover:bg-muted/60">
+                    <TableRow className="border-b border-border bg-surface-warm hover:bg-surface-warm">
                       <TableHead
                         aria-sort={
                           sort.key === "date"
@@ -2020,32 +2097,35 @@ export function MonthlyStatementView({
                               : "descending"
                             : "none"
                         }
-                        className="px-4 text-xs text-muted-foreground"
+                        className="px-4 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                       >
                         <button
                           type="button"
                           onClick={() => toggleSort("date")}
-                          className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
                         >
                           <span>Date</span>
-                          {sort.key === "date" &&
-                            (sort.dir === "asc" ? (
+                          {sort.key === "date" ? (
+                            sort.dir === "asc" ? (
                               <ArrowUp className="size-3" strokeWidth={1.8} />
                             ) : (
                               <ArrowDown className="size-3" strokeWidth={1.8} />
-                            ))}
+                            )
+                          ) : (
+                            <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground/75" />
+                          )}
                         </button>
                       </TableHead>
-                      <TableHead className="text-right text-xs text-muted-foreground">
+                      <TableHead className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Opening
                       </TableHead>
-                      <TableHead className="text-right text-xs text-muted-foreground">
+                      <TableHead className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Float / Dep
                       </TableHead>
-                      <TableHead className="text-right text-xs text-muted-foreground">
+                      <TableHead className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Cash In
                       </TableHead>
-                      <TableHead className="text-right text-xs text-muted-foreground">
+                      <TableHead className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Cash Out
                       </TableHead>
                       <TableHead
@@ -2056,28 +2136,31 @@ export function MonthlyStatementView({
                               : "descending"
                             : "none"
                         }
-                        className="text-right text-xs text-muted-foreground"
+                        className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                       >
                         <button
                           type="button"
                           onClick={() => toggleSort("net")}
-                          className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                          className="inline-flex flex-row-reverse items-center gap-1 text-muted-foreground hover:text-foreground"
                         >
                           <span>Cash Net</span>
-                          {sort.key === "net" &&
-                            (sort.dir === "asc" ? (
+                          {sort.key === "net" ? (
+                            sort.dir === "asc" ? (
                               <ArrowUp className="size-3" strokeWidth={1.8} />
                             ) : (
                               <ArrowDown className="size-3" strokeWidth={1.8} />
-                            ))}
+                            )
+                          ) : (
+                            <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground/75" />
+                          )}
                         </button>
                       </TableHead>
-                      <TableHead className="pr-4 text-right text-xs text-muted-foreground">
+                      <TableHead className="pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Closing
                       </TableHead>
                     </TableRow>
                   ) : (
-                    <TableRow className="bg-muted/60 hover:bg-muted/60">
+                    <TableRow className="border-b border-border bg-surface-warm hover:bg-surface-warm">
                       <TableHead
                         aria-sort={
                           sort.key === "date"
@@ -2086,26 +2169,29 @@ export function MonthlyStatementView({
                               : "descending"
                             : "none"
                         }
-                        className="px-4 text-xs text-muted-foreground"
+                        className="px-4 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                       >
                         <button
                           type="button"
                           onClick={() => toggleSort("date")}
-                          className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
                         >
                           <span>Date</span>
-                          {sort.key === "date" &&
-                            (sort.dir === "asc" ? (
+                          {sort.key === "date" ? (
+                            sort.dir === "asc" ? (
                               <ArrowUp className="size-3" strokeWidth={1.8} />
                             ) : (
                               <ArrowDown className="size-3" strokeWidth={1.8} />
-                            ))}
+                            )
+                          ) : (
+                            <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground/75" />
+                          )}
                         </button>
                       </TableHead>
-                      <TableHead className="text-right text-xs text-muted-foreground">
+                      <TableHead className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         UPI In
                       </TableHead>
-                      <TableHead className="text-right text-xs text-muted-foreground">
+                      <TableHead className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         UPI Out
                       </TableHead>
                       <TableHead
@@ -2116,23 +2202,26 @@ export function MonthlyStatementView({
                               : "descending"
                             : "none"
                         }
-                        className="text-right text-xs text-muted-foreground"
+                        className="text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                       >
                         <button
                           type="button"
                           onClick={() => toggleSort("net")}
-                          className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+                          className="inline-flex flex-row-reverse items-center gap-1 text-muted-foreground hover:text-foreground"
                         >
                           <span>UPI Net</span>
-                          {sort.key === "net" &&
-                            (sort.dir === "asc" ? (
+                          {sort.key === "net" ? (
+                            sort.dir === "asc" ? (
                               <ArrowUp className="size-3" strokeWidth={1.8} />
                             ) : (
                               <ArrowDown className="size-3" strokeWidth={1.8} />
-                            ))}
+                            )
+                          ) : (
+                            <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground/75" />
+                          )}
                         </button>
                       </TableHead>
-                      <TableHead className="pr-4 text-right text-xs text-muted-foreground">
+                      <TableHead className="pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Entries
                       </TableHead>
                     </TableRow>
@@ -2144,7 +2233,7 @@ export function MonthlyStatementView({
                     const isRecorded = dayHasRecordedRow(day);
                     const isFuture = Boolean(todayISO) && day.date > todayISO;
                     const rowClass = cn(
-                      "cursor-pointer text-[13px] hover:bg-muted/50",
+                      "cursor-pointer border-border text-[13px] hover:bg-primary-soft/50",
                       !isRecorded && isFuture && "opacity-55"
                     );
                     const hasFlows = scopedEntryCount(day, scope) > 0;
@@ -2363,8 +2452,8 @@ export function MonthlyStatementView({
                   })}
                 </TableBody>
 
-                <TableFooter className="bg-muted/35 font-semibold">
-                  <TableRow className="text-[13px] hover:bg-muted/35">
+                <TableFooter className="border-t border-border bg-surface-warm font-semibold">
+                  <TableRow className="text-[13px] hover:bg-surface-warm">
                     <TableCell className="px-4 text-foreground">
                       {statement.mode === "monthly" ? "Month Total" : "Period Total"}
                     </TableCell>

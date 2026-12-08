@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, BookOpen, Lock } from "lucide-react";
+import { AlertCircle, BookOpen, Lock, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useTheme } from "@/components/ThemeProvider";
 import { submitBusinessPin } from "@/lib/sync-client";
 
 interface PinGateProps {
@@ -12,6 +13,7 @@ interface PinGateProps {
 }
 
 export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
+  const { isDark, toggleTheme } = useTheme();
   const [pin, setPin] = React.useState("");
   const [deviceLabel, setDeviceLabel] = React.useState("Web Browser");
   const [submitting, setSubmitting] = React.useState(false);
@@ -50,10 +52,19 @@ export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10 text-foreground">
-      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-xs">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-10 text-foreground">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+        className="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-surface-warm hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <Moon className="size-4 dark:hidden" strokeWidth={1.6} />
+        <Sun className="hidden size-4 dark:block" strokeWidth={1.6} />
+      </button>
+      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-[0_10px_30px_rgba(15,23,42,0.08)]">
         <div className="flex items-center gap-3 pb-5">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(15,23,42,0.2)]">
             <BookOpen className="size-4" />
           </div>
           <div className="flex min-w-0 flex-col leading-tight">
@@ -73,7 +84,7 @@ export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
               <span>Business PIN not configured</span>
             </div>
             <p className="leading-relaxed text-body-ink">
-              Set <code className="rounded bg-card px-1 py-0.5 font-mono text-[11px]">APP_PIN</code> in your Vercel environment variables before using cloud sync in production.
+              Set <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">APP_PIN</code> in your Vercel environment variables before using cloud sync in production.
             </p>
           </div>
         ) : (
@@ -135,7 +146,7 @@ export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
             <Button
               type="submit"
               disabled={submitting}
-              className="h-10 w-full bg-foreground text-xs font-semibold text-background hover:bg-foreground/90"
+              className="h-10 w-full text-xs font-semibold"
             >
               {submitting ? "Unlocking…" : "Unlock Ledger"}
             </Button>
