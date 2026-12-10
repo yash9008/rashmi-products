@@ -10,8 +10,11 @@ import {
   type LedgerViewMode,
 } from "@/components/LedgerWorkspace";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { MonthlyStatementView } from "@/components/MonthlyStatementView";
-import { OnlineMetricStrip } from "@/components/OnlineMetricStrip";
+import {
+  MonthlyStatementView,
+  type StatementTab,
+} from "@/components/MonthlyStatementView";
+import { OnlineEntrySheet } from "@/components/OnlineEntrySheet";
 import { PinGate } from "@/components/PinGate";
 import { ReconcileSheet } from "@/components/ReconcileSheet";
 import { TopBar } from "@/components/TopBar";
@@ -30,7 +33,6 @@ import {
 } from "@/lib/accounting";
 import {
   formatCompactRangeLabel,
-  formatMonthNameShort,
   formatMonthShort,
   formatMonthYear,
   formatShortDate,
@@ -95,6 +97,12 @@ const POLL_INTERVAL_MS = 30_000;
 
 type AuthState = "checking" | "locked" | "misconfigured" | "unlocked";
 
+/** Entries may never be filed into the future — a future row would be counted
+ *  by a statement whose letterhead says "as of today". */
+function clampToToday(date: string, today?: string | null): string {
+  return today && date > today ? today : date;
+}
+
 function prependUniqueLabel(list: string[], value: string): string[] {
   const trimmed = value.trim();
   if (!trimmed) return list;
@@ -148,6 +156,16 @@ export default function DailyCashTallyPage() {
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
   const [reconcileOpen, setReconcileOpen] = React.useState(false);
+  const [onlineEntryOpen, setOnlineEntryOpen] = React.useState(false);
+  const [onlineEntryTargetDate, setOnlineEntryTargetDate] = React.useState<
+    string | null
+  >(null);
+  const [statementTab, setStatementTab] =
+    React.useState<StatementTab>("statement");
+  // Sheets rendered inside a view own their own open state; they report it up
+  // so a global Alt shortcut cannot switch the view behind them.
+  const [statementModalOpen, setStatementModalOpen] = React.useState(false);
+  const [udhariProductsOpen, setUdhariProductsOpen] = React.useState(false);
   const [reconcileFocus, setReconcileFocus] = React.useState<
     "opening" | "added" | "deposited" | null
   >(null);
@@ -156,6 +174,7 @@ export default function DailyCashTallyPage() {
   const expenseInputRef = React.useRef<HTMLInputElement>(null);
   const storeRef = React.useRef<LedgerStore>(store);
   const deviceIdRef = React.useRef<string>("web");
+  const modalOpenRef = React.useRef(false);
   const syncInFlightRef = React.useRef(false);
   const resyncRequestedRef = React.useRef(false);
   const debounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
@@ -165,6 +184,11 @@ export default function DailyCashTallyPage() {
   const retryCountRef = React.useRef(0);
   const syncFnRef = React.useRef<
     ((opts?: { pullAfter?: boolean; manual?: boolean }) => Promise<void>) | null
+  >(null);
+  // The Alt+2 shortcut lives above the opener in source order, so it reads
+  // the latest opener through a ref instead of a stale closure.
+  const openOnlineEntryRef = React.useRef<
+    ((targetDate?: string) => void) | null
   >(null);
 
   const syncOutboxAndPull = React.useCallback(
@@ -591,20 +615,30 @@ export default function DailyCashTallyPage() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.altKey) return;
       const key = e.key.toLowerCase();
+      // A modal owns the keyboard: Alt+1/3/4 must not yank the view from
+      // behind an open sheet, and Alt+i/e must not focus inert inputs. Alt+2 is
+      // no exception — opening the entry sheet behind a sheet would steal focus
+      // into an invisible form.
+      if (modalOpenRef.current) return;
       if (key === "i") {
         e.preventDefault();
-        setActiveView((prev) => (prev === "online" ? "online" : "daily"));
+        setActiveView("daily");
         requestAnimationFrame(() => incomeInputRef.current?.focus());
       } else if (key === "e") {
         e.preventDefault();
-        setActiveView((prev) => (prev === "online" ? "online" : "daily"));
+        setActiveView("daily");
         requestAnimationFrame(() => expenseInputRef.current?.focus());
       } else if (key === "1") {
         e.preventDefault();
         setActiveView("daily");
       } else if (key === "2") {
+        // The sheet must not open before hydration — an entry saved against
+        // the sample store would be discarded on hydration.
+        if (!hydrated) return;
         e.preventDefault();
-        setActiveView("online");
+        // Route through the same opener the buttons use, so the entry always
+        // files to a resolved day instead of a stale one.
+        openOnlineEntryRef.current?.();
       } else if (key === "3") {
         e.preventDefault();
         setActiveView("udhari");
@@ -615,7 +649,28 @@ export default function DailyCashTallyPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [hydrated]);
+
+  // Track whether any modal is open so the global Alt shortcuts stay out of
+  // the way while a sheet owns the screen. The two view-owned sheets (day
+  // audit, Udhari products) report their state up, otherwise Alt+1/3/4 would
+  // switch the view behind them — and unmount the form with it.
+  React.useEffect(() => {
+    modalOpenRef.current =
+      onlineEntryOpen ||
+      reconcileOpen ||
+      udhariDrawerOpen ||
+      mobileSidebarOpen ||
+      statementModalOpen ||
+      udhariProductsOpen;
+  }, [
+    onlineEntryOpen,
+    reconcileOpen,
+    udhariDrawerOpen,
+    mobileSidebarOpen,
+    statementModalOpen,
+    udhariProductsOpen,
+  ]);
 
   const allSummaries = React.useMemo(
     () => computeAllDaySummaries(store, selectedDate),
@@ -640,24 +695,6 @@ export default function DailyCashTallyPage() {
 
   const currentDay = store.days[selectedDate] ?? createBlankDayRecord(selectedDate);
   const currentSummary = allSummaries[selectedDate];
-
-  const selectedYearMonth = getYearMonth(selectedDate);
-  const currentMonthUpiTotals = React.useMemo(() => {
-    let income = 0;
-    let expenses = 0;
-    for (const summary of Object.values(allSummaries)) {
-      if (getYearMonth(summary.date) !== selectedYearMonth) continue;
-      income += summary.upiIncome;
-      expenses += summary.upiExpenses;
-    }
-    const roundedIncome = Math.round(income * 100) / 100;
-    const roundedExpenses = Math.round(expenses * 100) / 100;
-    return {
-      income: roundedIncome,
-      expenses: roundedExpenses,
-      net: Math.round((roundedIncome - roundedExpenses) * 100) / 100,
-    };
-  }, [allSummaries, selectedYearMonth]);
 
   const udhariSummaries = React.useMemo(
     () =>
@@ -686,6 +723,18 @@ export default function DailyCashTallyPage() {
     return map;
   }, [udhariSummaries]);
 
+  // The entry sheet only needs balances for its pending-Udhari advisory.
+  const pendingUdhariBalances = React.useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(pendingUdhariByCustomer).map(([key, value]) => [
+          key,
+          value.balance,
+        ])
+      ),
+    [pendingUdhariByCustomer]
+  );
+
   const availableMonths = React.useMemo(
     () => listAvailableMonths(store),
     [store]
@@ -709,9 +758,13 @@ export default function DailyCashTallyPage() {
       ? formatMonthShort(statementMonth)
       : formatCompactRangeLabel(customStart, customEnd);
 
+  // Every statement-period change clears the register's remembered day —
+  // otherwise a day picked in November would still be filed after the owner
+  // shifts the period to December.
   const handleSelectStatementMonth = (yearMonth: string) => {
     setStatementMode("monthly");
     setStatementMonth(yearMonth);
+    setOnlineEntryTargetDate(null);
   };
 
   const handleShiftStatementMonth = (delta: number) => {
@@ -719,6 +772,7 @@ export default function DailyCashTallyPage() {
       statementMode === "monthly" ? statementMonth : getYearMonth(customStart);
     setStatementMode("monthly");
     setStatementMonth(shiftYearMonth(baseMonth, delta));
+    setOnlineEntryTargetDate(null);
   };
 
   const handleSelectCustomRange = (startDate: string, endDate: string) => {
@@ -727,6 +781,7 @@ export default function DailyCashTallyPage() {
     setCustomStart(normalizedStart);
     setCustomEnd(normalizedEnd);
     setStatementMode("custom");
+    setOnlineEntryTargetDate(null);
   };
 
   const dayUdhariOrders = React.useMemo(
@@ -747,14 +802,17 @@ export default function DailyCashTallyPage() {
     note,
     amount,
     mode,
+    targetDate,
   }: {
     type: EntryType;
     party: string;
     note?: string;
     amount: number;
     mode: PaymentMode;
+    /** Overrides the ledger's own selected day — used by the online register. */
+    targetDate?: string;
   }) => {
-    const targetDate = selectedDate;
+    const entryDate = clampToToday(targetDate ?? selectedDate, todayISO);
     const newEntry: LedgerEntry = {
       id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       type,
@@ -776,7 +834,7 @@ export default function DailyCashTallyPage() {
         : current.knownExpenseLabels;
 
     const ops: SyncOperation[] = [
-      createSyncOp("upsert_entry", { date: targetDate, entry: newEntry }),
+      createSyncOp("upsert_entry", { date: entryDate, entry: newEntry }),
     ];
     if (
       nextParties !== current.knownIncomeParties ||
@@ -795,7 +853,7 @@ export default function DailyCashTallyPage() {
     }
 
     commitMutation((prev) => {
-      const existing = prev.days[targetDate] ?? createBlankDayRecord(targetDate);
+      const existing = prev.days[entryDate] ?? createBlankDayRecord(entryDate);
       return {
         ...prev,
         knownIncomeParties:
@@ -808,7 +866,7 @@ export default function DailyCashTallyPage() {
             : prev.knownExpenseLabels,
         days: {
           ...prev.days,
-          [targetDate]: {
+          [entryDate]: {
             ...existing,
             entries: [...existing.entries, newEntry],
           },
@@ -817,11 +875,128 @@ export default function DailyCashTallyPage() {
     }, ops);
   };
 
+  // The online-entry sheet writes through the SAME mutation path as the
+  // ledger entry bar — only the payment mode and the target day differ.
+  // The target day is the register's selected day, so an entry added from a
+  // past month lands on that day instead of silently filing to today.
+  const handleAddOnlineEntry = ({
+    type,
+    party,
+    note,
+    amount,
+    targetDate,
+  }: {
+    type: EntryType;
+    party: string;
+    note?: string;
+    amount: number;
+    targetDate?: string;
+  }) => {
+    // Before hydration the store is still the sample diary — an entry saved
+    // in that window would be discarded the moment the real store lands.
+    if (!hydrated) return;
+
+    // Never file ahead of today. The statement letterhead is "as of today" but
+    // its day rows cover the whole period bounds, so an entry parked on a
+    // future day would be counted by a figure that claims to be today's.
+    const requestedDate = targetDate ?? onlineEntryTargetDate ?? selectedDate;
+    const entryDate =
+      todayISO && requestedDate > todayISO ? todayISO : requestedDate;
+    handleAddEntry({
+      type,
+      party,
+      note,
+      amount,
+      mode: "upi",
+      targetDate: entryDate,
+    });
+    // Follow the committed day: a date picked in the sheet must move the
+    // register strip too, not just the entry.
+    handleSelectOnlineDay(entryDate);
+    toast.success(
+      type === "expense" ? "Online expense added" : "Online income added",
+      {
+        description: `${party.trim() || getDefaultEntryLabel(type, "upi")} · ${formatShortDate(entryDate)}`,
+      }
+    );
+  };
+
+  // Entries are unique across the store, so an entry id resolves to the day
+  // that holds it. This lets the online register edit and delete rows that
+  // live on a day other than the Cashbook's selected one.
+  const findEntryDate = React.useCallback(
+    (entryId: string): string | undefined => {
+      for (const [date, record] of Object.entries(storeRef.current.days)) {
+        if (record.entries.some((entry) => entry.id === entryId)) return date;
+      }
+      return undefined;
+    },
+    []
+  );
+
+  // Opening the online-entry sheet always records where the entry will file,
+  // so an entry added from a past month's register lands on that day.
+  // The day is ALWAYS resolved — an explicit target wins, then the register's
+  // current day (reported up through onResolveDay), then the ledger's selected
+  // day — so no stale day from another month can survive.
+  // A resolved day is then clamped to today: the statement range is the whole
+  // period, so a future day would be counted by an "as of today" statement.
+  // On the Statements tab the fallback also stays inside the period on screen
+  // (today if it falls in that period, else the period's first day) — a period
+  // change nulls the remembered day, and falling back to the Cashbook's last
+  // day would file into a month that is not on screen.
+  // Before hydration the store is still the sample diary, so the sheet stays
+  // shut — an entry saved in that window would be discarded on hydration.
+  const openOnlineEntry = React.useCallback(
+    (targetDate?: string) => {
+      if (!hydrated) return;
+      const clamp = (date: string) => clampToToday(date, todayISO);
+      const inStatementPeriod = (date: string) =>
+        date >= activeStatement.startDate && date <= activeStatement.endDate;
+
+      let resolvedDate: string;
+      if (targetDate) {
+        resolvedDate = clamp(targetDate);
+      } else if (activeView === "statements") {
+        resolvedDate = clamp(
+          onlineEntryTargetDate && inStatementPeriod(onlineEntryTargetDate)
+            ? onlineEntryTargetDate
+            : todayISO && inStatementPeriod(todayISO)
+              ? todayISO
+              : activeStatement.startDate
+        );
+      } else {
+        // From the Cashbook the day being filed to is the one on screen, so a
+        // day left behind in another month cannot pull the entry.
+        resolvedDate = clamp(selectedDate);
+      }
+
+      setOnlineEntryTargetDate(resolvedDate);
+      setOnlineEntryOpen(true);
+    },
+    [
+      activeStatement,
+      activeView,
+      hydrated,
+      onlineEntryTargetDate,
+      selectedDate,
+      todayISO,
+    ]
+  );
+
+  const handleSelectOnlineDay = React.useCallback((date: string) => {
+    setOnlineEntryTargetDate(date);
+  }, []);
+
+  React.useEffect(() => {
+    openOnlineEntryRef.current = openOnlineEntry;
+  }, [openOnlineEntry]);
+
   const handleUpdateEntry = (
     id: string,
     patch: { party: string; note?: string; amount: number; mode: PaymentMode }
   ) => {
-    const targetDate = selectedDate;
+    const targetDate = findEntryDate(id) ?? selectedDate;
     const current = storeRef.current;
     const existingDay = current.days[targetDate];
     if (!existingDay) return;
@@ -913,7 +1088,7 @@ export default function DailyCashTallyPage() {
   };
 
   const handleDeleteEntry = (id: string) => {
-    const targetDate = selectedDate;
+    const targetDate = findEntryDate(id) ?? selectedDate;
     const existing = storeRef.current.days[targetDate];
     if (!existing) return;
     const index = existing.entries.findIndex((e) => e.id === id);
@@ -950,7 +1125,12 @@ export default function DailyCashTallyPage() {
       ]
     );
 
-    toast(linkedPayment ? "Udhari payment & cashbook entry removed" : "Entry removed", {
+    // Name the screen that actually shows the row: a UPI entry lives in the
+    // Bank / Online register, so "cashbook" would send the operator to an empty
+    // cash ledger.
+    const removedDestination =
+      removed.mode === "upi" ? "Bank / Online" : "cashbook";
+    toast(linkedPayment ? `Udhari payment & ${removedDestination} entry removed` : "Entry removed", {
       description:
         removed.party || getDefaultEntryLabel(removed.type, removed.mode),
       action: {
@@ -1172,8 +1352,14 @@ export default function DailyCashTallyPage() {
       ]
     );
 
+    // Name the screen that actually shows the entry: a UPI settlement files to
+    // the Bank / Online register, and the Cashbook filters cash rows only — so
+    // claiming "Cashbook" would send the operator looking at nothing and
+    // re-entering the receipt.
+    const destination =
+      mode === "upi" ? "Statements → Bank / Online" : "Cashbook";
     toast.success(
-      `Payment recorded & added to ${formatShortDate(date)} Cashbook`
+      `Payment recorded & added to ${formatShortDate(date)} ${destination}`
     );
   };
 
@@ -1234,7 +1420,11 @@ export default function DailyCashTallyPage() {
       ]
     );
 
-    toast("Udhari payment removed from Khata & Cashbook", {
+    // Name the screen that actually shows the row, exactly as the settlement
+    // toast does: a UPI payment files to Bank / Online, not the cashbook.
+    const removedDestination =
+      removedPayment.mode === "upi" ? "Bank / Online" : "Cashbook";
+    toast(`Udhari payment removed from Khata & ${removedDestination}`, {
       description: removedPayment.customer,
       action: {
         label: "Undo",
@@ -1558,7 +1748,7 @@ export default function DailyCashTallyPage() {
     a.download = `rashmi-statement-${periodSlug}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success(`Exported ${periodLabel} statement CSV`);
+    toast.success(`Exported ${periodLabel} statement CSV (all channels)`);
   };
 
   const handleExportJSON = () => {
@@ -1723,7 +1913,6 @@ export default function DailyCashTallyPage() {
         selectedDate={selectedDate}
         todayISO={todayISO}
         onSelectDate={setSelectedDate}
-        monthUpiNet={currentMonthUpiTotals.net}
         statementBadgeLabel={statementBadgeLabel}
         totalUdhariPending={udhariTotals.totalPending}
         recordedSummaries={recordedSummaries}
@@ -1762,12 +1951,23 @@ export default function DailyCashTallyPage() {
           onManualSync={handleManualSync}
           onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
           onSelectDate={setSelectedDate}
-          onShiftDate={(delta) => setSelectedDate((prev) => shiftDate(prev, delta))}
+          onShiftDate={(delta) =>
+            setSelectedDate((prev) => {
+              // The Cashbook may look back, never ahead: a day past today has
+              // nothing to show and, once the Online chip is used from there,
+              // would file the entry ahead of today.
+              const next = shiftDate(prev, delta);
+              return todayISO && next > todayISO ? prev : next;
+            })
+          }
           onOpenReconcile={() => openReconcile(null)}
           onSelectStatementMonth={handleSelectStatementMonth}
           onShiftStatementMonth={handleShiftStatementMonth}
           onSelectCustomRange={handleSelectCustomRange}
           onExportStatementCSV={handleExportStatementCSV}
+          onOpenOnlineEntry={() => openOnlineEntry()}
+          canPrint={statementTab !== "bank"}
+          canExportCSV={statementTab !== "bank"}
         />
 
         {!hydrated ? (
@@ -1785,6 +1985,16 @@ export default function DailyCashTallyPage() {
               todayISO={todayISO}
               cashBoxMode={store.cashBoxMode}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
+              onOpenOnlineEntry={() => openOnlineEntry()}
+              onOpenRegister={() => {
+                // "View register" must land on the month the Cashbook is
+                // showing, with the register's day set to that same day.
+                setStatementTab("bank");
+                setStatementMode("monthly");
+                setStatementMonth(getYearMonth(selectedDate));
+                setOnlineEntryTargetDate(selectedDate);
+                setActiveView("statements");
+              }}
               viewModeSlot={ledgerViewToggle}
             />
             <LedgerWorkspace
@@ -1802,43 +2012,6 @@ export default function DailyCashTallyPage() {
               incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 3)}
               expenseQuickPick={DEFAULT_EXPENSE_LABELS.slice(0, 4)}
               dayUdhariOrders={dayUdhariOrders}
-              pendingUdhariByCustomer={pendingUdhariByCustomer}
-              incomeInputRef={incomeInputRef}
-              expenseInputRef={expenseInputRef}
-              onAddEntry={handleAddEntry}
-              onUpdateEntry={handleUpdateEntry}
-              onDeleteEntry={handleDeleteEntry}
-              onOpenUdhariDrawer={(cust) => openUdhariDrawer(cust, selectedDate)}
-              onDeleteUdhariOrder={handleDeleteUdhariOrder}
-              onOpenCustomerUdhari={openCustomerUdhari}
-            />
-          </main>
-        ) : activeView === "online" ? (
-          <main className="flex min-h-0 flex-1 flex-col">
-            <OnlineMetricStrip
-              summary={currentSummary}
-              todayISO={todayISO}
-              monthShortName={formatMonthNameShort(selectedYearMonth)}
-              monthUpiIncome={currentMonthUpiTotals.income}
-              monthUpiExpenses={currentMonthUpiTotals.expenses}
-              monthUpiNet={currentMonthUpiTotals.net}
-              viewModeSlot={ledgerViewToggle}
-            />
-            <LedgerWorkspace
-              key="online-upi"
-              fixedMode="upi"
-              viewMode={ledgerViewMode}
-              onViewModeChange={setLedgerViewMode}
-              entries={currentDay.entries}
-              search={search}
-              onClearSearch={() => setSearch("")}
-              totalIncome={currentSummary.upiIncome}
-              totalExpenses={currentSummary.upiExpenses}
-              incomeSuggestions={store.knownIncomeParties}
-              expenseSuggestions={store.knownExpenseLabels}
-              incomeQuickPick={[]}
-              expenseQuickPick={[]}
-              dayUdhariOrders={[]}
               pendingUdhariByCustomer={pendingUdhariByCustomer}
               incomeInputRef={incomeInputRef}
               expenseInputRef={expenseInputRef}
@@ -1869,9 +2042,10 @@ export default function DailyCashTallyPage() {
               onUpdateProduct={handleUpdateProduct}
               onDeleteProduct={handleDeleteProduct}
               onInspectDate={(date) => {
-                setSelectedDate(date);
+                setSelectedDate(clampToToday(date, todayISO));
                 setActiveView("daily");
               }}
+              onModalOpenChange={setUdhariProductsOpen}
             />
           </main>
         ) : (
@@ -1882,20 +2056,59 @@ export default function DailyCashTallyPage() {
               todayISO={todayISO}
               onSelectMonth={handleSelectStatementMonth}
               onInspectDate={(date) => {
-                setSelectedDate(date);
+                // A future day would show a Cashbook the clamp then refuses to
+                // write to — the entry lands on today and appears to vanish.
+                setSelectedDate(clampToToday(date, todayISO));
                 setActiveView("daily");
               }}
-              onInspectOnlineDate={(date) => {
-                setSelectedDate(date);
-                setActiveView("online");
-              }}
               onOpenUdhari={() => setActiveView("udhari")}
+              onModalOpenChange={setStatementModalOpen}
               daysByDate={store.days}
               udhariOrders={store.udhariOrders}
+              statementTab={statementTab}
+              onStatementTabChange={setStatementTab}
+              registerProps={{
+                knownIncomeParties: store.knownIncomeParties,
+                knownExpenseLabels: store.knownExpenseLabels,
+                // The register's income composer stays unnamed on purpose —
+                // walk-in UPI income has no shop behind it, and the recurring
+                // shops (Anand Sweets, Suruchi, Hanuman Corner) pay in cash.
+                incomeQuickPick: [],
+                expenseQuickPick: DEFAULT_EXPENSE_LABELS.slice(0, 4),
+                pendingUdhariByCustomer,
+                viewMode: ledgerViewMode,
+                onViewModeChange: setLedgerViewMode,
+                selectedDay: onlineEntryTargetDate,
+                onSelectDay: handleSelectOnlineDay,
+                onResolveDay: handleSelectOnlineDay,
+                onAddOnlineEntry: openOnlineEntry,
+                handlers: {
+                  onAddEntry: handleAddEntry,
+                  onUpdateEntry: handleUpdateEntry,
+                  onDeleteEntry: handleDeleteEntry,
+                  onOpenUdhariDrawer: (cust) =>
+                    openUdhariDrawer(cust, onlineEntryTargetDate ?? undefined),
+                  onDeleteUdhariOrder: handleDeleteUdhariOrder,
+                  onOpenCustomerUdhari: openCustomerUdhari,
+                },
+              }}
             />
           </main>
         )}
       </div>
+
+      {hydrated ? (
+        <OnlineEntrySheet
+          open={onlineEntryOpen}
+          onOpenChange={setOnlineEntryOpen}
+          knownIncomeParties={store.knownIncomeParties}
+          knownExpenseLabels={store.knownExpenseLabels}
+          targetDate={onlineEntryTargetDate ?? undefined}
+          pendingUdhariByCustomer={pendingUdhariBalances}
+          onOpenUdhariDrawer={openCustomerUdhari}
+          onAddEntry={handleAddOnlineEntry}
+        />
+      ) : null}
 
       <UdhariOrderSheet
         key={udhariDrawerSession}

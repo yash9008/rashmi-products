@@ -29,7 +29,6 @@ interface DayAuditSheetProps {
   onOpenInCashbook: (date: string) => void;
   onOpenInOnline: (date: string) => void;
 }
-
 function depositTargetLabel(summary: DaySummary): string {
   switch (summary.cashDepositedTarget) {
     case "owner":
@@ -405,7 +404,7 @@ export function DayAuditSheet({
                   strokeWidth={1.6}
                   className="text-muted-foreground"
                 />
-                <span>Open UPI</span>
+                <span>Open Bank / Online</span>
               </Button>
             )}
           </div>

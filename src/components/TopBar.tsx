@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Landmark,
   Menu,
   Moon,
   Printer,
@@ -71,6 +72,15 @@ interface TopBarProps {
   onShiftStatementMonth: (delta: number) => void;
   onSelectCustomRange: (startDate: string, endDate: string) => void;
   onExportStatementCSV?: () => void;
+  onOpenOnlineEntry: () => void;
+  /** Whether the Print action applies to the current statement view. */
+  canPrint?: boolean;
+  /**
+   * Whether the CSV export applies. The CSV is the full statement export — it
+   * always carries every channel (cash + UPI rows), unlike Print, which follows
+   * the on-screen channel scope. The button says so via its title.
+   */
+  canExportCSV?: boolean;
 }
 
 export function TopBar({
@@ -98,6 +108,9 @@ export function TopBar({
   onShiftStatementMonth,
   onSelectCustomRange,
   onExportStatementCSV,
+  onOpenOnlineEntry,
+  canPrint = true,
+  canExportCSV = true,
 }: TopBarProps) {
   const [dateOpen, setDateOpen] = React.useState(false);
   const [periodOpen, setPeriodOpen] = React.useState(false);
@@ -111,16 +124,12 @@ export function TopBar({
   const searchPlaceholder =
     activeView === "udhari"
       ? "Search customer or product..."
-      : activeView === "online"
-        ? "Search UPI party, note, amount..."
-        : "Search party, note, amount...";
+      : "Search party, note, amount...";
 
   const searchAriaLabel =
     activeView === "udhari"
       ? "Search udhari customers or products"
-      : activeView === "online"
-        ? "Search online UPI entries"
-        : "Search ledger entries";
+      : "Search ledger entries";
 
   const handlePeriodOpenChange = (open: boolean) => {
     if (open) {
@@ -437,9 +446,7 @@ export function TopBar({
             )}
           </Button>
 
-          {activeView === "daily" ||
-          activeView === "online" ||
-          activeView === "udhari" ? (
+          {activeView === "daily" || activeView === "udhari" ? (
             <>
               <div className="relative hidden w-full max-w-80 sm:block">
                 <Search
@@ -505,9 +512,12 @@ export function TopBar({
                 <span className="sm:hidden">Statements</span>
                 <span className="hidden sm:inline">Financial Statements</span>
               </span>
+              {/* The pill is the first thing to give way on a phone: with three
+                  shrink-0 neighbours the 13px title had ~50px and truncated to
+                  "State…". It returns at sm, where the row has room. */}
               <span
                 className={cn(
-                  "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                  "hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline",
                   statusMeta.className
                 )}
               >
@@ -517,7 +527,7 @@ export function TopBar({
           )}
         </div>
 
-        {(activeView === "daily" || activeView === "online") && (
+        {(activeView === "daily") && (
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className="flex items-center rounded-lg border bg-card">
               <Button
@@ -563,9 +573,14 @@ export function TopBar({
                     <Input
                       type="date"
                       value={selectedDate}
+                      max={todayISO || undefined}
                       onChange={(e) => {
                         if (e.target.value) {
-                          onSelectDate(e.target.value);
+                          onSelectDate(
+                            todayISO && e.target.value > todayISO
+                              ? todayISO
+                              : e.target.value
+                          );
                           setDateOpen(false);
                         }
                       }}
@@ -593,6 +608,12 @@ export function TopBar({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Next day"
+                title={
+                  todayISO && selectedDate >= todayISO
+                    ? "Already on the latest day"
+                    : "Next day"
+                }
+                disabled={Boolean(todayISO) && selectedDate >= todayISO}
                 onClick={() => onShiftDate(1)}
                 className="h-8 w-8 rounded-l-none text-muted-foreground hover:text-foreground"
               >
@@ -624,7 +645,7 @@ export function TopBar({
                     ? "Cash shortfall — set opening cash or add float"
                     : "Drawer adjustments"
                 }
-                className="h-8 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground"
+                className="hidden h-8 shrink-0 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground min-[380px]:inline-flex"
               >
                 <SlidersHorizontal
                   data-icon="inline-start"
@@ -641,37 +662,43 @@ export function TopBar({
           <div className="flex shrink-0 items-center gap-2">
             <div className="hidden sm:block">{renderPeriodPicker(false)}</div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => window.print()}
-              aria-label="Print statement"
-              className="h-8 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground"
-            >
-              <Printer
-                data-icon="inline-start"
-                strokeWidth={1.6}
-                className="text-muted-foreground"
-              />
-              <span>Print</span>
-            </Button>
+            {canPrint && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => window.print()}
+                aria-label="Print statement"
+                className="h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5"
+              >
+                <Printer
+                  data-icon="inline-start"
+                  strokeWidth={1.6}
+                  className="text-muted-foreground"
+                />
+                {/* Icon-only below sm, so "Statements" keeps a whole word. */}
+                <span className="hidden sm:inline">Print</span>
+              </Button>
+            )}
 
-            {onExportStatementCSV && (
+            {canExportCSV && onExportStatementCSV && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={onExportStatementCSV}
-                aria-label="Export statement as CSV"
-                className="h-8 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground"
+                aria-label="Export full statement as CSV (all channels)"
+                title="Exports every channel — cash and UPI — regardless of the on-screen scope"
+                className="h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5"
               >
                 <Download
                   data-icon="inline-start"
                   strokeWidth={1.6}
                   className="text-muted-foreground"
                 />
-                <span>CSV</span>
+                {/* Icon-only below sm, like Print: at 320px the header has to
+                    hold the title, the period stepper and the Online chip. */}
+                <span className="hidden sm:inline">CSV</span>
               </Button>
             )}
           </div>
@@ -689,6 +716,42 @@ export function TopBar({
             </button>
           )}
 
+        {/* Online entry — one tap from any screen. The only content-creating
+            action in the bar, so it wears the primary tint (never another grey
+            outline glyph) and keeps a 40px hit box. On Daily below 380px it
+            steps aside so the date stepper keeps its room — the Cashbook rail
+            still carries the entry there. On Statements / Udhari there is no
+            such rail, so the chip stays (icon-only) all the way down to 320px:
+            `Alt+2` cannot be the only way in on a phone. */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onOpenOnlineEntry}
+          aria-label="Add online / bank entry"
+          title="Add online / bank entry"
+          className={cn(
+            "h-10 shrink-0 items-center justify-center gap-1 rounded-lg border-primary-soft-border bg-primary-soft px-1.5 text-xs font-semibold text-primary hover:bg-primary-soft hover:text-primary",
+            "sm:gap-1.5 sm:px-2.5",
+            activeView === "daily"
+              ? "hidden min-[380px]:inline-flex"
+              : "inline-flex"
+          )}
+        >
+          {/* An inline "+" at every width. A landmark glyph alone reads as the
+              "bank view" noun, and a corner dot read as a notification; the
+              leading plus names the action, and "Online" joins it at sm where
+              there is room for the word. */}
+          <span
+            aria-hidden="true"
+            className="text-[15px] leading-none font-semibold text-primary"
+          >
+            +
+          </span>
+          <Landmark strokeWidth={1.6} className="text-primary" />
+          <span className="hidden sm:inline">Online</span>
+        </Button>
+
         <Button
           type="button"
           variant="ghost"
@@ -703,9 +766,7 @@ export function TopBar({
       </div>
 
       {/* Mobile Expandable Search Row */}
-      {(activeView === "daily" ||
-        activeView === "online" ||
-        activeView === "udhari") &&
+      {(activeView === "daily" || activeView === "udhari") &&
         (mobileSearchOpen || Boolean(search)) && (
           <div className="border-t border-border px-4 py-2 sm:hidden">
             <div className="relative">
