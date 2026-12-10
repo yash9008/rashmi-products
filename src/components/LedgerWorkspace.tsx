@@ -40,6 +40,31 @@ type MobileColumnTab = "income" | "expense";
 type ModeFilter = "all" | PaymentMode;
 type TypeFilter = "all" | EntryType;
 
+/**
+ * True from the `sm` breakpoint up. The composer only fits the long
+ * placeholders ("Party / Shop", "Expense label") once the bar has room; on a
+ * phone they were cut mid-word with no ellipsis, and a placeholder cannot be
+ * shortened in CSS, so the width is read here.
+ */
+const SM_QUERY = "(min-width: 640px)";
+
+function subscribeSm(onChange: () => void) {
+  const mql = window.matchMedia(SM_QUERY);
+  mql.addEventListener("change", onChange);
+  return () => mql.removeEventListener("change", onChange);
+}
+
+const getSmSnapshot = () => window.matchMedia(SM_QUERY).matches;
+const getServerSmSnapshot = () => false;
+
+function useIsSmUp() {
+  return React.useSyncExternalStore(
+    subscribeSm,
+    getSmSnapshot,
+    getServerSmSnapshot
+  );
+}
+
 interface ComposerProps {
   type: EntryType;
   fixedMode?: PaymentMode;
@@ -105,7 +130,10 @@ function QuickAddComposer({
 
   const commit = () => {
     const parsed = Number(amountRaw.replace(/,/g, "").trim());
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+    const rounded = Math.round(parsed * 100) / 100;
+    // Validate the rounded value: a sub-paisa amount would persist as ₹0,
+    // which the server rejects (400 on the whole outbox batch).
+    if (!Number.isFinite(parsed) || rounded < 0.01) {
       setAmountError(true);
       amountInputRef.current?.focus();
       return;
@@ -114,7 +142,7 @@ function QuickAddComposer({
       type,
       party: party.trim(),
       note: note.trim() || undefined,
-      amount: Math.round(parsed * 100) / 100,
+      amount: rounded,
       mode: activeMode,
     });
     setParty("");
@@ -131,6 +159,17 @@ function QuickAddComposer({
     isIncome && fixedMode !== "upi" && onOpenUdhariDrawer
   );
   const hasQuickPickRow = quickPickOptions.length > 0 || hasUdhariTrigger;
+
+  const isSmUp = useIsSmUp();
+  // A clipped placeholder is never a real hint, so below `sm` the bar carries
+  // the short word only. The aria-label keeps the full name at every width.
+  const partyPlaceholder = isIncome
+    ? isSmUp
+      ? "Party / Shop"
+      : "Party"
+    : isSmUp
+      ? "Expense label"
+      : "Label";
 
   return (
     <div className="border-b border-border bg-surface-warm px-4 py-3 sm:px-5">
@@ -189,7 +228,7 @@ function QuickAddComposer({
                   amountInputRef.current?.focus();
                 }
               }}
-              placeholder={isIncome ? "Party / Shop" : "Expense label"}
+              placeholder={partyPlaceholder}
               aria-label={isIncome ? "Income party name" : "Expense label"}
               className="h-full w-full min-w-0 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
             />
@@ -256,9 +295,18 @@ function QuickAddComposer({
             </div>
           )}
 
-          {/* Amount input with hairline left divider */}
-          <div className="relative flex w-24 shrink-0 items-center border-l border-border sm:w-32">
-            <span className="pointer-events-none absolute left-2.5 text-xs text-muted-foreground/80">
+          {/* Amount input with hairline left divider. The `₹` rides inside a
+              right-aligned group with the digits (same treatment as the online
+              sheet): pinned at `left-2.5` it stranded the symbol ~100px from the
+              figure on a wide bar. The input is width-fitted in `ch` (tabular
+              digits), so the value ends at the field's right edge and the symbol
+              stays beside it. Narrower below `sm` so the party field keeps a
+              readable placeholder on a 320px phone. */}
+          <label className="flex w-20 shrink-0 cursor-text items-center justify-end gap-1 border-l border-border pr-2.5 pl-2 sm:w-32">
+            <span
+              aria-hidden="true"
+              className="text-xs font-medium text-muted-foreground/80"
+            >
               ₹
             </span>
             <input
@@ -281,29 +329,10 @@ function QuickAddComposer({
               }}
               placeholder="0"
               aria-label={isIncome ? "Income amount" : "Expense amount"}
-              className="num-tabular h-full w-full bg-transparent pr-2.5 pl-6 text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+              style={{ width: `${amountRaw.length || 1}ch` }}
+              className="num-tabular h-full min-w-0 bg-transparent text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
             />
-          </div>
-
-          {/* Inline Note toggle when no chip sub-row exists (Online / UPI — zero orphaned empty row!) */}
-          {!hasQuickPickRow && (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={showNote ? "Hide note" : "Add optional note"}
-              aria-pressed={showNote}
-              title={showNote ? "Hide note" : "Add optional note"}
-              onClick={() => setShowNote((prev) => !prev)}
-              className={cn(
-                "flex shrink-0 items-center justify-center border-l border-border px-2.5 transition-colors",
-                showNote
-                  ? "bg-primary-soft text-primary"
-                  : "text-muted-foreground hover:text-primary"
-              )}
-            >
-              <StickyNote className="size-3.5" strokeWidth={1.6} />
-            </button>
-          )}
+          </label>
 
           {/* Primary Zoho Blue Add CTA attached cleanly */}
           <button
@@ -316,63 +345,70 @@ function QuickAddComposer({
           </button>
         </div>
 
-        {/* Quick-Pick Chips + Labeled Note Trigger + Udhari Action */}
-        {hasQuickPickRow && (
-          <div className="flex flex-col gap-2 sm:min-h-[26px] sm:flex-row sm:items-center sm:justify-between">
-            {quickPickOptions.length > 0 && (
-              <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]">
-                {quickPickOptions.map((chip) => {
-                  const active =
-                    party.trim().toLowerCase() === chip.toLowerCase();
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => selectSuggestion(chip)}
-                      className={cn(
-                        "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
-                        active
-                          ? "border-primary bg-primary-soft text-primary"
-                          : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
-                      )}
-                    >
-                      {chip}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+        {/* Note + quick picks + Udhari. The `+ Note` pill is the ONE note
+            affordance in every variant — it used to be a bare sticky-note
+            glyph in the no-chip variant, which read as a different action. It
+            is tabbable, so a visible control is never skipped by Tab. */}
+        <div className="flex flex-col gap-2 sm:min-h-[26px] sm:flex-row sm:items-center sm:justify-between">
+          {quickPickOptions.length > 0 && (
+            <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]">
+              {quickPickOptions.map((chip) => {
+                const active =
+                  party.trim().toLowerCase() === chip.toLowerCase();
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => selectSuggestion(chip)}
+                    className={cn(
+                      "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
+                      active
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+                    )}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-            <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end sm:gap-1.5">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-2 sm:justify-end sm:gap-1.5",
+              hasQuickPickRow ? "w-full justify-between" : "ml-auto justify-end"
+            )}
+          >
+            {/* Same bordered pill as `+ Udhari` beside it — a chrome-less text
+                button next to a bordered pill read as two classes of action. */}
+            <button
+              type="button"
+              aria-pressed={showNote}
+              onClick={() => setShowNote((prev) => !prev)}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
+                showNote
+                  ? "border-primary bg-primary-soft font-medium text-primary"
+                  : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+              )}
+            >
+              <StickyNote className="size-3" strokeWidth={1.6} />
+              <span>{showNote ? "Hide note" : "+ Note"}</span>
+            </button>
+
+            {hasUdhariTrigger && onOpenUdhariDrawer && (
               <button
                 type="button"
-                tabIndex={-1}
-                aria-pressed={showNote}
-                onClick={() => setShowNote((prev) => !prev)}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
-                  showNote
-                    ? "bg-primary-soft font-medium text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
+                onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
               >
-                <StickyNote className="size-3" strokeWidth={1.6} />
-                <span>{showNote ? "Hide note" : "+ Note"}</span>
+                <Plus className="size-3" strokeWidth={1.75} />
+                <span>Udhari</span>
               </button>
-
-              {hasUdhariTrigger && onOpenUdhariDrawer && (
-                <button
-                  type="button"
-                  onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
-                >
-                  <Plus className="size-3" strokeWidth={1.75} />
-                  <span>Udhari</span>
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        )}
+        </div>
 
         {showNote && (
           <Input
@@ -414,10 +450,19 @@ function QuickAddComposer({
 interface LedgerWorkspaceProps {
   entries: LedgerEntry[];
   fixedMode?: PaymentMode;
+  /**
+   * Adds the page gutter (`px-4 sm:px-6`) around the sheet. A host that already
+   * owns that gutter — the online register's page — opts out, so its caption,
+   * chips and the ledger all share one left edge.
+   */
+  inset?: boolean;
   viewMode: LedgerViewMode;
   onViewModeChange: (mode: LedgerViewMode) => void;
   search: string;
   onClearSearch: () => void;
+  /** Reports how many rows the active filters leave visible, so a caption above
+   * the sheet can never claim more rows than the sheet shows. */
+  onFilteredCountChange?: (count: number) => void;
   totalIncome: number;
   totalExpenses: number;
   incomeSuggestions: string[];
@@ -448,10 +493,12 @@ interface LedgerWorkspaceProps {
 export function LedgerWorkspace({
   entries,
   fixedMode,
+  inset = true,
   viewMode,
   onViewModeChange,
   search,
   onClearSearch,
+  onFilteredCountChange,
   totalIncome,
   totalExpenses,
   incomeSuggestions,
@@ -521,13 +568,6 @@ export function LedgerWorkspace({
       if (effectiveModeFilter !== "all" && entry.mode !== effectiveModeFilter) {
         return false;
       }
-      if (
-        viewMode === "table" &&
-        typeFilter !== "all" &&
-        entry.type !== typeFilter
-      ) {
-        return false;
-      }
       if (!q) return true;
       const fallback = getDefaultEntryLabel(entry.type, entry.mode).toLowerCase();
       return (
@@ -537,7 +577,47 @@ export function LedgerWorkspace({
         String(entry.amount).includes(q)
       );
     });
-  }, [entries, effectiveModeFilter, search, typeFilter, viewMode]);
+  }, [entries, effectiveModeFilter, search]);
+
+  // The table's type filter narrows the ROWS and the footer together: a footer
+  // that printed the whole day's Expense total under an `Income` filter made
+  // the columns contradict each other. The excluded column now prints "—"
+  // instead of a ₹0 that would look like a real, matched zero.
+  const visibleEntries = React.useMemo(
+    () =>
+      viewMode === "table" && typeFilter !== "all"
+        ? filteredEntries.filter((entry) => entry.type === typeFilter)
+        : filteredEntries,
+    [filteredEntries, typeFilter, viewMode]
+  );
+
+  const visibleCount = visibleEntries.length;
+
+  const visibleIncomeTotal = React.useMemo(
+    () =>
+      Math.round(
+        visibleEntries
+          .filter((entry) => entry.type === "income")
+          .reduce((sum, entry) => sum + entry.amount, 0) * 100
+      ) / 100,
+    [visibleEntries]
+  );
+
+  const visibleExpenseTotal = React.useMemo(
+    () =>
+      Math.round(
+        visibleEntries
+          .filter((entry) => entry.type === "expense")
+          .reduce((sum, entry) => sum + entry.amount, 0) * 100
+      ) / 100,
+    [visibleEntries]
+  );
+
+
+  // Tell a caption above the sheet how many rows survived the filters.
+  React.useEffect(() => {
+    onFilteredCountChange?.(visibleCount);
+  }, [onFilteredCountChange, visibleCount]);
 
   const incomeEntries = React.useMemo(
     () => filteredEntries.filter((e) => e.type === "income"),
@@ -572,6 +652,16 @@ export function LedgerWorkspace({
     [isFiltered, expenseEntries, totalExpenses]
   );
 
+  // With a type filter on, the footer follows the rows it sits under (see
+  // `visibleEntries`); with no filter it keeps the true day totals.
+  const isTypeFiltered = viewMode === "table" && typeFilter !== "all";
+  const tableIncomeTotal = isTypeFiltered
+    ? visibleIncomeTotal
+    : displayedIncomeTotal;
+  const tableExpenseTotal = isTypeFiltered
+    ? visibleExpenseTotal
+    : displayedExpenseTotal;
+
   const filteredDayUdhariOrders = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return dayUdhariOrders;
@@ -603,12 +693,18 @@ export function LedgerWorkspace({
   const commitEdit = () => {
     if (!editingId) return;
     const parsed = Number(editAmount.replace(/,/g, "").trim());
-    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    const rounded = Math.round(parsed * 100) / 100;
+    // Same rule as the composer: persist nothing the server would reject.
+    if (!Number.isFinite(parsed) || rounded < 0.01) return;
+    // A single-mode ledger (Cashbook / online register) can never change an
+    // entry's channel — flipping it would move the row out of the register
+    // and reclassify it as physical cash in the P&L.
+    const nextMode = fixedMode ?? editMode;
     onUpdateEntry(editingId, {
       party: editParty.trim(),
       note: editNote.trim() || undefined,
-      amount: Math.round(parsed * 100) / 100,
-      mode: editMode,
+      amount: rounded,
+      mode: nextMode,
     });
     setEditingId(null);
   };
@@ -680,28 +776,33 @@ export function LedgerWorkspace({
                 className="h-8 min-w-32 flex-1 bg-card text-sm"
                 autoFocus={!entry.udhariPaymentId}
               />
-              <ToggleGroup
-                value={[editMode]}
-                onValueChange={(vals) => {
-                  const next = vals[vals.length - 1];
-                  if (next === "cash" || next === "upi") setEditMode(next);
-                }}
-                spacing={0}
-                className="rounded-lg bg-muted p-0.5 dark:bg-background"
-              >
-                <ToggleGroupItem
-                  value="cash"
-                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
+              {/* Payment-mode toggle only exists on a mixed ledger — a
+                  single-mode ledger (Cashbook / online register) must never
+                  let an edit flip the channel. */}
+              {!fixedMode && (
+                <ToggleGroup
+                  value={[editMode]}
+                  onValueChange={(vals) => {
+                    const next = vals[vals.length - 1];
+                    if (next === "cash" || next === "upi") setEditMode(next);
+                  }}
+                  spacing={0}
+                  className="rounded-lg bg-muted p-0.5 dark:bg-background"
                 >
-                  Cash
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="upi"
-                  className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
-                >
-                  UPI
-                </ToggleGroupItem>
-              </ToggleGroup>
+                  <ToggleGroupItem
+                    value="cash"
+                    className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
+                  >
+                    Cash
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="upi"
+                    className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
+                  >
+                    UPI
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              )}
               <Input
                 type="number"
                 min="0"
@@ -832,7 +933,7 @@ export function LedgerWorkspace({
     return (
       <section
         aria-label={isIncome ? "Income ledger column" : "Expenses ledger column"}
-        className="flex min-h-[280px] flex-col bg-card lg:min-h-[360px] lg:flex-1"
+        className="flex flex-col bg-card max-lg:min-h-0 lg:min-h-[280px] lg:flex-1"
       >
         {/* Crisp accounting column header band — accent rule, uppercase title, Devanagari cue, count */}
         <div
@@ -1003,12 +1104,12 @@ export function LedgerWorkspace({
   // an expense "Ramesh" in the same dual-column sheet.
   const tableGroups = React.useMemo(
     () =>
-      groupLedgerEntries(filteredEntries, (entry) =>
+      groupLedgerEntries(visibleEntries, (entry) =>
         entry.party.trim()
           ? `${entry.type}:${entry.party.trim().toLowerCase()}`
           : ""
       ),
-    [filteredEntries]
+    [visibleEntries]
   );
 
   const renderTableEntryRow = (entry: LedgerEntry, nested = false) => {
@@ -1294,7 +1395,7 @@ export function LedgerWorkspace({
   };
 
   return (
-    <div className="flex flex-col px-4 pb-6 sm:px-6">
+    <div className={cn("flex flex-col pb-6", inset && "px-4 sm:px-6")}>
       <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         {/* Mobile 1-Tap Column / Table Switcher (<1024px) — 40px touch-friendly height */}
         <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-2 lg:hidden">
@@ -1546,7 +1647,7 @@ export function LedgerWorkspace({
 
             {/* Authentic Dual-Column Rojmel Table (no redundant Mode column on single-mode tabs, no empty Actions header!) */}
             <div className="flex-1 overflow-x-auto">
-              {filteredEntries.length === 0 ? (
+              {visibleCount === 0 ? (
                 <div className="flex min-h-56 flex-col items-center justify-center gap-1 py-12 text-center">
                   <p className="text-sm font-medium text-foreground">
                     No ledger entries match the current filters
@@ -1693,26 +1794,34 @@ export function LedgerWorkspace({
                         Total
                       </TableCell>
                       <TableCell className="py-2.5 text-right">
-                        <CurrencyAmount
-                          value={displayedIncomeTotal}
-                          className={cn(
-                            "text-sm font-semibold",
-                            displayedIncomeTotal > 0
-                              ? "text-income"
-                              : "text-muted-foreground"
-                          )}
-                        />
+                        {isTypeFiltered && typeFilter === "expense" ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          <CurrencyAmount
+                            value={tableIncomeTotal}
+                            className={cn(
+                              "text-sm font-semibold",
+                              tableIncomeTotal > 0
+                                ? "text-income"
+                                : "text-muted-foreground"
+                            )}
+                          />
+                        )}
                       </TableCell>
                       <TableCell className="py-2.5 pr-4 text-right sm:pr-5">
-                        <CurrencyAmount
-                          value={displayedExpenseTotal}
-                          className={cn(
-                            "text-sm font-semibold",
-                            displayedExpenseTotal > 0
-                              ? "text-expense"
-                              : "text-muted-foreground"
-                          )}
-                        />
+                        {isTypeFiltered && typeFilter === "income" ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          <CurrencyAmount
+                            value={tableExpenseTotal}
+                            className={cn(
+                              "text-sm font-semibold",
+                              tableExpenseTotal > 0
+                                ? "text-expense"
+                                : "text-muted-foreground"
+                            )}
+                          />
+                        )}
                       </TableCell>
                     </TableRow>
                   </TableFooter>

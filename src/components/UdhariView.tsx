@@ -79,6 +79,8 @@ interface UdhariViewProps {
   onUpdateProduct: (id: string, patch: Partial<ProductItem>) => void;
   onDeleteProduct: (id: string) => void;
   onInspectDate: (date: string) => void;
+  /** Reports the Products sheet so global shortcuts stay out of its way. */
+  onModalOpenChange?: (open: boolean) => void;
 }
 
 function getCustomerInitials(name: string): string {
@@ -103,6 +105,7 @@ export function UdhariView({
   onUpdateProduct,
   onDeleteProduct,
   onInspectDate,
+  onModalOpenChange,
 }: UdhariViewProps) {
   const summaries = React.useMemo(
     () => computeUdhariCustomerSummaries(store.udhariOrders, store.udhariPayments),
@@ -113,6 +116,15 @@ export function UdhariView({
 
   const [filter, setFilter] = React.useState<CustomerFilter>("all");
   const [productsOpen, setProductsOpen] = React.useState(false);
+
+  // The Products sheet sits inside this view, so the page cannot see it open.
+  // Report it (and report closed on unmount) so Alt+1/3/4 cannot unmount the
+  // view — and the unsaved form — out from under it.
+  React.useEffect(() => {
+    if (!productsOpen) return;
+    onModalOpenChange?.(true);
+    return () => onModalOpenChange?.(false);
+  }, [productsOpen, onModalOpenChange]);
 
   // Payment bar state
   const [paymentOpenForKey, setPaymentOpenForKey] = React.useState<string | null>(
@@ -197,9 +209,15 @@ export function UdhariView({
 
   const commitPayment = (roundedAmt: number) => {
     if (!activeSummary) return;
+    // A settlement cannot be dated ahead: a future day would be counted by an
+    // "as of today" MTD statement even though the money has not moved yet.
+    const requestedDate = paymentDate || todayISO || selectedDate;
     onRecordPayment({
       customer: activeSummary.customer,
-      date: paymentDate || todayISO || selectedDate,
+      date:
+        todayISO && requestedDate > todayISO
+          ? todayISO
+          : requestedDate,
       amount: roundedAmt,
       mode: paymentMode,
       note: paymentNote.trim() || undefined,
@@ -214,11 +232,13 @@ export function UdhariView({
     e.preventDefault();
     if (!activeSummary) return;
     const amt = Number(paymentAmount.replace(/,/g, "").trim());
-    if (!Number.isFinite(amt) || amt <= 0) {
+    const roundedAmt = Math.round(amt * 100) / 100;
+    // Guard the rounded value: a sub-paisa payment persists as ₹0, which the
+    // sync server rejects for the whole queued batch.
+    if (!Number.isFinite(amt) || roundedAmt < 0.01) {
       toast.error("Enter a valid payment amount");
       return;
     }
-    const roundedAmt = Math.round(amt * 100) / 100;
     if (
       activeSummary.balance >= 0 &&
       roundedAmt > activeSummary.balance &&
@@ -832,7 +852,14 @@ export function UdhariView({
                             id="udhari-pay-date"
                             type="date"
                             value={paymentDate}
-                            onChange={(e) => setPaymentDate(e.target.value)}
+                            max={todayISO || undefined}
+                            onChange={(e) =>
+                              setPaymentDate(
+                                todayISO && e.target.value > todayISO
+                                  ? todayISO
+                                  : e.target.value
+                              )
+                            }
                             className="h-8.5 text-xs"
                           />
                         </div>

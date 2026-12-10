@@ -13,7 +13,6 @@ import {
   HardDrive,
   Lock,
   Moon,
-  QrCode,
   RefreshCw,
   RotateCcw,
   Sun,
@@ -33,11 +32,11 @@ import {
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { formatWeekdayShort } from "@/lib/format";
+import { formatINR, formatWeekdayShort } from "@/lib/format";
 import { type DaySummary } from "@/types/ledger";
 import { type SyncBackend, type SyncStatus } from "@/types/sync";
 
-export type AppView = "daily" | "online" | "udhari" | "statements";
+export type AppView = "daily" | "udhari" | "statements";
 
 interface SidebarBodyProps {
   activeView: AppView;
@@ -45,7 +44,6 @@ interface SidebarBodyProps {
   selectedDate: string;
   todayISO: string;
   onSelectDate: (date: string) => void;
-  monthUpiNet?: number;
   statementBadgeLabel: string;
   totalUdhariPending: number;
   recordedSummaries: DaySummary[];
@@ -87,7 +85,6 @@ function SidebarBody({
   selectedDate,
   todayISO,
   onSelectDate,
-  monthUpiNet = 0,
   statementBadgeLabel,
   totalUdhariPending,
   recordedSummaries,
@@ -233,37 +230,6 @@ function SidebarBody({
           <button
             type="button"
             onClick={() => {
-              onChangeView("online");
-              onNavigate?.();
-            }}
-            className={navItemClass(activeView === "online")}
-          >
-            <span className="flex items-center gap-2.5 whitespace-nowrap">
-              <QrCode
-                className={navIconClass(activeView === "online")}
-                strokeWidth={1.6}
-              />
-              <span>Online / UPI</span>
-            </span>
-            {monthUpiNet !== 0 && (
-              <CurrencyAmount
-                value={monthUpiNet}
-                signed
-                className={cn(
-                  "shrink-0 text-xs font-normal",
-                  activeView === "online"
-                    ? "text-primary-foreground"
-                    : monthUpiNet > 0
-                      ? "text-emerald-400"
-                      : "text-rose-400"
-                )}
-              />
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
               onChangeView("udhari");
               onNavigate?.();
             }}
@@ -315,22 +281,23 @@ function SidebarBody({
           </button>
         </nav>
 
-        {/* Contextual Days List (Daily & Online only) */}
-        {(activeView === "daily" || activeView === "online") && (
+        {/* Contextual Days List (Daily Cashbook only) */}
+        {activeView === "daily" && (
           <div className="flex flex-col gap-1 border-t border-sidebar-border/80 pt-4">
             <div className="flex items-center justify-between pb-1.5">
-              <span className={sectionLabelClass}>
-                {activeView === "online" ? "UPI Days" : "Recent Days"}
-              </span>
+              <span className={sectionLabelClass}>Recent Days</span>
             </div>
 
-            <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto">
+            {/* The rail is dark chrome, so the default light scrollbar reads as
+                a bright bar jammed against the amounts. Thin it and tone the
+                thumb to the rail itself; scoped to this list only. */}
+            <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto [scrollbar-color:var(--sidebar-border)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-sidebar-border [&:hover::-webkit-scrollbar-thumb]:bg-sidebar-accent">
               {todayISO && !hasTodayRecorded && (
                 <button
                   type="button"
                   onClick={() => {
                     onSelectDate(todayISO);
-                    onChangeView(activeView === "online" ? "online" : "daily");
+                    onChangeView("daily");
                     onNavigate?.();
                   }}
                   className={cn(
@@ -352,17 +319,14 @@ function SidebarBody({
               {recordedSummaries.map((day) => {
                 const isSelected = day.date === selectedDate;
                 const isToday = Boolean(todayISO) && day.date === todayISO;
-                const daySidebarNet =
-                  activeView === "online" ? day.upiNet : day.cashDayNet;
+                const daySidebarNet = day.cashDayNet;
                 return (
                   <button
                     key={day.date}
                     type="button"
                     onClick={() => {
                       onSelectDate(day.date);
-                      onChangeView(
-                        activeView === "online" ? "online" : "daily"
-                      );
+                      onChangeView("daily");
                       onNavigate?.();
                     }}
                     className={cn(
@@ -376,18 +340,32 @@ function SidebarBody({
                       {formatWeekdayShort(day.date)}
                       {isToday ? " · Today" : ""}
                     </span>
-                    <CurrencyAmount
-                      value={daySidebarNet}
-                      signed
-                      className={cn(
-                        "shrink-0 text-xs font-normal",
-                        daySidebarNet > 0
-                          ? "text-emerald-400"
-                          : daySidebarNet < 0
-                            ? "text-rose-400"
-                            : "text-slate-300"
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      {/* A day can carry a large online payment and still net
+                          ₹0 cash (5 Dec: a ₹42,784 UPI supplier payment). The
+                          cash figure stays the row's number, but the marker
+                          stops that day reading as empty. */}
+                      {(day.upiIncome > 0 || day.upiExpenses > 0) && (
+                        <span
+                          className="rounded-sm border border-sidebar-border px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
+                          title={`UPI net ${formatINR(day.upiNet, { signed: true })}`}
+                        >
+                          UPI
+                        </span>
                       )}
-                    />
+                      <CurrencyAmount
+                        value={daySidebarNet}
+                        signed
+                        className={cn(
+                          "shrink-0 text-xs font-normal",
+                          daySidebarNet > 0
+                            ? "text-emerald-400"
+                            : daySidebarNet < 0
+                              ? "text-rose-400"
+                              : "text-slate-300"
+                        )}
+                      />
+                    </span>
                   </button>
                 );
               })}
@@ -622,7 +600,6 @@ export function AppSidebar({
     badgeDot?: boolean;
   }> = [
     { id: "daily", label: "Cashbook", icon: BookOpen },
-    { id: "online", label: "UPI", icon: QrCode },
     {
       id: "udhari",
       label: "Udhari",
@@ -662,7 +639,7 @@ export function AppSidebar({
         className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card dark:bg-surface-warm md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        <div className="grid h-14 grid-cols-4 px-2">
+        <div className="grid h-14 grid-cols-3 px-2">
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = props.activeView === tab.id;

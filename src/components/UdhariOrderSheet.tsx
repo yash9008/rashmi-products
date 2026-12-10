@@ -23,7 +23,12 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatINR, formatShortDate, shiftDate } from "@/lib/format";
+import {
+  formatINR,
+  formatShortDate,
+  getTodayISO,
+  shiftDate,
+} from "@/lib/format";
 import { getRememberedUnitRate } from "@/lib/udhari";
 import {
   type ProductItem,
@@ -441,9 +446,16 @@ export function UdhariOrderSheet({
                     <Input
                       type="date"
                       value={orderDate}
+                      max={getTodayISO()}
                       onChange={(e) => {
                         if (e.target.value) {
-                          setOrderDate(e.target.value);
+                          // An order dated in the future would count in Billed
+                          // this month while being excluded from Outstanding.
+                          setOrderDate(
+                            e.target.value > getTodayISO()
+                              ? getTodayISO()
+                              : e.target.value
+                          );
                           setDatePopoverOpen(false);
                         }
                       }}

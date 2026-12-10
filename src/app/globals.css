@@ -235,7 +235,7 @@
 /* Single owner for KPI card + label chrome across cash, UPI, udhari and
    statement surfaces. Consumers add layout/spacing only. */
 @utility metric-card {
-  @apply rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+  @apply rounded-lg border border-border bg-card;
 }
 
 @utility metric-label {

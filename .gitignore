@@ -53,3 +53,6 @@ next-env.d.ts
 
 # Local OpenCode artifacts
 .opencode/
+
+# Scratch review renders (never commit)
+.review-renders/
