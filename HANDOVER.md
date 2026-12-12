@@ -2,6 +2,10 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
+## This Session (11–12 Dec) — Android-only trust pass, no web changes
+- All work landed in `rashmi-products-android` on `feature/permanent-record` (`v1.4`, `versionCode = 5`): swipe-to-delete removed from the ledger, delete confirms by party · amount · date, `Restore Sample` / `Clear All` moved out of the ledger menu, a `CLOSED DAY` seal on past days, and a `Saved on this phone` page footer with the save clock and cloud state.
+- **Web is untouched:** `src/` did not move, so its gates were not re-run. Web stays at `4c42408`, deployed to `https://rashmi-products.vercel.app`, no known bugs.
+
 ## Done This Session (`feature/upi-as-action` → merged → **deployed**)
 - **Online / UPI stopped being a nav tab and became a `mode`.** The 4th tab was almost only ever *written*, never read, and opened empty ~6 days in 7.
   - **Entry:** the `TopBar` `+ Online` chip (`Landmark`), the Cashbook `Online today` rail, or `Alt+2` — all through one `OnlineEntrySheet` that states the date it files to and lets you change it — plus an inline composer inside the register that writes straight to the selected day (no sheet). **No path can file into the future** (clamped at the write for cash, online, udhari orders, udhari payments and the register composer).
