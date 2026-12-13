@@ -888,6 +888,41 @@ export function MonthlyStatementView({
             <span className="num-tabular mt-1.5 block text-[11px] text-muted-foreground">
               {summaryLineParts.join(" · ")}
             </span>
+            {scope === "all" &&
+              (statement.udhariBilledThisMonth > 0 ||
+                statement.linkedUdhariCollectedThisMonth > 0) && (
+                <div className="mt-1.5 border-t border-border/60 pt-1.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Earned profit (incl. Udhari)
+                    </span>
+                    <CurrencyAmount
+                      value={statement.earnedProfit}
+                      signed
+                      className={cn(
+                        "text-[12px] leading-none font-semibold",
+                        statement.earnedProfit > 0
+                          ? "text-income"
+                          : statement.earnedProfit < 0
+                            ? "text-expense"
+                            : "text-foreground"
+                      )}
+                    />
+                  </div>
+                  <span className="num-tabular mt-0.5 block text-[11px] text-muted-foreground">
+                    + billed {formatINR(statement.udhariBilledThisMonth)} − udhari paid{" "}
+                    {formatINR(statement.linkedUdhariCollectedThisMonth)}
+                  </span>
+                  {mom && (
+                    <span className="mt-0.5 block">
+                      {renderMoMDelta(
+                        mom.earnedDeltaAmount,
+                        mom.earnedDeltaPercent
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
           </div>
 
           {/* Inflow */}

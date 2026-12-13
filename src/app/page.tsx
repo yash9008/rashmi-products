@@ -1843,6 +1843,22 @@ export default function DailyCashTallyPage() {
           : "",
       ])
     );
+    if (
+      statement.udhariBilledThisMonth > 0 ||
+      statement.linkedUdhariCollectedThisMonth > 0
+    ) {
+      lines.push(
+        row(["Earned profit (incl. Udhari)", statement.earnedProfit])
+      );
+      if (statement.earnedProfitMarginPercent !== null) {
+        lines.push(
+          row([
+            "Earned profit margin %",
+            statement.earnedProfitMarginPercent.toFixed(1),
+          ])
+        );
+      }
+    }
     lines.push("");
     lines.push(row(["Cash Reconciliation (Physical Drawer)"]));
     lines.push(row(["Opening cash", statement.openingCash]));
