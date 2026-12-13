@@ -29,6 +29,121 @@ export function formatOrderQtyLabel(
   return order.quantity === 1 ? "1 pc" : `${order.quantity} pcs`;
 }
 
+export interface UdhariOrderAllocation {
+  paidToward: number;
+  remaining: number;
+}
+
+/**
+ * Oldest-first allocation of a customer's payments onto their orders.
+ *
+ * Payments stay customer-level (no orderId link is stored), so the split is
+ * derived: a payment joins a pool that drains the oldest unpaid order first,
+ * and an order arriving later is paid from whatever pool is left — which is
+ * exactly how an advance settles the next delivery. The pool is drained on
+ * both event kinds, so the order of events cannot strand a payment.
+ *
+ * Only the per-order split is derived here; customer totals (billed, paid,
+ * balance) are still computed from the events and are untouched by this.
+ */
+export function allocatePaymentsOldestFirst(
+  events: ReadonlyArray<
+    | { kind: "order"; order: UdhariOrder }
+    | { kind: "payment"; payment: UdhariPayment }
+  >
+): Map<string, UdhariOrderAllocation> {
+  const allocations = new Map<string, UdhariOrderAllocation>();
+  const queue: Array<{ orderId: string } & UdhariOrderAllocation> = [];
+  let pool = 0;
+
+  const drain = () => {
+    for (const entry of queue) {
+      if (pool <= 0) break;
+      if (entry.remaining <= 0) continue;
+      const applied = Math.min(entry.remaining, pool);
+      entry.paidToward = roundMoney(entry.paidToward + applied);
+      entry.remaining = roundMoney(entry.remaining - applied);
+      pool = roundMoney(pool - applied);
+    }
+  };
+
+  for (const ev of events) {
+    if (ev.kind === "payment") {
+      pool = roundMoney(pool + ev.payment.amount);
+      drain();
+      continue;
+    }
+    queue.push({
+      orderId: ev.order.id,
+      paidToward: 0,
+      remaining: roundMoney(ev.order.amount),
+    });
+    drain();
+  }
+
+  for (const entry of queue) {
+    allocations.set(entry.orderId, {
+      paidToward: entry.paidToward,
+      remaining: entry.remaining,
+    });
+  }
+
+  return allocations;
+}
+
+/**
+ * An order can be shrunk only down to the money already allocated to it:
+ * anything lower would leave a payment pointing at credit that never existed.
+ */
+export function canEditOrderToAmount(
+  paidToward: number,
+  newAmount: number
+): boolean {
+  if (!Number.isFinite(newAmount)) return false;
+  return roundMoney(newAmount) >= roundMoney(paidToward);
+}
+
+/**
+ * What renaming an order's customer is allowed to do. Payments are stored per
+ * customer name, so moving one order away from a customer that has payments
+ * would strand those payments as advance credit under the old name — and make
+ * the moved order look unpaid. Only a customer whose whole Khata is this single
+ * order can be renamed, and then its payments travel with it.
+ */
+export type CustomerRenamePlan =
+  | { kind: "noop" }
+  | { kind: "moveOrder" }
+  | { kind: "moveOrderAndPayments"; paymentsToMove: UdhariPayment[] }
+  | { kind: "reject" };
+
+export function planCustomerRename(
+  orders: UdhariOrder[],
+  payments: UdhariPayment[],
+  orderId: string,
+  newCustomer: string
+): CustomerRenamePlan {
+  const order = orders.find((o) => o.id === orderId);
+  if (!order) return { kind: "noop" };
+
+  const oldKey = normalizeCustomerKey(order.customer);
+  const newKey = normalizeCustomerKey(newCustomer);
+  if (!oldKey || !newKey || oldKey === newKey) return { kind: "noop" };
+
+  const customerPayments = payments.filter(
+    (p) => normalizeCustomerKey(p.customer) === oldKey
+  );
+  if (customerPayments.length === 0) return { kind: "moveOrder" };
+
+  const customerOrders = orders.filter(
+    (o) => normalizeCustomerKey(o.customer) === oldKey
+  );
+  if (customerOrders.length === 1) {
+    return { kind: "moveOrderAndPayments", paymentsToMove: customerPayments };
+  }
+
+  return { kind: "reject" };
+}
+
 export function computeUdhariCustomerSummaries(
   orders: UdhariOrder[],
   payments: UdhariPayment[],
@@ -108,15 +223,19 @@ export function computeUdhariCustomerSummaries(
     let totalPaid = 0;
     let runningBalance = 0;
     const timeline: UdhariTimelineItem[] = [];
+    const allocations = allocatePaymentsOldestFirst(bucket.events);
 
     for (const ev of bucket.events) {
       if (ev.kind === "order") {
         totalBilled = roundMoney(totalBilled + ev.order.amount);
         runningBalance = roundMoney(runningBalance + ev.order.amount);
+        const allocation = allocations.get(ev.order.id);
         timeline.push({
           kind: "order",
           order: ev.order,
           runningBalance,
+          paidToward: allocation?.paidToward ?? 0,
+          remaining: allocation?.remaining ?? roundMoney(ev.order.amount),
         });
       } else {
         totalPaid = roundMoney(totalPaid + ev.payment.amount);
