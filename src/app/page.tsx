@@ -33,6 +33,7 @@ import {
 } from "@/lib/accounting";
 import {
   formatCompactRangeLabel,
+  formatINR,
   formatMonthShort,
   formatMonthYear,
   formatShortDate,
@@ -70,9 +71,11 @@ import {
 } from "@/lib/sync-client";
 import { mergeSyncPullIntoStore } from "@/lib/sync-merge";
 import {
+  canEditOrderToAmount,
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
   normalizeCustomerKey,
+  planCustomerRename,
 } from "@/lib/udhari";
 import {
   type CashAddedSource,
@@ -153,6 +156,9 @@ export default function DailyCashTallyPage() {
     string | undefined
   >(undefined);
   const [udhariDrawerDate, setUdhariDrawerDate] = React.useState<string>("");
+  // Set while the drawer edits an existing order; null means "add".
+  const [editingUdhariOrder, setEditingUdhariOrder] =
+    React.useState<UdhariOrder | null>(null);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
   const [reconcileOpen, setReconcileOpen] = React.useState(false);
@@ -710,6 +716,20 @@ export default function DailyCashTallyPage() {
     [udhariSummaries]
   );
 
+  // Money already paid toward the order being edited — the edit may not shrink
+  // the amount below it.
+  const editingUdhariAllocated = React.useMemo(() => {
+    if (!editingUdhariOrder) return 0;
+    for (const s of udhariSummaries) {
+      for (const item of s.timeline) {
+        if (item.kind === "order" && item.order.id === editingUdhariOrder.id) {
+          return item.paidToward;
+        }
+      }
+    }
+    return 0;
+  }, [editingUdhariOrder, udhariSummaries]);
+
   const pendingUdhariByCustomer = React.useMemo(() => {
     const map: Record<string, { customer: string; balance: number }> = {};
     for (const s of udhariSummaries) {
@@ -1186,8 +1206,15 @@ export default function DailyCashTallyPage() {
     prefillCustomer?: string,
     dateOverride?: string
   ) => {
+    setEditingUdhariOrder(null);
     setUdhariDrawerCustomer(prefillCustomer?.trim() || undefined);
     setUdhariDrawerDate(dateOverride || todayISO || selectedDate);
+    setUdhariDrawerSession((prev) => prev + 1);
+    setUdhariDrawerOpen(true);
+  };
+
+  const openEditUdhariOrder = (order: UdhariOrder) => {
+    setEditingUdhariOrder(order);
     setUdhariDrawerSession((prev) => prev + 1);
     setUdhariDrawerOpen(true);
   };
@@ -1244,6 +1271,163 @@ export default function DailyCashTallyPage() {
             }
           : undefined,
     });
+  };
+
+  const handleUpdateUdhariOrder = (
+    id: string,
+    payload: UdhariOrderPayload
+  ): boolean => {
+    const existing = storeRef.current.udhariOrders.find((o) => o.id === id);
+    if (!existing) return false;
+
+    const updated: UdhariOrder = {
+      // Identity and provenance survive an edit: the id and createdAt are kept,
+      // so the order stays the same row. A date edit does re-sort the timeline
+      // (it is ordered by date first), so oldest-first allocation follows the
+      // new date — which is why the amount floor is checked against live state.
+      id: existing.id,
+      date: payload.date || existing.date,
+      customer: payload.customer.trim(),
+      ...(payload.productId ? { productId: payload.productId } : {}),
+      productName: payload.productName.trim(),
+      quantity: payload.quantity,
+      unit: payload.unit,
+      ...(payload.piecesPerPacket
+        ? { piecesPerPacket: payload.piecesPerPacket }
+        : {}),
+      unitRate: payload.unitRate,
+      amount: payload.amount,
+      ...(payload.note ? { note: payload.note } : {}),
+      createdAt: existing.createdAt,
+    };
+
+    // Authoritative money floor: the sheet checks the allocatedAmount prop as
+    // early UX, but the live allocation is what must hold. Recompute it from the
+    // current store so a stale prop can never shrink an order below what has
+    // already been paid toward it.
+    const liveSummaries = computeUdhariCustomerSummaries(
+      storeRef.current.udhariOrders,
+      storeRef.current.udhariPayments
+    );
+    let livePaidToward = 0;
+    for (const summary of liveSummaries) {
+      for (const item of summary.timeline) {
+        if (item.kind === "order" && item.order.id === id) {
+          livePaidToward = item.paidToward;
+        }
+      }
+    }
+    if (!canEditOrderToAmount(livePaidToward, updated.amount)) {
+      toast.error(
+        `Already paid ${formatINR(livePaidToward)} toward this order — amount can't be below that.`
+      );
+      return false;
+    }
+
+    // Payments are keyed by customer name. Moving an order to a different name
+    // while that name still holds payments would leave the money behind as
+    // advance credit — so the plan decides: move the order, move the whole
+    // Khata with it, or refuse.
+    const renamePlan = planCustomerRename(
+      storeRef.current.udhariOrders,
+      storeRef.current.udhariPayments,
+      id,
+      updated.customer
+    );
+    if (renamePlan.kind === "reject") {
+      toast.error(
+        "This customer has payments recorded, so this order can't be moved to another name. Edit the amount/products instead, or delete and re-add the order under the correct customer."
+      );
+      return false;
+    }
+
+    // The settlement history already sits in the Cashbook under the old party
+    // label: it is money that actually moved, so those entries stay untouched.
+    const movedPayments: Array<{
+      payment: UdhariPayment;
+      linkedEntry: LedgerEntry;
+    }> = [];
+    if (renamePlan.kind === "moveOrderAndPayments") {
+      for (const payment of renamePlan.paymentsToMove) {
+        let linkedEntry: LedgerEntry | null = null;
+        for (const record of Object.values(storeRef.current.days)) {
+          const found = record.entries.find(
+            (e) =>
+              e.id === payment.ledgerEntryId ||
+              e.udhariPaymentId === payment.id
+          );
+          if (found) {
+            linkedEntry = found;
+            break;
+          }
+        }
+        if (!linkedEntry) {
+          // The server needs the linked row to apply the move; renaming the
+          // payment locally without it would wedge the sync outbox.
+          toast.error(
+            `Can't move the ${formatShortDate(payment.date)} payment — its Cashbook entry is missing.`
+          );
+          return false;
+        }
+        movedPayments.push({
+          payment: { ...payment, customer: updated.customer },
+          linkedEntry,
+        });
+      }
+    }
+
+    const movedPaymentById = new Map(
+      movedPayments.map((m) => [m.payment.id, m.payment])
+    );
+
+    const nextCustomers = prependUniqueLabel(
+      storeRef.current.knownUdhariCustomers,
+      updated.customer
+    );
+    const ops: SyncOperation[] = [
+      createSyncOp("upsert_udhari_order", { order: updated }),
+    ];
+    for (const moved of movedPayments) {
+      ops.push(
+        createSyncOp("upsert_udhari_payment", {
+          payment: moved.payment,
+          linkedEntry: moved.linkedEntry,
+        })
+      );
+    }
+    if (nextCustomers !== storeRef.current.knownUdhariCustomers) {
+      ops.push(
+        createSyncOp("update_settings", { knownUdhariCustomers: nextCustomers })
+      );
+    }
+
+    commitMutation(
+      (prev) => ({
+        ...prev,
+        knownUdhariCustomers: prependUniqueLabel(
+          prev.knownUdhariCustomers,
+          updated.customer
+        ),
+        udhariOrders: prev.udhariOrders.map((o) => (o.id === id ? updated : o)),
+        udhariPayments:
+          movedPaymentById.size > 0
+            ? prev.udhariPayments.map(
+                (p) => movedPaymentById.get(p.id) ?? p
+              )
+            : prev.udhariPayments,
+      }),
+      ops
+    );
+
+    setEditingUdhariOrder(null);
+    setUdhariDrawerOpen(false);
+    toast.success("Order updated", {
+      description:
+        movedPaymentById.size > 0
+          ? `${updated.customer} · ${updated.productName} · ${movedPaymentById.size} payment${movedPaymentById.size === 1 ? "" : "s"} moved`
+          : `${updated.customer} · ${updated.productName}`,
+    });
+    return true;
   };
 
   const handleDeleteUdhariOrder = (id: string) => {
@@ -2036,6 +2220,7 @@ export default function DailyCashTallyPage() {
                 openUdhariDrawer(cust, todayISO || selectedDate)
               }
               onDeleteOrder={handleDeleteUdhariOrder}
+              onEditOrder={openEditUdhariOrder}
               onRecordPayment={handleRecordUdhariPayment}
               onDeletePayment={handleDeleteUdhariPayment}
               onAddProduct={handleAddProduct}
@@ -2111,9 +2296,18 @@ export default function DailyCashTallyPage() {
       ) : null}
 
       <UdhariOrderSheet
-        key={udhariDrawerSession}
+        // Remounting on the edit target is what re-initialises the form fields:
+        // the sheet seeds its state once and must not chase prop changes.
+        key={
+          editingUdhariOrder
+            ? `edit-${editingUdhariOrder.id}-${udhariDrawerSession}`
+            : `add-${udhariDrawerSession}`
+        }
         open={udhariDrawerOpen}
-        onOpenChange={setUdhariDrawerOpen}
+        onOpenChange={(next) => {
+          setUdhariDrawerOpen(next);
+          if (!next) setEditingUdhariOrder(null);
+        }}
         defaultDate={udhariDrawerDate || todayISO || selectedDate}
         initialCustomer={udhariDrawerCustomer}
         products={store.products}
@@ -2126,6 +2320,9 @@ export default function DailyCashTallyPage() {
             setSelectedUdhariCustomer(customer);
           }
         }}
+        editOrder={editingUdhariOrder}
+        onUpdateOrder={handleUpdateUdhariOrder}
+        allocatedAmount={editingUdhariAllocated}
       />
 
       <ReconcileSheet

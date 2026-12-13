@@ -8,6 +8,7 @@ import {
   IndianRupee,
   MessageSquareText,
   Package,
+  Pencil,
   Plus,
   ReceiptText,
   Trash2,
@@ -53,6 +54,7 @@ import {
   type LedgerStore,
   type PaymentMode,
   type ProductItem,
+  type UdhariOrder,
 } from "@/types/ledger";
 
 type CustomerFilter = "pending" | "all" | "paid";
@@ -67,6 +69,7 @@ interface UdhariViewProps {
   onSelectCustomer: (customer: string | null) => void;
   onOpenAddOrder: (prefillCustomer?: string) => void;
   onDeleteOrder: (id: string) => void;
+  onEditOrder: (order: UdhariOrder) => void;
   onRecordPayment: (payload: {
     customer: string;
     date: string;
@@ -90,6 +93,171 @@ function getCustomerInitials(name: string): string {
   return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
+/**
+ * Accent edge for a KPI card, drawn as an inner strip clipped by the card's own
+ * rounding (same construction as `CashMetricStrip`), but bound to the semantic
+ * tokens so it tracks its numeral in dark mode. Inset by the card's hairline and
+ * capped round so the strip never squares off the card's rounded corner.
+ */
+function MetricAccent({
+  tone,
+}: {
+  tone: "udhari" | "primary" | "income";
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute top-px bottom-px left-px w-[3px] rounded-full",
+        tone === "udhari" && "bg-udhari",
+        tone === "primary" && "bg-primary",
+        tone === "income" && "bg-income"
+      )}
+    />
+  );
+}
+
+/**
+ * Quantity label split into unbreakable segments, so a narrow column wraps between
+ * `200 pkt` and `(400 pcs)` instead of breaking inside the parenthetical.
+ */
+function OrderQtyLabel({ order }: { order: UdhariOrder }) {
+  const label = formatOrderQtyLabel(order);
+  const splitAt = label.indexOf(" (");
+  if (splitAt === -1) {
+    return <span className="whitespace-nowrap">{label}</span>;
+  }
+  return (
+    <>
+      <span className="whitespace-nowrap">{label.slice(0, splitAt)}</span>{" "}
+      <span className="whitespace-nowrap">{label.slice(splitAt + 1)}</span>
+    </>
+  );
+}
+
+/** Edge mask for the mobile customer rail — only faded where content overflows. */
+function railMaskImage(edges: { left: boolean; right: boolean }): string | undefined {
+  if (edges.left && edges.right) {
+    return "linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent)";
+  }
+  if (edges.left) {
+    return "linear-gradient(to right, transparent, #000 24px)";
+  }
+  if (edges.right) {
+    return "linear-gradient(to right, #000 calc(100% - 24px), transparent)";
+  }
+  return undefined;
+}
+
+/** Customer-level settlement state, one vocabulary for the roster and header. */
+function CustomerStatusBadge({
+  status,
+}: {
+  status: "pending" | "paid" | "advance";
+}) {
+  if (status === "advance") {
+    return (
+      <Badge
+        variant="secondary"
+        className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+      >
+        Advance
+      </Badge>
+    );
+  }
+  if (status === "paid") {
+    return (
+      <Badge
+        variant="secondary"
+        className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+      >
+        Paid
+      </Badge>
+    );
+  }
+  return (
+    <Badge
+      variant="secondary"
+      className="h-4.5 border-transparent bg-udhari-soft px-1.5 text-[10px] font-medium text-udhari"
+    >
+      Pending
+    </Badge>
+  );
+}
+
+/** Per-order settlement state, derived from the oldest-first allocation. */
+function UdhariOrderStatus({
+  paidToward,
+  remaining,
+}: {
+  paidToward: number;
+  remaining: number;
+}) {
+  if (remaining <= 0) {
+    return (
+      <Badge
+        variant="secondary"
+        className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+      >
+        Paid
+      </Badge>
+    );
+  }
+  if (paidToward > 0) {
+    return (
+      <span className="num-tabular text-[11px] font-medium text-udhari">
+        {formatINR(paidToward)} paid · {formatINR(remaining)} left
+      </span>
+    );
+  }
+  return (
+    <Badge
+      variant="secondary"
+      className="h-4.5 border-transparent bg-udhari-soft px-1.5 text-[10px] font-medium text-udhari"
+    >
+      Pending
+    </Badge>
+  );
+}
+
+/** Roster filter — one component so the mobile rail and desktop pane never drift. */
+function CustomerFilterToggle({
+  filter,
+  onChange,
+  counts,
+}: {
+  filter: CustomerFilter;
+  onChange: (next: CustomerFilter) => void;
+  counts: { all: number; pending: number; paid: number };
+}) {
+  const itemClass =
+    "h-8 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] sm:h-7";
+  return (
+    <ToggleGroup
+      value={[filter]}
+      onValueChange={(vals) => {
+        const next = vals[vals.length - 1];
+        if (next === "pending" || next === "all" || next === "paid") {
+          onChange(next);
+        }
+      }}
+      spacing={0}
+      className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
+      aria-label="Filter customers"
+    >
+      <ToggleGroupItem value="all" className={itemClass}>
+        All ({counts.all})
+      </ToggleGroupItem>
+      <ToggleGroupItem value="pending" className={itemClass}>
+        Pending ({counts.pending})
+      </ToggleGroupItem>
+      <ToggleGroupItem value="paid" className={itemClass}>
+        Paid ({counts.paid})
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
 export function UdhariView({
   store,
   selectedDate,
@@ -99,6 +267,7 @@ export function UdhariView({
   onSelectCustomer,
   onOpenAddOrder,
   onDeleteOrder,
+  onEditOrder,
   onRecordPayment,
   onDeletePayment,
   onAddProduct,
@@ -130,6 +299,12 @@ export function UdhariView({
   const [paymentOpenForKey, setPaymentOpenForKey] = React.useState<string | null>(
     null
   );
+  // Which order the open payment bar is settling, if any. A scoped settlement is
+  // only a prefill: the payment itself stays customer-level (oldest-first).
+  const [paymentScope, setPaymentScope] = React.useState<{
+    key: string;
+    orderId: string;
+  } | null>(null);
   const [paymentAmount, setPaymentAmount] = React.useState("");
   const [paymentMode, setPaymentMode] = React.useState<PaymentMode>("cash");
   const [paymentDate, setPaymentDate] = React.useState(todayISO || selectedDate);
@@ -169,6 +344,38 @@ export function UdhariView({
     });
   }, [summaries, filter, search]);
 
+  // Mobile customer rail: fade only the edges that actually hide content, so the
+  // first chip stays fully legible at rest and a scrolled rail reads as scrollable
+  // on both sides instead of showing a hard-cut sliver.
+  const railRef = React.useRef<HTMLUListElement | null>(null);
+  const [railEdges, setRailEdges] = React.useState({
+    left: false,
+    right: false,
+  });
+  const railSignature = filteredSummaries.map((s) => s.key).join("|");
+
+  React.useEffect(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const sync = () => {
+      const left = el.scrollLeft > 8;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+      setRailEdges((prev) =>
+        prev.left === left && prev.right === right ? prev : { left, right }
+      );
+    };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => {
+      el.removeEventListener("scroll", sync);
+      observer.disconnect();
+    };
+  }, [railSignature]);
+
+  const railMask = railMaskImage(railEdges);
+
   const selectedKey = selectedCustomer
     ? normalizeCustomerKey(selectedCustomer)
     : "";
@@ -184,6 +391,16 @@ export function UdhariView({
 
   const paymentOpen =
     Boolean(activeSummary) && paymentOpenForKey === activeSummary?.key;
+
+  // A scope from another customer's Khata must never leak into this one.
+  const scopedOrderItem = React.useMemo(() => {
+    if (!paymentScope || !activeSummary) return null;
+    if (paymentScope.key !== activeSummary.key) return null;
+    const item = activeSummary.timeline.find(
+      (t) => t.kind === "order" && t.order.id === paymentScope.orderId
+    );
+    return item && item.kind === "order" ? item : null;
+  }, [paymentScope, activeSummary]);
   const billScope: BillScope =
     activeSummary && billScopeOverride?.key === activeSummary.key
       ? billScopeOverride.scope
@@ -196,8 +413,10 @@ export function UdhariView({
     setOverpaymentConfirm(null);
     if (paymentOpen) {
       setPaymentOpenForKey(null);
+      setPaymentScope(null);
       return;
     }
+    setPaymentScope(null);
     setPaymentOpenForKey(activeSummary.key);
     setPaymentAmount(
       activeSummary.balance > 0 ? String(activeSummary.balance) : ""
@@ -206,6 +425,31 @@ export function UdhariView({
     setPaymentDate(todayISO || selectedDate);
     setPaymentNote("");
   };
+
+  // Settling one order prefills its own remaining; the recorded payment is still
+  // customer-level, so FIFO allocation can spill onto older unpaid orders.
+  const handleOpenOrderPaymentBar = (orderId: string, remaining: number) => {
+    if (!activeSummary) return;
+    setOverpaymentConfirm(null);
+    setPaymentScope({ key: activeSummary.key, orderId });
+    setPaymentOpenForKey(activeSummary.key);
+    setPaymentAmount(remaining > 0 ? String(remaining) : "");
+    setPaymentMode("cash");
+    setPaymentDate(todayISO || selectedDate);
+    setPaymentNote("");
+  };
+
+  const closePaymentBar = () => {
+    setOverpaymentConfirm(null);
+    setPaymentOpenForKey(null);
+    setPaymentScope(null);
+  };
+
+  // The "Full" reset targets the scoped order when one is being settled,
+  // otherwise the whole customer balance.
+  const fullPaymentTarget = scopedOrderItem
+    ? scopedOrderItem.remaining
+    : activeSummary?.balance ?? 0;
 
   const commitPayment = (roundedAmt: number) => {
     if (!activeSummary) return;
@@ -226,6 +470,7 @@ export function UdhariView({
     setPaymentOpenForKey(null);
     setPaymentAmount("");
     setPaymentNote("");
+    setPaymentScope(null);
   };
 
   const handlePaymentSubmit = (e: React.FormEvent) => {
@@ -299,7 +544,10 @@ export function UdhariView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       {/* Top Header + Receivables KPI Cards */}
-      <section aria-label="Udhari overview" className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
+      <section
+        aria-label="Udhari overview"
+        className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-2.5">
             <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[24px]">
@@ -325,7 +573,7 @@ export function UdhariView({
             <Button
               type="button"
               size="sm"
-              variant={summaries.length > 0 ? "outline" : "default"}
+              variant={summaries.length > 0 ? "default" : "outline"}
               onClick={() => onOpenAddOrder()}
               className="h-8 text-xs font-medium"
             >
@@ -335,16 +583,11 @@ export function UdhariView({
           </div>
         </div>
 
-        {/* Zoho Books receivables KPI cards — mobile: hero + 2-up, sm+: 3-up */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
-          <div className="metric-card relative col-span-2 overflow-hidden px-4 py-3.5 sm:col-span-1">
-            <span
-              className="absolute inset-y-0 left-0 w-[3px] bg-[#D97706]"
-              aria-hidden="true"
-            />
-            <span className="metric-label">
-              Pending Receivables
-            </span>
+        {/* Receivables KPI strip — hero + 2-up below lg, 3-up at lg */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+          <div className="metric-card relative col-span-2 overflow-hidden px-4 py-3.5 lg:col-span-1">
+            <MetricAccent tone="udhari" />
+            <span className="metric-label">Pending Receivables</span>
             <div className="mt-1.5">
               <CurrencyAmount
                 value={totals.totalPending}
@@ -365,13 +608,8 @@ export function UdhariView({
           </div>
 
           <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
-            <span
-              className="absolute inset-y-0 left-0 w-[3px] bg-primary"
-              aria-hidden="true"
-            />
-            <span className="metric-label">
-              Total Billed
-            </span>
+            <MetricAccent tone="primary" />
+            <span className="metric-label">Total Billed</span>
             <div className="mt-1.5">
               <CurrencyAmount
                 value={totals.totalBilled}
@@ -385,13 +623,8 @@ export function UdhariView({
           </div>
 
           <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
-            <span
-              className="absolute inset-y-0 left-0 w-[3px] bg-[#059669]"
-              aria-hidden="true"
-            />
-            <span className="metric-label">
-              Collected
-            </span>
+            <MetricAccent tone="income" />
+            <span className="metric-label">Collected</span>
             <div className="mt-1.5">
               <CurrencyAmount
                 value={totals.totalPaid}
@@ -416,15 +649,15 @@ export function UdhariView({
       </section>
 
       {summaries.length === 0 ? (
-        /* Single Clean Empty State */
-        <div className="mx-4 mb-6 flex flex-col items-center justify-center rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:mx-6">
-          <div className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        /* Empty state teaches the workflow instead of stating absence */
+        <div className="mx-4 mb-6 rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:mx-6">
+          <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <ReceiptText className="size-5" strokeWidth={1.6} />
           </div>
           <h2 className="mt-4 text-base font-medium text-foreground">
             No Udhari accounts yet
           </h2>
-          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">
             Log credit orders per customer and record payments whenever they
             settle.
           </p>
@@ -432,52 +665,122 @@ export function UdhariView({
             type="button"
             size="sm"
             onClick={() => onOpenAddOrder()}
-            className="mt-5 h-8.5 text-xs font-medium"
+            className="mt-5 h-9 text-xs font-medium"
           >
-            <Plus data-icon="inline-start" strokeWidth={1.8} />
+            <Plus data-icon="inline-start" strokeWidth={1.6} />
             <span>New Udhari Order</span>
           </Button>
         </div>
       ) : (
-        /* 2-Pane Master-Detail Khata Workspace (336px roster prevents name truncation) */
-        <div className="mx-4 mb-6 grid min-h-[340px] grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:mx-6 lg:grid-cols-[336px_1fr] lg:divide-x lg:divide-y-0">
-          {/* Left Pane: Customer Roster */}
+        /* Khata workspace: customer rail/pane + selected-customer statement.
+           Desktop keeps the 320px master-detail ledger sheet; mobile lifts the
+           roster into a horizontal rail so the statement stays above the fold. */
+        <div className="mx-4 mb-6 grid grid-cols-1 gap-3 sm:mx-6 xl:grid-cols-[320px_minmax(0,1fr)] xl:gap-0 xl:divide-x xl:divide-border xl:overflow-hidden xl:rounded-lg xl:border xl:border-border xl:bg-card xl:shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          {/* Mobile / tablet: filter + horizontal customer rail */}
+          <div className="overflow-hidden rounded-lg border border-border bg-card xl:hidden">
+            <div className="border-b border-border bg-surface-warm px-2.5 py-2">
+              <CustomerFilterToggle
+                filter={filter}
+                onChange={setFilter}
+                counts={{
+                  all: summaries.length,
+                  pending: totals.pendingCustomerCount,
+                  paid: totals.paidCustomerCount,
+                }}
+              />
+            </div>
+
+            {filteredSummaries.length === 0 ? (
+              <div className="px-4 py-6 text-center">
+                <p className="text-[13px] font-medium text-foreground">
+                  No matching customers
+                </p>
+                <p className="mx-auto mt-1 max-w-xs text-[11px] leading-4 text-muted-foreground">
+                  Try switching the filter to All or clearing the search bar.
+                </p>
+              </div>
+            ) : (
+              <ul
+                ref={railRef}
+                aria-label="Customers"
+                style={{
+                  maskImage: railMask,
+                  WebkitMaskImage: railMask,
+                }}
+                className="flex snap-x scroll-pl-2.5 gap-2 overflow-x-auto px-2.5 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {filteredSummaries.map((cust) => {
+                  const isSelected = activeSummary?.key === cust.key;
+                  return (
+                    <li key={cust.key} className="snap-start">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOverpaymentConfirm(null);
+                          setPaymentScope(null);
+                          onSelectCustomer(cust.customer);
+                        }}
+                        aria-current={isSelected ? "true" : undefined}
+                        className={cn(
+                          "flex w-[142px] flex-col gap-1.5 rounded-lg border px-2 py-2 text-left transition-colors",
+                          isSelected
+                            ? "border-primary-soft-border bg-primary-soft"
+                            : "border-border bg-card hover:border-muted-foreground/40 hover:bg-surface-warm"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "block truncate text-[11px] leading-4",
+                            isSelected
+                              ? "font-semibold text-foreground"
+                              : "font-medium text-body-ink"
+                          )}
+                        >
+                          {cust.customer}
+                        </span>
+                        <span className="flex items-baseline justify-between gap-2">
+                          <span className="text-[10px] leading-4 text-muted-foreground">
+                            {cust.orderCount}{" "}
+                            {cust.orderCount === 1 ? "order" : "orders"}
+                          </span>
+                          {cust.status === "pending" ? (
+                            <CurrencyAmount
+                              value={cust.balance}
+                              className="text-[12px] font-semibold text-udhari"
+                            />
+                          ) : cust.status === "advance" ? (
+                            <span className="num-tabular text-[11px] font-medium text-income">
+                              {formatINR(Math.abs(cust.balance))} adv
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-medium text-income">
+                              Paid
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {/* Desktop: full customer roster */}
           <aside
             aria-label="Udhari customers"
-            className="flex min-h-0 flex-col bg-card"
+            className="hidden min-h-0 flex-col bg-card xl:flex"
           >
-            <div className="border-b border-border bg-surface-warm px-3.5 py-2.5">
-              <ToggleGroup
-                value={[filter]}
-                onValueChange={(vals) => {
-                  const next = vals[vals.length - 1];
-                  if (next === "pending" || next === "all" || next === "paid") {
-                    setFilter(next);
-                  }
+            <div className="border-b border-border bg-surface-warm px-2.5 py-2.5">
+              <CustomerFilterToggle
+                filter={filter}
+                onChange={setFilter}
+                counts={{
+                  all: summaries.length,
+                  pending: totals.pendingCustomerCount,
+                  paid: totals.paidCustomerCount,
                 }}
-                spacing={0}
-                className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
-                aria-label="Filter customers"
-              >
-                <ToggleGroupItem
-                  value="all"
-                  className="h-8 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground sm:h-7"
-                >
-                  All ({summaries.length})
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="pending"
-                  className="h-8 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground sm:h-7"
-                >
-                  Pending ({totals.pendingCustomerCount})
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="paid"
-                  className="h-8 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground sm:h-7"
-                >
-                  Paid ({totals.paidCustomerCount})
-                </ToggleGroupItem>
-              </ToggleGroup>
+              />
             </div>
 
             <div className="flex-1 overflow-y-auto p-1.5">
@@ -486,7 +789,7 @@ export function UdhariView({
                   <p className="text-sm font-medium text-foreground">
                     No matching customers
                   </p>
-                  <p className="max-w-xs text-xs text-muted-foreground">
+                  <p className="max-w-xs text-xs leading-5 text-muted-foreground">
                     Try switching the filter to All or clearing the search bar.
                   </p>
                 </div>
@@ -500,62 +803,65 @@ export function UdhariView({
                           type="button"
                           onClick={() => {
                             setOverpaymentConfirm(null);
+                            setPaymentScope(null);
                             onSelectCustomer(cust.customer);
                           }}
+                          aria-current={isSelected ? "true" : undefined}
                           className={cn(
-                            "flex w-full items-center justify-between gap-3 rounded-md border-l-2 px-3 py-2.5 text-left transition-colors",
+                            "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
                             isSelected
-                              ? "border-l-primary bg-primary-soft"
-                              : "border-l-transparent hover:bg-surface-warm"
+                              ? "bg-primary-soft"
+                              : "hover:bg-surface-warm"
                           )}
                         >
-                          <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className={cn(
+                              "flex size-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                              isSelected
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-muted-foreground"
+                            )}
+                          >
+                            {getCustomerInitials(cust.customer)}
+                          </span>
+
+                          <span className="min-w-0 flex-1">
                             <span
                               className={cn(
-                                "flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-medium",
+                                "block truncate text-[13px] leading-5",
                                 isSelected
-                                  ? "bg-primary-soft text-primary"
-                                  : "bg-muted text-muted-foreground"
+                                  ? "font-semibold text-foreground"
+                                  : "font-medium text-body-ink"
                               )}
                             >
-                              {getCustomerInitials(cust.customer)}
+                              {cust.customer}
                             </span>
-                            <div className="min-w-0">
-                              <div
-                                className={cn(
-                                  "truncate text-sm text-foreground",
-                                  isSelected && "font-semibold"
-                                )}
-                              >
-                                {cust.customer}
-                              </div>
-                              <div className="mt-0.5 text-xs text-muted-foreground">
-                                {cust.orderCount}{" "}
-                                {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
-                                {formatShortDate(cust.lastActivityDate)}
-                              </div>
-                            </div>
-                          </div>
+                            <span className="num-tabular mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground">
+                              {cust.orderCount}{" "}
+                              {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
+                              {formatShortDate(cust.lastActivityDate)}
+                            </span>
+                          </span>
 
-                          <div className="shrink-0 text-right">
+                          <span className="shrink-0 text-right">
                             {cust.status === "pending" ? (
                               <CurrencyAmount
                                 value={cust.balance}
-                                className="text-sm font-medium text-udhari"
+                                className="text-[13px] font-semibold text-udhari"
                               />
                             ) : cust.status === "advance" ? (
-                              <span className="num-tabular text-xs font-medium text-income">
+                              <span className="num-tabular text-[11px] font-medium text-income">
                                 {formatINR(Math.abs(cust.balance))} adv
                               </span>
                             ) : (
                               <Badge
                                 variant="secondary"
-                                className="border-transparent bg-income-soft text-xs font-medium text-income"
+                                className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
                               >
                                 Paid
                               </Badge>
                             )}
-                          </div>
+                          </span>
                         </button>
                       </li>
                     );
@@ -565,73 +871,57 @@ export function UdhariView({
             </div>
           </aside>
 
-          {/* Right Pane: Selected Customer Statement & Actions */}
+          {/* Selected customer statement */}
           <section
             aria-label="Customer accumulation statement"
-            className="flex min-h-0 flex-1 flex-col bg-card"
+            className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card xl:min-h-[380px] xl:rounded-none xl:border-0 xl:shadow-none"
           >
             {!activeSummary ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-16 text-center">
                 <p className="text-sm font-medium text-foreground">
-                  Select a customer
+                  {filteredSummaries.length === 0
+                    ? "No customer to show"
+                    : "Select a customer"}
                 </p>
-                <p className="max-w-xs text-xs text-muted-foreground">
-                  Choose a customer on the left to view orders, record payments,
-                  or send a WhatsApp bill.
+                <p className="max-w-xs text-xs leading-5 text-muted-foreground">
+                  {filteredSummaries.length === 0
+                    ? "Clear the search or switch the filter to All to see every Khata."
+                    : "Choose a customer to view orders, record payments, or send a WhatsApp bill."}
                 </p>
               </div>
             ) : (
               <div className="flex min-h-0 flex-1 flex-col">
-                {/* Customer Header */}
-                <div className="border-b border-border bg-surface-warm px-5 py-4">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-lg font-semibold tracking-tight text-foreground">
-                          {activeSummary.customer}
-                        </h2>
-                        {activeSummary.status === "pending" ? (
-                          <Badge
-                            variant="secondary"
-                            className="border-transparent bg-udhari-soft text-[11px] font-medium text-udhari"
-                          >
-                            Pending
-                          </Badge>
-                        ) : activeSummary.status === "advance" ? (
-                          <Badge
-                            variant="secondary"
-                            className="border-transparent bg-income-soft text-[11px] font-medium text-income"
-                          >
-                            Advance
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="secondary"
-                            className="border-transparent bg-income-soft text-[11px] font-medium text-income"
-                          >
-                            Paid
-                          </Badge>
-                        )}
+                {/* Customer header: identity, ledger co-figures, live balance */}
+                <div className="border-b border-border bg-surface-warm px-4 py-3.5 sm:px-5 sm:py-4">
+                  <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+                    <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+                      <h2 className="text-[17px] leading-6 font-semibold tracking-[-0.01em] text-foreground sm:text-lg">
+                        {activeSummary.customer}
+                      </h2>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <CustomerStatusBadge status={activeSummary.status} />
+                        <p className="num-tabular text-[11px] leading-4 text-muted-foreground">
+                          {activeSummary.orderCount}{" "}
+                          {activeSummary.orderCount === 1 ? "order" : "orders"}{" "}
+                          · Billed {formatINR(activeSummary.totalBilled)} · Paid{" "}
+                          {formatINR(activeSummary.totalPaid)}
+                        </p>
                       </div>
-                      <p className="num-tabular text-xs text-muted-foreground">
-                        Billed {formatINR(activeSummary.totalBilled)} · Paid{" "}
-                        {formatINR(activeSummary.totalPaid)}
-                      </p>
                     </div>
 
-                    <div className="text-left sm:text-right">
-                      <div className="text-xs font-normal text-muted-foreground">
+                    <div className="ml-auto shrink-0 text-right">
+                      <p className="text-[11px] leading-4 font-medium text-muted-foreground">
                         {activeSummary.balance > 0
                           ? "Balance due"
                           : activeSummary.balance < 0
                             ? "Advance credit"
                             : "Settled"}
-                      </div>
+                      </p>
                       <CurrencyAmount
                         value={Math.abs(activeSummary.balance)}
                         variant="hero"
                         className={cn(
-                          "text-[28px] leading-tight font-medium tracking-[-0.025em]",
+                          "text-[26px] leading-tight font-medium tracking-[-0.025em] sm:text-[28px]",
                           activeSummary.balance > 0
                             ? "text-udhari"
                             : "text-income"
@@ -640,19 +930,24 @@ export function UdhariView({
                     </div>
                   </div>
 
-                  {/* Clean Responsive 3-Control Action Bar */}
-                  <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                  {/* Customer actions: collect first, record-keeping second */}
+                  <div className="mt-3.5 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
                     <Button
                       type="button"
                       size="sm"
+                      variant={activeSummary.balance > 0 ? "default" : "outline"}
                       onClick={handleOpenPaymentBar}
+                      aria-expanded={paymentOpen}
+                      aria-controls={
+                        paymentOpen ? "udhari-payment-form" : undefined
+                      }
                       className="h-9 w-full text-xs font-medium sm:h-8 sm:w-auto"
                     >
-                      <IndianRupee data-icon="inline-start" strokeWidth={1.7} />
+                      <IndianRupee data-icon="inline-start" strokeWidth={1.6} />
                       <span>Record Payment</span>
                     </Button>
 
-                    <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-1 sm:items-center sm:justify-between">
+                    <div className="grid grid-cols-2 gap-2 sm:contents">
                       <Button
                         type="button"
                         size="sm"
@@ -660,31 +955,31 @@ export function UdhariView({
                         onClick={() => onOpenAddOrder(activeSummary.customer)}
                         className="h-9 w-full text-xs font-medium text-body-ink hover:border-primary hover:bg-surface-warm hover:text-primary sm:h-8 sm:w-auto"
                       >
-                        <Plus data-icon="inline-start" strokeWidth={1.7} />
+                        <Plus data-icon="inline-start" strokeWidth={1.6} />
                         <span>Add Order</span>
                       </Button>
 
-                      <div>
+                      <div className="sm:ml-auto">
                         <Popover>
-                          <PopoverTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-9 w-full text-xs font-medium text-body-ink hover:border-primary hover:bg-surface-warm hover:text-primary sm:h-8 sm:w-auto"
-                              >
-                                <MessageSquareText
-                                  data-icon="inline-start"
-                                  strokeWidth={1.6}
-                                />
-                                <span>WhatsApp Bill</span>
-                              </Button>
-                            }
-                          />
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-9 w-full text-xs font-medium text-body-ink hover:border-primary hover:bg-surface-warm hover:text-primary sm:h-8 sm:w-auto"
+                            >
+                              <MessageSquareText
+                                data-icon="inline-start"
+                                strokeWidth={1.6}
+                              />
+                              <span>WhatsApp Bill</span>
+                            </Button>
+                          }
+                        />
                         <PopoverContent
                           align="end"
-                          className="w-88 space-y-3 p-3.5 sm:w-96"
+                          className="w-[min(22rem,calc(100vw-2rem))] space-y-3 p-3.5 sm:w-96"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-foreground">
@@ -754,38 +1049,55 @@ export function UdhariView({
                             </Button>
                           </div>
                         </PopoverContent>
-                      </Popover>
+                        </Popover>
                       </div>
                     </div>
                   </div>
 
-                  {/* Inline Record Payment Card */}
+                  {/* Inline Record Payment bar (customer-level or order-scoped) */}
                   {paymentOpen && (
                     <form
+                      id="udhari-payment-form"
                       onSubmit={handlePaymentSubmit}
-                      className="mt-4 space-y-3 rounded-lg border border-border bg-surface-warm p-3.5"
+                      className="mt-3.5 rounded-lg border border-border bg-card p-3 sm:p-3.5"
                     >
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_auto_140px]">
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                        <span className="metric-label">Record payment</span>
+                        <span className="num-tabular min-w-0 text-[11px] leading-4 text-muted-foreground">
+                          {scopedOrderItem ? (
+                            <>
+                              Against{" "}
+                              <span className="font-medium text-foreground">
+                                {scopedOrderItem.order.productName} ·{" "}
+                                {formatOrderQtyLabel(scopedOrderItem.order)}
+                              </span>{" "}
+                              — {formatINR(scopedOrderItem.remaining)} left
+                            </>
+                          ) : (
+                            "Settles the oldest unpaid order first."
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:grid-cols-[176px_auto_146px_minmax(0,1fr)] lg:items-end">
+                        <div className="col-span-2 space-y-1 lg:col-span-1">
+                          <div className="flex items-baseline justify-between gap-2">
                             <label
                               htmlFor="udhari-pay-amount"
                               className="text-[11px] font-medium text-muted-foreground"
                             >
                               Amount
                             </label>
-                            {activeSummary.balance > 0 &&
-                              Number(paymentAmount) !== activeSummary.balance && (
+                            {fullPaymentTarget > 0 &&
+                              Number(paymentAmount) !== fullPaymentTarget && (
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setPaymentAmount(
-                                      String(activeSummary.balance)
-                                    )
+                                    setPaymentAmount(String(fullPaymentTarget))
                                   }
-                                  className="text-[11px] font-medium text-foreground hover:underline"
+                                  className="text-[11px] font-medium whitespace-nowrap text-primary hover:underline hover:underline-offset-2"
                                 >
-                                  Full ({formatINR(activeSummary.balance)})
+                                  Full ({formatINR(fullPaymentTarget)})
                                 </button>
                               )}
                           </div>
@@ -805,13 +1117,13 @@ export function UdhariView({
                                 setOverpaymentConfirm(null);
                               }}
                               placeholder="0"
-                              className="num-tabular h-8.5 pl-6 text-right text-[13px] font-semibold"
+                              className="num-tabular h-9 pl-6 text-right text-[15px] font-semibold"
                               autoFocus
                             />
                           </div>
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="col-span-1 space-y-1">
                           <span className="block text-[11px] font-medium text-muted-foreground">
                             Mode
                           </span>
@@ -828,20 +1140,20 @@ export function UdhariView({
                           >
                             <ToggleGroupItem
                               value="cash"
-                              className="h-7.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                              className="h-8 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                             >
                               Cash
                             </ToggleGroupItem>
                             <ToggleGroupItem
                               value="upi"
-                              className="h-7.5 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                              className="h-8 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                             >
                               UPI / GPay
                             </ToggleGroupItem>
                           </ToggleGroup>
                         </div>
 
-                        <div className="space-y-1">
+                        <div className="col-span-1 space-y-1 lg:w-[146px]">
                           <label
                             htmlFor="udhari-pay-date"
                             className="block text-[11px] font-medium text-muted-foreground"
@@ -860,48 +1172,52 @@ export function UdhariView({
                                   : e.target.value
                               )
                             }
-                            className="h-8.5 text-xs"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+
+                        <div className="col-span-2 space-y-1 lg:col-span-1">
+                          <label
+                            htmlFor="udhari-pay-note"
+                            className="block text-[11px] font-medium text-muted-foreground"
+                          >
+                            Note
+                          </label>
+                          <Input
+                            id="udhari-pay-note"
+                            value={paymentNote}
+                            onChange={(e) => setPaymentNote(e.target.value)}
+                            placeholder="Optional note..."
+                            className="h-9 bg-card text-xs"
                           />
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Input
-                          value={paymentNote}
-                          onChange={(e) => setPaymentNote(e.target.value)}
-                          placeholder="Optional note..."
-                          aria-label="Payment note"
-                          className="h-8 min-w-40 flex-1 bg-card text-xs"
-                        />
-                        <div className="flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setOverpaymentConfirm(null);
-                              setPaymentOpenForKey(null);
-                            }}
-                            className="h-8 text-xs font-medium text-muted-foreground"
-                          >
-                            Cancel
-                          </Button>
-                          <Button
-                            type="submit"
-                            size="sm"
-                            className="h-8 text-xs font-medium"
-                          >
-                            <Check data-icon="inline-start" />
-                            <span>Save Payment</span>
-                          </Button>
-                        </div>
+                      <div className="mt-2.5 flex items-center justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={closePaymentBar}
+                          className="h-8 text-xs font-medium text-muted-foreground"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          className="h-8 flex-1 px-3 text-xs font-medium sm:flex-none"
+                        >
+                          <Check data-icon="inline-start" />
+                          <span>Save Payment</span>
+                        </Button>
                       </div>
 
                       {overpaymentConfirm && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-udhari/30 bg-udhari-soft/70 px-3 py-2 text-xs">
-                          <span className="num-tabular font-medium text-foreground">
-                            {formatINR(overpaymentConfirm.amount)} exceeds balance due (
-                            {formatINR(activeSummary.balance)}) by{" "}
+                        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-udhari/35 bg-udhari-soft px-3 py-2.5">
+                          <span className="num-tabular min-w-0 flex-1 text-[11px] leading-4 text-foreground">
+                            {formatINR(overpaymentConfirm.amount)} exceeds
+                            balance due ({formatINR(activeSummary.balance)}) by{" "}
                             {formatINR(overpaymentConfirm.excess)} advance.
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -910,9 +1226,11 @@ export function UdhariView({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="h-7 px-2.5 text-[11px]"
+                                className="h-7 border-udhari/35 bg-card px-2.5 text-[11px]"
                                 onClick={() => {
-                                  setPaymentAmount(String(activeSummary.balance));
+                                  setPaymentAmount(
+                                    String(activeSummary.balance)
+                                  );
                                   setOverpaymentConfirm(null);
                                 }}
                               >
@@ -923,7 +1241,9 @@ export function UdhariView({
                               type="button"
                               size="sm"
                               className="h-7 px-2.5 text-[11px]"
-                              onClick={() => commitPayment(overpaymentConfirm.amount)}
+                              onClick={() =>
+                                commitPayment(overpaymentConfirm.amount)
+                              }
                             >
                               Confirm Advance
                             </Button>
@@ -934,8 +1254,8 @@ export function UdhariView({
                   )}
                 </div>
 
-                {/* Mobile Stacked Statement List (< 640px — zero horizontal clipping!) */}
-                <div className="divide-y divide-muted sm:hidden">
+                {/* Stacked statement (< lg — zero horizontal clipping) */}
+                <div className="divide-y divide-border lg:hidden">
                   {activeSummary.timeline.map((item, idx) => {
                     const showSettledDivider =
                       item.runningBalance === 0 &&
@@ -943,45 +1263,110 @@ export function UdhariView({
 
                     if (item.kind === "order") {
                       const o = item.order;
+                      const isSettled = item.remaining <= 0;
                       return (
                         <React.Fragment key={o.id}>
-                          <div className="flex flex-col gap-1.5 px-4 py-3">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span className="truncate text-sm font-medium text-foreground">
-                                {o.productName}
-                              </span>
+                          <div className="px-4 py-3">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <p
+                                  className={cn(
+                                    "truncate text-[13px] leading-5 font-medium",
+                                    isSettled
+                                      ? "text-body-ink"
+                                      : "text-foreground"
+                                  )}
+                                >
+                                  {o.productName}
+                                </p>
+                                <p className="num-tabular mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                                  {formatShortDate(o.date)} ·{" "}
+                                  <OrderQtyLabel order={o} />
+                                  {o.unitRate > 0 ? (
+                                    <>
+                                      {" "}
+                                      <span className="whitespace-nowrap">
+                                        × {formatINR(o.unitRate)}/{o.unit}
+                                      </span>
+                                    </>
+                                  ) : null}
+                                </p>
+                                {o.note && (
+                                  <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                                    {o.note}
+                                  </p>
+                                )}
+                              </div>
                               <CurrencyAmount
                                 value={o.amount}
-                                className="shrink-0 text-sm font-medium text-foreground"
+                                className={cn(
+                                  "shrink-0 text-[13px] font-medium",
+                                  isSettled
+                                    ? "text-muted-foreground"
+                                    : "text-body-ink"
+                                )}
                               />
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                              <span className="num-tabular truncate">
-                                {formatShortDate(o.date)} · {formatOrderQtyLabel(o)}
-                                {o.unitRate > 0
-                                  ? ` × ${formatINR(o.unitRate)}/${o.unit}`
-                                  : ""}
-                              </span>
-                              <div className="flex shrink-0 items-center gap-2">
-                                <span className="num-tabular font-medium text-udhari">
-                                  Bal {formatINR(item.runningBalance)}
-                                </span>
+
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+                              <UdhariOrderStatus
+                                paidToward={item.paidToward}
+                                remaining={item.remaining}
+                              />
+                              <div className="flex shrink-0 items-center gap-1">
+                                {item.remaining > 0 && (
+                                  <Button
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    onClick={() =>
+                                      handleOpenOrderPaymentBar(
+                                        o.id,
+                                        item.remaining
+                                      )
+                                    }
+                                    aria-label={`Pay ${formatINR(item.remaining)} for ${o.productName}`}
+                                    className="num-tabular h-8 border-udhari/35 px-2.5 text-[11px] font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
+                                  >
+                                    Pay {formatINR(item.remaining)}
+                                  </Button>
+                                )}
                                 <Button
                                   type="button"
-                                  size="icon-xs"
+                                  size="icon-sm"
+                                  variant="ghost"
+                                  aria-label="Edit order"
+                                  onClick={() => onEditOrder(o)}
+                                  className="size-8 text-muted-foreground hover:bg-primary-soft hover:text-primary"
+                                >
+                                  <Pencil className="size-4" strokeWidth={1.6} />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="icon-sm"
                                   variant="ghost"
                                   aria-label="Delete order"
                                   onClick={() => onDeleteOrder(o.id)}
-                                  className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+                                  className="size-8 text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
                                 >
-                                  <Trash2 strokeWidth={1.6} />
+                                  <Trash2 className="size-4" strokeWidth={1.6} />
                                 </Button>
                               </div>
                             </div>
                           </div>
                           {showSettledDivider && (
-                            <div className="bg-surface-warm py-1.5 text-center text-xs font-medium text-income">
-                              — Settled ₹0 —
+                            <div className="flex items-center gap-2 bg-surface-warm px-4 py-1.5">
+                              <span
+                                className="h-px flex-1 bg-income/25"
+                                aria-hidden="true"
+                              />
+                              <span className="text-[10px] font-medium text-income">
+                                Settled
+                              </span>
+                              <span
+                                className="h-px flex-1 bg-income/25"
+                                aria-hidden="true"
+                              />
                             </div>
                           )}
                         </React.Fragment>
@@ -991,46 +1376,66 @@ export function UdhariView({
                     const p = item.payment;
                     return (
                       <React.Fragment key={p.id}>
-                        <div className="flex flex-col gap-1.5 bg-income-soft/30 px-4 py-3">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <span className="text-sm font-medium text-income">
-                              Payment Received ·{" "}
-                              {p.mode === "upi" ? "UPI" : "Cash"}
-                            </span>
+                        <div className="bg-income-soft/40 px-4 py-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[13px] leading-5 font-medium text-income">
+                                  Payment Received
+                                </span>
+                                <Badge
+                                  variant="outline"
+                                  className="h-4.5 bg-card px-1.5 text-[10px] font-medium text-muted-foreground"
+                                >
+                                  {p.mode === "upi" ? "UPI / GPay" : "Cash"}
+                                </Badge>
+                              </div>
+                              {p.note && (
+                                <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                                  {p.note}
+                                </p>
+                              )}
+                            </div>
                             <CurrencyAmount
                               value={p.amount}
                               forceMinus
-                              className="shrink-0 text-sm font-medium text-income"
+                              className="shrink-0 text-[13px] font-semibold text-income"
                             />
                           </div>
-                          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <div className="mt-1.5 flex items-center justify-between gap-2">
                             <button
                               type="button"
                               onClick={() => onInspectDate(p.date)}
-                              className="font-medium text-foreground underline underline-offset-2"
+                              aria-label={`Open ${formatShortDate(p.date)} in Cashbook`}
+                              className="text-[11px] font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
                             >
                               {formatShortDate(p.date)} Cashbook →
                             </button>
-                            <div className="flex shrink-0 items-center gap-2">
-                              <span className="num-tabular font-medium text-foreground">
-                                Bal {formatINR(item.runningBalance)}
-                              </span>
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                aria-label="Delete payment"
-                                onClick={() => onDeletePayment(p.id)}
-                                className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
-                              >
-                                <Trash2 strokeWidth={1.6} />
-                              </Button>
-                            </div>
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label="Delete payment"
+                              onClick={() => onDeletePayment(p.id)}
+                              className="text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+                            >
+                              <Trash2 strokeWidth={1.6} />
+                            </Button>
                           </div>
                         </div>
                         {showSettledDivider && (
-                          <div className="bg-surface-warm py-1.5 text-center text-xs font-medium text-income">
-                            — Settled ₹0 —
+                          <div className="flex items-center gap-2 bg-surface-warm px-4 py-1.5">
+                            <span
+                              className="h-px flex-1 bg-income/25"
+                              aria-hidden="true"
+                            />
+                            <span className="text-[10px] font-medium text-income">
+                              Settled
+                            </span>
+                            <span
+                              className="h-px flex-1 bg-income/25"
+                              aria-hidden="true"
+                            />
                           </div>
                         )}
                       </React.Fragment>
@@ -1038,27 +1443,42 @@ export function UdhariView({
                   })}
                 </div>
 
-                {/* Desktop Accumulated Statement Table (>= 640px) */}
-                <div className="hidden flex-1 overflow-x-auto overflow-y-auto sm:block">
+                {/* Ledger table (>= lg) */}
+                <div className="hidden min-w-0 flex-1 overflow-x-auto lg:block">
                   <Table>
                     <TableHeader>
                       <TableRow className="border-b border-border bg-surface-warm hover:bg-surface-warm">
-                        <TableHead className="px-5 metric-label">
+                        <TableHead
+                          scope="col"
+                          className="metric-label h-9 w-[68px] pl-4"
+                        >
                           Date
                         </TableHead>
-                        <TableHead className="metric-label">
+                        <TableHead scope="col" className="metric-label h-9">
                           Particulars
                         </TableHead>
-                        <TableHead className="text-right metric-label">
+                        <TableHead
+                          scope="col"
+                          className="metric-label h-9 w-[84px] text-right"
+                        >
                           Billed
                         </TableHead>
-                        <TableHead className="text-right metric-label">
+                        <TableHead
+                          scope="col"
+                          className="metric-label h-9 w-[80px] text-right"
+                        >
                           Paid
                         </TableHead>
-                        <TableHead className="text-right metric-label">
-                          Balance
+                        <TableHead
+                          scope="col"
+                          className="metric-label h-9 w-[84px] text-right"
+                        >
+                          Left
                         </TableHead>
-                        <TableHead className="w-12 pr-5 text-right">
+                        <TableHead
+                          scope="col"
+                          className="h-9 w-[168px] border-l border-border pr-3 pl-2 text-right"
+                        >
                           <span className="sr-only">Actions</span>
                         </TableHead>
                       </TableRow>
@@ -1071,61 +1491,137 @@ export function UdhariView({
 
                         if (item.kind === "order") {
                           const o = item.order;
+                          const isSettled = item.remaining <= 0;
                           return (
                             <React.Fragment key={o.id}>
-                              <TableRow className="group text-[13px] hover:bg-surface-warm">
-                                <TableCell className="px-5 whitespace-nowrap text-xs text-muted-foreground">
+                              <TableRow
+                                className={cn(
+                                  "group border-b border-border text-[13px] hover:bg-surface-warm",
+                                  isSettled && "text-muted-foreground"
+                                )}
+                              >
+                                <TableCell className="py-2.5 pl-4 text-[11px] whitespace-nowrap text-muted-foreground">
                                   {formatShortDate(o.date)}
                                 </TableCell>
-                                <TableCell>
-                                  <div className="flex flex-col">
-                                    <span className="font-medium text-foreground">
+                                <TableCell className="py-2.5 whitespace-normal">
+                                  <div className="flex min-w-0 flex-col">
+                                    <span
+                                      className={cn(
+                                        "truncate font-medium",
+                                        isSettled
+                                          ? "text-body-ink"
+                                          : "text-foreground"
+                                      )}
+                                    >
                                       {o.productName}
                                     </span>
-                                    <span className="num-tabular text-[11px] text-muted-foreground">
-                                      {formatOrderQtyLabel(o)}
-                                      {o.unitRate > 0
-                                        ? ` × ${formatINR(o.unitRate)}/${o.unit}`
-                                        : ""}
-                                      {o.note ? ` · ${o.note}` : ""}
+                                    <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
+                                      <OrderQtyLabel order={o} />
+                                      {o.unitRate > 0 && (
+                                        <span className="num-tabular whitespace-nowrap">
+                                          × {formatINR(o.unitRate)}/{o.unit}
+                                        </span>
+                                      )}
+                                      {o.note && (
+                                        <span className="min-w-0">
+                                          · {o.note}
+                                        </span>
+                                      )}
+                                      {isSettled && (
+                                        <Badge
+                                          variant="secondary"
+                                          className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+                                        >
+                                          Paid
+                                        </Badge>
+                                      )}
                                     </span>
                                   </div>
                                 </TableCell>
-                                <TableCell className="text-right">
+                                <TableCell className="py-2.5 text-right">
                                   <CurrencyAmount
                                     value={o.amount}
-                                    className="font-medium text-foreground"
+                                    className="text-[13px] text-body-ink"
                                   />
                                 </TableCell>
-                                <TableCell className="num-tabular text-right text-muted-foreground">
-                                  —
-                                </TableCell>
-                                <TableCell className="text-right">
+                                <TableCell className="py-2.5 text-right">
                                   <CurrencyAmount
-                                    value={item.runningBalance}
-                                    className="font-semibold text-foreground"
+                                    value={item.paidToward}
+                                    className={cn(
+                                      "text-[13px]",
+                                      item.paidToward > 0
+                                        ? "font-medium text-income"
+                                        : "text-muted-foreground"
+                                    )}
                                   />
                                 </TableCell>
-                                <TableCell className="pr-5 text-right">
-                                  <Button
-                                    type="button"
-                                    size="icon-xs"
-                                    variant="ghost"
-                                    aria-label="Delete order"
-                                    onClick={() => onDeleteOrder(o.id)}
-                                    className="text-muted-foreground hover:bg-expense-soft hover:text-expense sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                                  >
-                                    <Trash2 />
-                                  </Button>
+                                <TableCell className="py-2.5 text-right">
+                                  <CurrencyAmount
+                                    value={item.remaining}
+                                    className={cn(
+                                      "text-[13px]",
+                                      isSettled
+                                        ? "text-muted-foreground"
+                                        : "font-semibold text-udhari"
+                                    )}
+                                  />
+                                </TableCell>
+                                <TableCell className="border-l border-border py-2 pr-3 pl-2 text-right">
+                                  <div className="flex items-center justify-end gap-1">
+                                    {!isSettled && (
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        onClick={() =>
+                                          handleOpenOrderPaymentBar(
+                                            o.id,
+                                            item.remaining
+                                          )
+                                        }
+                                        aria-label={`Pay ${formatINR(item.remaining)} for ${o.productName}`}
+                                        className="num-tabular h-6.5 border-udhari/35 px-2 text-[11px] font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
+                                      >
+                                        Pay {formatINR(item.remaining)}
+                                      </Button>
+                                    )}
+                                    <Button
+                                      type="button"
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      aria-label="Edit order"
+                                      onClick={() => onEditOrder(o)}
+                                      className="text-muted-foreground hover:bg-primary-soft hover:text-primary"
+                                    >
+                                      <Pencil strokeWidth={1.6} />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="icon-xs"
+                                      variant="ghost"
+                                      aria-label="Delete order"
+                                      onClick={() => onDeleteOrder(o.id)}
+                                      className="text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+                                    >
+                                      <Trash2 strokeWidth={1.6} />
+                                    </Button>
+                                  </div>
                                 </TableCell>
                               </TableRow>
                               {showSettledDivider && (
-                                <TableRow className="bg-surface-warm hover:bg-surface-warm">
-                                  <TableCell
-                                    colSpan={6}
-                                    className="py-1 text-center text-[11px] font-medium text-income"
-                                  >
-                                    — Settled ₹0 —
+                                <TableRow className="border-b border-border bg-surface-warm/70 hover:bg-surface-warm/70">
+                                  <TableCell colSpan={6} className="py-1.5">
+                                    <span className="flex items-center justify-center gap-2 text-[10px] font-medium text-income">
+                                      <span
+                                        className="h-px w-8 bg-income/25"
+                                        aria-hidden="true"
+                                      />
+                                      Settled
+                                      <span
+                                        className="h-px w-8 bg-income/25"
+                                        aria-hidden="true"
+                                      />
+                                    </span>
                                   </TableCell>
                                 </TableRow>
                               )}
@@ -1136,73 +1632,78 @@ export function UdhariView({
                         const p = item.payment;
                         return (
                           <React.Fragment key={p.id}>
-                            <TableRow className="group bg-income-soft/60 text-[13px] hover:bg-income-soft">
-                              <TableCell className="px-5 whitespace-nowrap text-xs text-muted-foreground">
+                            <TableRow className="group border-b border-border bg-income-soft/50 text-[13px] hover:bg-income-soft/80">
+                              <TableCell className="py-2.5 pl-4 text-[11px] whitespace-nowrap text-muted-foreground">
                                 {formatShortDate(p.date)}
                               </TableCell>
-                              <TableCell>
-                                <div className="flex flex-col gap-0.5">
+                              <TableCell className="py-2.5 whitespace-normal">
+                                <div className="flex flex-col">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-medium text-income">
                                       Payment Received
                                     </span>
                                     <Badge
                                       variant="outline"
-                                      className="bg-card text-[10px] font-medium text-muted-foreground"
+                                      className="h-4.5 bg-card px-1.5 text-[10px] font-medium text-muted-foreground"
                                     >
                                       {p.mode === "upi" ? "UPI / GPay" : "Cash"}
                                     </Badge>
                                     <button
                                       type="button"
                                       onClick={() => onInspectDate(p.date)}
-                                      className="text-[11px] font-medium text-foreground hover:underline"
+                                      aria-label={`Open ${formatShortDate(p.date)} in Cashbook`}
+                                      className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                                     >
-                                      {formatShortDate(p.date)} Cashbook →
+                                      Cashbook →
                                     </button>
                                   </div>
                                   {p.note && (
-                                    <span className="text-[11px] text-muted-foreground">
+                                    <span className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
                                       {p.note}
                                     </span>
                                   )}
                                 </div>
                               </TableCell>
-                              <TableCell className="num-tabular text-right text-muted-foreground">
+                              <TableCell className="py-2.5 text-right text-muted-foreground">
                                 —
                               </TableCell>
-                              <TableCell className="text-right">
+                              <TableCell className="py-2.5 text-right">
                                 <CurrencyAmount
                                   value={p.amount}
                                   forceMinus
-                                  className="font-semibold text-income"
+                                  className="text-[13px] font-semibold text-income"
                                 />
                               </TableCell>
-                              <TableCell className="text-right">
-                                <CurrencyAmount
-                                  value={item.runningBalance}
-                                  className="font-semibold text-foreground"
-                                />
+                              <TableCell className="py-2.5 text-right text-muted-foreground">
+                                —
                               </TableCell>
-                              <TableCell className="pr-5 text-right">
+                              <TableCell className="border-l border-border py-2 pr-3 pl-2 text-right">
                                 <Button
                                   type="button"
                                   size="icon-xs"
                                   variant="ghost"
                                   aria-label="Delete payment"
                                   onClick={() => onDeletePayment(p.id)}
-                                  className="text-muted-foreground hover:bg-expense-soft hover:text-expense sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                                  className="text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
                                 >
-                                  <Trash2 />
+                                  <Trash2 strokeWidth={1.6} />
                                 </Button>
                               </TableCell>
                             </TableRow>
                             {showSettledDivider && (
-                              <TableRow className="bg-surface-warm hover:bg-surface-warm">
-                                <TableCell
-                                  colSpan={6}
-                                  className="py-1 text-center text-[11px] font-medium text-income"
-                                >
-                                  — Settled ₹0 —
+                              <TableRow className="border-b border-border bg-surface-warm/70 hover:bg-surface-warm/70">
+                                <TableCell colSpan={6} className="py-1.5">
+                                  <span className="flex items-center justify-center gap-2 text-[10px] font-medium text-income">
+                                    <span
+                                      className="h-px w-8 bg-income/25"
+                                      aria-hidden="true"
+                                    />
+                                    Settled
+                                    <span
+                                      className="h-px w-8 bg-income/25"
+                                      aria-hidden="true"
+                                    />
+                                  </span>
                                 </TableCell>
                               </TableRow>
                             )}

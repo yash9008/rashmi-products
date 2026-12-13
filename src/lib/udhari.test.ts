@@ -1,0 +1,367 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  allocatePaymentsOldestFirst,
+  canEditOrderToAmount,
+  computeUdhariCustomerSummaries,
+  planCustomerRename,
+} from "@/lib/udhari";
+import {
+  type UdhariCustomerSummary,
+  type UdhariOrder,
+  type UdhariPayment,
+} from "@/types/ledger";
+
+function makeOrder(
+  id: string,
+  date: string,
+  amount: number,
+  customer = "Khedekar"
+): UdhariOrder {
+  return {
+    id,
+    date,
+    customer,
+    productName: `Item ${id}`,
+    quantity: 1,
+    unit: "pkt",
+    unitRate: amount,
+    amount,
+    createdAt: `${date}T10:00:00.000Z`,
+  };
+}
+
+function makePayment(
+  id: string,
+  date: string,
+  amount: number,
+  customer = "Khedekar"
+): UdhariPayment {
+  return {
+    id,
+    date,
+    customer,
+    amount,
+    mode: "cash",
+    ledgerEntryId: `entry-${id}`,
+    createdAt: `${date}T10:00:00.000Z`,
+  };
+}
+
+function orderItem(summary: UdhariCustomerSummary, orderId: string) {
+  const item = summary.timeline.find(
+    (t) => t.kind === "order" && t.order.id === orderId
+  );
+  assert.ok(item && item.kind === "order", `order ${orderId} missing`);
+  return item;
+}
+
+// T1 — a payment pool drains the oldest order first, then the next one.
+test("T1: payments fill the oldest order before touching a newer one", () => {
+  const orders = [
+    makeOrder("A", "2026-12-01", 300),
+    makeOrder("B", "2026-12-02", 200),
+  ];
+  const payments = [
+    makePayment("p1", "2026-12-03", 100),
+    makePayment("p2", "2026-12-04", 100),
+  ];
+
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const a = orderItem(summary, "A");
+  const b = orderItem(summary, "B");
+  assert.equal(a.paidToward, 200);
+  assert.equal(a.remaining, 100);
+  assert.equal(b.paidToward, 0);
+  assert.equal(b.remaining, 200);
+
+  // Customer-level money math is untouched by the split.
+  assert.equal(summary.totalBilled, 500);
+  assert.equal(summary.totalPaid, 200);
+  assert.equal(summary.balance, 300);
+  assert.equal(summary.status, "pending");
+  assert.equal(a.runningBalance, 300);
+  assert.equal(b.runningBalance, 500);
+
+  // A third payment clears A without spilling onto B.
+  const [afterThird] = computeUdhariCustomerSummaries(orders, [
+    ...payments,
+    makePayment("p3", "2026-12-05", 100),
+  ]);
+  const a3 = orderItem(afterThird, "A");
+  const b3 = orderItem(afterThird, "B");
+  assert.equal(a3.paidToward, 300);
+  assert.equal(a3.remaining, 0);
+  assert.equal(b3.paidToward, 0);
+  assert.equal(b3.remaining, 200);
+  assert.equal(afterThird.totalPaid, 300);
+  assert.equal(afterThird.balance, 200);
+});
+
+// T2 — oldest-first is the chosen rule: a payment never skips to the newer bill.
+test("T2: a later payment is applied to the older order, not the newer one", () => {
+  const orders = [
+    makeOrder("A", "2026-12-01", 500),
+    makeOrder("B", "2026-12-02", 200),
+  ];
+  const payments = [makePayment("p1", "2026-12-03", 200)];
+
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  assert.equal(orderItem(summary, "A").paidToward, 200);
+  assert.equal(orderItem(summary, "B").paidToward, 0);
+  assert.equal(summary.totalBilled, 700);
+  assert.equal(summary.totalPaid, 200);
+  assert.equal(summary.balance, 500);
+});
+
+// T3 — an order may be shrunk only down to what has already been paid on it.
+test("T3: edit guard rejects an amount below the allocated money", () => {
+  assert.equal(canEditOrderToAmount(200, 150), false);
+  assert.equal(canEditOrderToAmount(200, 200), true);
+  assert.equal(canEditOrderToAmount(200, 350), true);
+  assert.equal(canEditOrderToAmount(200, Number.NaN), false);
+
+  // Same rule through the real allocation: A carries ₹200 of a ₹300 order.
+  const [summary] = computeUdhariCustomerSummaries(
+    [makeOrder("A", "2026-12-01", 300)],
+    [makePayment("p1", "2026-12-02", 200)]
+  );
+  const a = orderItem(summary, "A");
+  assert.equal(canEditOrderToAmount(a.paidToward, 250), true);
+  assert.equal(canEditOrderToAmount(a.paidToward, 199), false);
+});
+
+// T4 — an advance taken before the order settles that order when it arrives.
+test("T4: an advance payment allocates to the order that follows it", () => {
+  const orders = [makeOrder("A", "2026-12-02", 300)];
+  const payments = [makePayment("advance", "2026-12-01", 150)];
+
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const a = orderItem(summary, "A");
+  assert.equal(a.paidToward, 150);
+  assert.equal(a.remaining, 150);
+  assert.equal(summary.totalBilled, 300);
+  assert.equal(summary.totalPaid, 150);
+  assert.equal(summary.balance, 150);
+  assert.equal(summary.status, "pending");
+});
+
+// The pure allocator keeps the pool draining in the same order the timeline is
+// read in, including a pool larger than any single order.
+test("allocator drains order-by-order and leaves the surplus as advance", () => {
+  const allocations = allocatePaymentsOldestFirst([
+    { kind: "payment", payment: makePayment("p1", "2026-12-01", 500) },
+    { kind: "order", order: makeOrder("A", "2026-12-02", 200) },
+    { kind: "order", order: makeOrder("B", "2026-12-03", 100) },
+  ]);
+  assert.deepEqual(allocations.get("A"), { paidToward: 200, remaining: 0 });
+  assert.deepEqual(allocations.get("B"), { paidToward: 100, remaining: 0 });
+});
+
+/**
+ * Mirrors what the page does with a rename plan: move the order, and move the
+ * payments with it only when the plan says so. Nothing is mutated on reject.
+ */
+function applyRenamePlan(
+  orders: UdhariOrder[],
+  payments: UdhariPayment[],
+  orderId: string,
+  newCustomer: string
+) {
+  const plan = planCustomerRename(orders, payments, orderId, newCustomer);
+  if (plan.kind === "reject" || plan.kind === "noop") {
+    return { plan, orders, payments };
+  }
+  const movedIds = new Set(
+    plan.kind === "moveOrderAndPayments"
+      ? plan.paymentsToMove.map((p) => p.id)
+      : []
+  );
+  const name = newCustomer.trim();
+  return {
+    plan,
+    orders: orders.map((o) => (o.id === orderId ? { ...o, customer: name } : o)),
+    payments: payments.map((p) =>
+      movedIds.has(p.id) ? { ...p, customer: name } : p
+    ),
+  };
+}
+
+// T5 — renaming a customer whose whole Khata is one order carries the payments
+// across, so the allocation survives the move.
+test("T5: single-order customer rename moves the order and its payments", () => {
+  const orders = [makeOrder("A", "2026-12-01", 300, "Shahane")];
+  const payments = [makePayment("p1", "2026-12-02", 200, "Shahane")];
+
+  const plan = planCustomerRename(orders, payments, "A", "Shahane Sweets");
+  assert.equal(plan.kind, "moveOrderAndPayments");
+  assert.equal(
+    plan.kind === "moveOrderAndPayments" ? plan.paymentsToMove.length : 0,
+    1
+  );
+
+  const after = applyRenamePlan(orders, payments, "A", "Shahane Sweets");
+  assert.equal(after.orders[0].customer, "Shahane Sweets");
+  assert.equal(after.payments[0].customer, "Shahane Sweets");
+  // Identity, money and mode are untouched by the move.
+  assert.equal(after.payments[0].id, "p1");
+  assert.equal(after.payments[0].amount, 200);
+  assert.equal(after.payments[0].mode, "cash");
+
+  const summaries = computeUdhariCustomerSummaries(after.orders, after.payments);
+  assert.equal(summaries.length, 1, "the old name leaves no empty Khata");
+  assert.equal(summaries[0].customer, "Shahane Sweets");
+  const a = orderItem(summaries[0], "A");
+  assert.equal(a.paidToward, 200);
+  assert.equal(a.remaining, 100);
+  assert.equal(summaries[0].totalBilled, 300);
+  assert.equal(summaries[0].totalPaid, 200);
+  assert.equal(summaries[0].balance, 100);
+  assert.equal(summaries[0].status, "pending");
+});
+
+// T6 — a customer with other orders keeps the payments where they are; moving
+// one order would split the money, so the edit is refused.
+test("T6: renaming one of several orders for a paying customer is rejected", () => {
+  const orders = [
+    makeOrder("A", "2026-12-01", 300, "Shahane"),
+    makeOrder("B", "2026-12-02", 200, "Shahane"),
+  ];
+  const payments = [makePayment("p1", "2026-12-03", 200, "Shahane")];
+
+  const plan = planCustomerRename(orders, payments, "A", "Shahane Sweets");
+  assert.equal(plan.kind, "reject");
+
+  // The reject path mutates nothing: both orders stay put and the ₹200 stays
+  // allocated to the older order.
+  const after = applyRenamePlan(orders, payments, "A", "Shahane Sweets");
+  assert.equal(after.orders, orders);
+  assert.equal(after.payments, payments);
+  const [summary] = computeUdhariCustomerSummaries(after.orders, after.payments);
+  assert.equal(summary.customer, "Shahane");
+  assert.equal(summary.totalPaid, 200);
+  assert.equal(summary.balance, 300);
+  assert.equal(orderItem(summary, "A").paidToward, 200);
+});
+
+// T7 — without payments there is nothing to strand: just the order moves.
+test("T7: rename without payments moves only the order", () => {
+  const orders = [
+    makeOrder("A", "2026-12-01", 300, "Shahane"),
+    makeOrder("B", "2026-12-02", 200, "Shahane"),
+  ];
+
+  const plan = planCustomerRename(orders, [], "A", "Shahane Sweets");
+  assert.equal(plan.kind, "moveOrder");
+
+  const after = applyRenamePlan(orders, [], "A", "Shahane Sweets");
+  const summaries = computeUdhariCustomerSummaries(after.orders, after.payments);
+  const old = summaries.find((s) => s.customer === "Shahane");
+  const renamed = summaries.find((s) => s.customer === "Shahane Sweets");
+  assert.ok(old && renamed);
+  assert.equal(old.totalBilled, 200);
+  assert.equal(renamed.totalBilled, 300);
+  assert.equal(orderItem(renamed, "A").remaining, 300);
+});
+
+// A case-only rename is not a move, and blank/unknown targets are no-ops too.
+test("rename plan treats case-only and unknown targets as no-ops", () => {
+  const orders = [makeOrder("A", "2026-12-01", 300, "Shahane")];
+  assert.equal(
+    planCustomerRename(orders, [], "A", "  shahane ").kind,
+    "noop"
+  );
+  assert.equal(planCustomerRename(orders, [], "A", "   ").kind, "noop");
+  assert.equal(planCustomerRename(orders, [], "missing", "Other").kind, "noop");
+});
+
+function sumMoney(values: number[]): number {
+  return Math.round(values.reduce((total, v) => total + v, 0) * 100) / 100;
+}
+
+// T8 — paise are conserved: a part-paid order is split at the paisa, and the
+// allocation never drifts by a float cent.
+test("T8: paisa allocation splits ₹50 across ₹33.33 orders exactly", () => {
+  const orders = [
+    makeOrder("A", "2026-12-01", 33.33),
+    makeOrder("B", "2026-12-02", 33.33),
+    makeOrder("C", "2026-12-03", 33.33),
+  ];
+  const payments = [makePayment("p1", "2026-12-04", 50)];
+
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const a = orderItem(summary, "A");
+  const b = orderItem(summary, "B");
+  const c = orderItem(summary, "C");
+
+  assert.equal(a.paidToward, 33.33);
+  assert.equal(a.remaining, 0);
+  assert.equal(b.paidToward, 16.67);
+  assert.equal(b.remaining, 16.66);
+  assert.equal(c.paidToward, 0);
+  assert.equal(c.remaining, 33.33);
+
+  // Exactly ₹50.00 allocated — no lost or invented paisa.
+  assert.equal(sumMoney([a.paidToward, b.paidToward, c.paidToward]), 50);
+  assert.equal(sumMoney([a.remaining, b.remaining, c.remaining]), 49.99);
+  assert.equal(summary.totalPaid, 50);
+  assert.equal(summary.totalBilled, 99.99);
+  assert.equal(summary.balance, 49.99);
+});
+
+// T9 — merging two Khatas by rename keeps every allocated rupee.
+test("T9: renaming into an existing customer merges without losing allocation", () => {
+  const orders = [
+    makeOrder("A1", "2026-12-01", 300, "A"),
+    makeOrder("B1", "2026-12-02", 100, "B"),
+  ];
+  const payments = [
+    makePayment("pA", "2026-12-03", 200, "A"),
+    makePayment("pB", "2026-12-04", 100, "B"),
+  ];
+
+  const plan = planCustomerRename(orders, payments, "A1", "B");
+  assert.equal(plan.kind, "moveOrderAndPayments");
+
+  const after = applyRenamePlan(orders, payments, "A1", "B");
+  const summaries = computeUdhariCustomerSummaries(after.orders, after.payments);
+  assert.equal(summaries.length, 1);
+  const merged = summaries[0];
+  assert.equal(merged.customer, "B");
+  assert.equal(merged.totalBilled, 400);
+  assert.equal(merged.totalPaid, 300);
+  assert.equal(merged.balance, 100);
+
+  const allocations = merged.timeline
+    .filter((item) => item.kind === "order")
+    .map((item) => (item.kind === "order" ? item.paidToward : 0));
+  assert.equal(sumMoney(allocations), 300);
+});
+
+// T10 — allocation follows the timeline, so editing a date can re-point money.
+test("T10: editing an order's date reallocates the same payment", () => {
+  const orders = [
+    makeOrder("X", "2026-12-01", 200),
+    makeOrder("Y", "2026-12-03", 200),
+  ];
+  const payments = [makePayment("p1", "2026-12-04", 200)];
+
+  const [before] = computeUdhariCustomerSummaries(orders, payments);
+  assert.equal(orderItem(before, "X").paidToward, 200);
+  assert.equal(orderItem(before, "Y").paidToward, 0);
+
+  // Move X after Y — the payment now belongs to Y.
+  const editedOrders = orders.map((o) =>
+    o.id === "X" ? { ...o, date: "2026-12-05" } : o
+  );
+  const [after] = computeUdhariCustomerSummaries(editedOrders, payments);
+  assert.equal(orderItem(after, "X").paidToward, 0);
+  assert.equal(orderItem(after, "X").remaining, 200);
+  assert.equal(orderItem(after, "Y").paidToward, 200);
+  assert.equal(orderItem(after, "Y").remaining, 0);
+
+  // The money itself is untouched by the re-sort.
+  assert.equal(after.totalBilled, 400);
+  assert.equal(after.totalPaid, 200);
+  assert.equal(after.balance, 200);
+});

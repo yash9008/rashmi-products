@@ -29,7 +29,7 @@ import {
   getTodayISO,
   shiftDate,
 } from "@/lib/format";
-import { getRememberedUnitRate } from "@/lib/udhari";
+import { canEditOrderToAmount, getRememberedUnitRate } from "@/lib/udhari";
 import {
   type ProductItem,
   type ProductUnit,
@@ -60,6 +60,14 @@ interface UdhariOrderSheetProps {
   allUdhariOrders: UdhariOrder[];
   onAddOrder: (payload: UdhariOrderPayload) => void;
   onOrderSaved?: (customer: string) => void;
+  /** When set the sheet edits this order instead of adding a new one. The page
+   *  remounts the sheet by key, so fields initialise once from the order. */
+  editOrder?: UdhariOrder | null;
+  /** Returns false when the page refused the edit (e.g. a blocked rename), so
+   *  the sheet can stay open for correction. */
+  onUpdateOrder?: (id: string, payload: UdhariOrderPayload) => boolean | void;
+  /** Money already allocated to the edited order; it may not be shrunk below. */
+  allocatedAmount?: number;
 }
 
 export function UdhariOrderSheet({
@@ -73,37 +81,58 @@ export function UdhariOrderSheet({
   allUdhariOrders,
   onAddOrder,
   onOrderSaved,
+  editOrder = null,
+  onUpdateOrder,
+  allocatedAmount = 0,
 }: UdhariOrderSheetProps) {
-  const initialTrimmedCustomer = initialCustomer?.trim() ?? "";
+  const isEditMode = Boolean(editOrder);
+  const initialTrimmedCustomer = (
+    editOrder ? editOrder.customer : initialCustomer ?? ""
+  ).trim();
+  const initialDate = editOrder ? editOrder.date : defaultDate;
   const firstProduct = products[0] ?? null;
-  const initialRate = firstProduct
-    ? getRememberedUnitRate(
-        allUdhariOrders,
-        products,
-        initialTrimmedCustomer,
-        firstProduct.id,
-        firstProduct.defaultUnit
-      )
+  const matchedEditProduct = editOrder?.productId
+    ? products.find((p) => p.id === editOrder.productId) ?? null
     : null;
+  const initialProductId = editOrder
+    ? matchedEditProduct
+      ? matchedEditProduct.id
+      : "custom"
+    : firstProduct?.id ?? "custom";
+  const initialRate = editOrder
+    ? editOrder.unitRate
+    : firstProduct
+      ? getRememberedUnitRate(
+          allUdhariOrders,
+          products,
+          initialTrimmedCustomer,
+          firstProduct.id,
+          firstProduct.defaultUnit
+        )
+      : null;
 
   const [customer, setCustomer] = React.useState(initialTrimmedCustomer);
   const [customerDropdown, setCustomerDropdown] = React.useState(false);
-  const [orderDate, setOrderDate] = React.useState(defaultDate);
+  const [orderDate, setOrderDate] = React.useState(initialDate);
   const [datePopoverOpen, setDatePopoverOpen] = React.useState(false);
-  const [productId, setProductId] = React.useState<string>(
-    () => firstProduct?.id ?? "custom"
+  const [productId, setProductId] = React.useState<string>(initialProductId);
+  const [customProductName, setCustomProductName] = React.useState(
+    editOrder && !matchedEditProduct ? editOrder.productName : ""
   );
-  const [customProductName, setCustomProductName] = React.useState("");
-  const [qtyRaw, setQtyRaw] = React.useState("");
+  const [qtyRaw, setQtyRaw] = React.useState(
+    editOrder ? String(editOrder.quantity) : ""
+  );
   const [unit, setUnit] = React.useState<ProductUnit>(
-    () => firstProduct?.defaultUnit ?? "pkt"
+    editOrder?.unit ?? firstProduct?.defaultUnit ?? "pkt"
   );
   const [rateRaw, setRateRaw] = React.useState(() =>
     initialRate !== null && initialRate > 0 ? String(initialRate) : ""
   );
-  const [rateManual, setRateManual] = React.useState(false);
-  const [amountRaw, setAmountRaw] = React.useState("");
-  const [note, setNote] = React.useState("");
+  const [rateManual, setRateManual] = React.useState(isEditMode);
+  const [amountRaw, setAmountRaw] = React.useState(
+    editOrder ? String(editOrder.amount) : ""
+  );
+  const [note, setNote] = React.useState(editOrder?.note ?? "");
 
   const customerRef = React.useRef<HTMLInputElement>(null);
   const qtyRef = React.useRef<HTMLInputElement>(null);
@@ -285,7 +314,7 @@ export function UdhariOrderSheet({
         ? Math.round(r * 100) / 100
         : Math.round((resolvedAmount / q) * 100) / 100;
 
-    onAddOrder({
+    const payload: UdhariOrderPayload = {
       date: orderDate || defaultDate,
       customer: customerName,
       productId: selectedProduct?.id,
@@ -299,7 +328,26 @@ export function UdhariOrderSheet({
       unitRate: resolvedRate,
       amount: resolvedAmount,
       note: note.trim() || undefined,
-    });
+    };
+
+    if (editOrder) {
+      // Payments already allocated (oldest-first) cannot outlive their credit.
+      const allocated = Math.round(allocatedAmount * 100) / 100;
+      if (!canEditOrderToAmount(allocated, resolvedAmount)) {
+        toast.error(
+          `Amount ${formatINR(resolvedAmount)} is below ${formatINR(allocated)} already paid on this order`
+        );
+        return;
+      }
+      const saved = onUpdateOrder?.(editOrder.id, payload);
+      // The page can refuse the edit (a customer whose Khata holds payments
+      // cannot be renamed) — keep the sheet open so nothing typed is lost.
+      if (saved === false) return;
+      onOpenChange(false);
+      return;
+    }
+
+    onAddOrder(payload);
 
     onOrderSaved?.(customerName);
 
@@ -326,10 +374,12 @@ export function UdhariOrderSheet({
       >
         <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
           <SheetTitle className="text-base font-semibold tracking-[-0.015em] text-foreground">
-            New Udhari Order
+            {isEditMode ? "Edit Udhari Order" : "New Udhari Order"}
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
-            Logs credit to customer Khata without changing cash in hand.
+            {isEditMode
+              ? "Correct this credit order — the Khata updates, cash in hand does not."
+              : "Logs credit to customer Khata without changing cash in hand."}
           </SheetDescription>
         </SheetHeader>
 
@@ -732,7 +782,7 @@ export function UdhariOrderSheet({
               </span>
               <span className="text-muted-foreground">
                 {customer.trim()
-                  ? `Adding to ${customer.trim()}'s Khata`
+                  ? `${isEditMode ? "Editing" : "Adding to"} ${customer.trim()}'s Khata`
                   : "Enter customer name above"}
               </span>
             </div>
@@ -744,15 +794,17 @@ export function UdhariOrderSheet({
         </form>
 
         <SheetFooter className="flex-row items-center justify-end gap-2 border-t border-border bg-surface-warm px-5 py-3.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => commitOrder(true)}
-            className="h-9 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
-          >
-            Save &amp; Add Another
-          </Button>
+          {!isEditMode && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => commitOrder(true)}
+              className="h-9 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
+            >
+              Save &amp; Add Another
+            </Button>
+          )}
           <Button
             type="submit"
             form="udhari-order-form"
@@ -760,7 +812,7 @@ export function UdhariOrderSheet({
             className="h-9 px-4 text-xs font-medium"
           >
             <Check data-icon="inline-start" />
-            <span>Save Order</span>
+            <span>{isEditMode ? "Save Changes" : "Save Order"}</span>
           </Button>
         </SheetFooter>
       </SheetContent>

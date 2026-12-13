@@ -64,7 +64,15 @@ export interface UdhariPayment {
 }
 
 export type UdhariTimelineItem =
-  | { kind: "order"; order: UdhariOrder; runningBalance: number }
+  | {
+      kind: "order";
+      order: UdhariOrder;
+      runningBalance: number;
+      /** Payments allocated to this order, oldest-first. */
+      paidToward: number;
+      /** order.amount − paidToward; 0 once the order is settled. */
+      remaining: number;
+    }
   | { kind: "payment"; payment: UdhariPayment; runningBalance: number };
 
 export interface UdhariCustomerSummary {
