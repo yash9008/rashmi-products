@@ -184,12 +184,15 @@ export interface StatementMoMComparison {
   prevIncome: number;
   prevExpenses: number;
   prevNet: number;
+  prevEarnedNet: number;
   incomeDeltaAmount: number;
   incomeDeltaPercent: number | null;
   expenseDeltaAmount: number;
   expenseDeltaPercent: number | null;
   netDeltaAmount: number;
   netDeltaPercent: number | null;
+  earnedDeltaAmount: number;
+  earnedDeltaPercent: number | null;
 }
 
 export interface MonthlyStatement {
@@ -207,8 +210,17 @@ export interface MonthlyStatement {
   operatingExpenses: number;
   operatingProfit: number;
   totalExpenses: number;
+  /** Cash-basis profit: Udhari counts only once its linked income entry lands. */
   netProfit: number;
   profitMarginPercent: number | null;
+  /**
+   * Accrual-basis income: cash/UPI income minus linked Udhari collections in the
+   * period, plus everything billed on Udhari in the period.
+   */
+  earnedIncome: number;
+  /** Accrual-basis profit: earnedIncome − operatingExpenses. */
+  earnedProfit: number;
+  earnedProfitMarginPercent: number | null;
   avgDailyIncome: number;
   bestDay: DaySummary | null;
   cashIncome: number;
@@ -234,7 +246,14 @@ export interface MonthlyStatement {
   hasCashShortfall: boolean;
   udhariBilledThisMonth: number;
   udhariOrderCount: number;
+  /** Payments-based collection total; drives the Udhari Pulse display. */
   udhariCollectedThisMonth: number;
+  /**
+   * Entry-walked collection total: income entries linked to a Udhari payment
+   * that actually sit inside this period. This is what `earnedProfit`
+   * reverses, so derived displays must use it, not the payments-based total.
+   */
+  linkedUdhariCollectedThisMonth: number;
   udhariPaymentCount: number;
   totalOutstandingUdhari: number;
   incomeByParty: GroupedTotal[];

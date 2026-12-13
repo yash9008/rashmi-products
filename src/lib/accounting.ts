@@ -623,6 +623,35 @@ function buildStatementRange({
     }
   }
 
+  // Accrual-basis earner: reverse exactly the Udhari collections netProfit
+  // already counted (income entries linked to a payment that sit inside this
+  // range), then add everything billed in the range. Walking the in-range
+  // ledger entries — not the payments by payment.date — keeps an orphaned or
+  // cross-period link from phantom-subtracting money that was never counted.
+  let linkedUdhariCollectedInPeriod = 0;
+  for (const date of datesInRange) {
+    const dayRecord = store.days[date];
+    if (!dayRecord) continue;
+    for (const entry of dayRecord.entries) {
+      if (entry.type !== "income" || !entry.udhariPaymentId) continue;
+      const amt = Number.isFinite(entry.amount) ? entry.amount : 0;
+      linkedUdhariCollectedInPeriod = roundMoney(
+        linkedUdhariCollectedInPeriod + amt
+      );
+    }
+  }
+
+  const earnedIncome = roundMoney(
+    totalIncome - linkedUdhariCollectedInPeriod + udhariBilledThisMonth
+  );
+  const earnedProfit = roundMoney(
+    netProfit - linkedUdhariCollectedInPeriod + udhariBilledThisMonth
+  );
+  const earnedProfitMarginPercent =
+    earnedIncome > 0
+      ? Math.round((earnedProfit / earnedIncome) * 1000) / 10
+      : null;
+
   return {
     mode,
     cashBoxMode: store.cashBoxMode,
@@ -640,6 +669,9 @@ function buildStatementRange({
     totalExpenses,
     netProfit,
     profitMarginPercent,
+    earnedIncome,
+    earnedProfit,
+    earnedProfitMarginPercent,
     avgDailyIncome,
     bestDay,
     cashIncome: roundedCashIncome,
@@ -666,6 +698,7 @@ function buildStatementRange({
     udhariBilledThisMonth,
     udhariOrderCount,
     udhariCollectedThisMonth,
+    linkedUdhariCollectedThisMonth: linkedUdhariCollectedInPeriod,
     udhariPaymentCount,
     totalOutstandingUdhari,
     incomeByParty: buildGroupedTotals(incomeMap, totalIncome, prevPartyMap),
@@ -773,12 +806,15 @@ export function computeMonthlyStatement(
       prevIncome: prevStatement.totalIncome,
       prevExpenses: prevStatement.totalExpenses,
       prevNet: prevStatement.netProfit,
+      prevEarnedNet: prevStatement.earnedProfit,
       incomeDeltaAmount: roundMoney(0),
       incomeDeltaPercent: null,
       expenseDeltaAmount: roundMoney(0),
       expenseDeltaPercent: null,
       netDeltaAmount: roundMoney(0),
       netDeltaPercent: null,
+      earnedDeltaAmount: roundMoney(0),
+      earnedDeltaPercent: null,
     };
   }
 
@@ -817,6 +853,13 @@ export function computeMonthlyStatement(
     momComparison.netDeltaPercent = computePercentDelta(
       currentStatement.netProfit,
       momComparison.prevNet
+    );
+    momComparison.earnedDeltaAmount = roundMoney(
+      currentStatement.earnedProfit - momComparison.prevEarnedNet
+    );
+    momComparison.earnedDeltaPercent = computePercentDelta(
+      currentStatement.earnedProfit,
+      momComparison.prevEarnedNet
     );
   }
 
