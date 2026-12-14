@@ -396,7 +396,7 @@ function QuickAddComposer({
   // row (beside the mode / channel toggles), so they have exactly one home in
   // every variant.
   const noteAndUdhariPills = (
-    <div className="ml-auto flex shrink-0 items-center justify-end gap-2 sm:gap-1.5">
+    <div className="ml-auto flex shrink-0 items-center justify-end gap-x-1.5">
       {/* Same bordered pill as `+ Udhari` beside it — a chrome-less text
           button next to a bordered pill read as two classes of action. */}
       <button
@@ -404,7 +404,7 @@ function QuickAddComposer({
         aria-pressed={showNote}
         onClick={() => setShowNote((prev) => !prev)}
         className={cn(
-          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
+          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap transition-colors",
           showNote
             ? "border-primary bg-primary-soft font-medium text-primary"
             : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
@@ -418,7 +418,7 @@ function QuickAddComposer({
         <button
           type="button"
           onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15"
         >
           <Plus className="size-3" strokeWidth={1.75} />
           <span>Udhari</span>
@@ -615,9 +615,12 @@ function QuickAddComposer({
         {/* ONE meta row under the bar: `Cash | UPI`, then `Shop | Direct` (income
             only) behind a hairline divider, with `+ Note` / `+ Udhari` parked
             right. The uppercase MODE / CHANNEL labels are gone — the controls
-            name themselves, and the row wraps at 375px rather than squeezing
-            the Party / Amount inputs in the bar above. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+            name themselves, and 11px pills in a 6px gutter are the narrowest
+            this row gets without shrinking the Party / Amount inputs above.
+            (At 375 the composer's content box is ~309px and the two clusters
+            need ~345px, so the pills still take a second line; that is honest
+            geometry, not a regression this row can fix on its own.) */}
+        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
             {!fixedMode && <PaymentModeToggle mode={mode} onChange={setMode} />}
             {!fixedMode && isIncome && (
@@ -1248,11 +1251,13 @@ export function LedgerWorkspace({
             )}
           </div>
 
-          {/* The action slot is reserved on desktop, never overlapped: the
-              figure stays visible on hover and every row's amount keeps the
-              same right edge. Mobile keeps the inline 32px touch targets. */}
+          {/* The action slot sits BEFORE the figure at every width, so the
+              amount — not the action pair — holds the row's right edge: a leaf
+              figure on a phone then shares its x with the group subtotal above
+              it and the TOTAL footer below. Mobile keeps the inline 32px touch
+              targets; desktop reserves the slot and only fades it in. */}
           <div className="flex shrink-0 items-center gap-1.5">
-            <div className="order-last flex items-center gap-0.5 sm:order-first sm:w-14 sm:justify-end sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+            <div className="order-first flex items-center gap-0.5 sm:w-14 sm:justify-end sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
               <Button
                 type="button"
                 size="icon-xs"
@@ -1519,13 +1524,16 @@ export function LedgerWorkspace({
           key={entry.id}
           className={cn("bg-surface-warm", nested && "bg-muted")}
         >
-          <TableCell
-            className={cn(
-              "px-4 sm:px-5",
-              nested && "border-l-2 border-border pl-8 sm:pl-10"
-            )}
-          >
-            <div className="flex flex-col gap-1.5">
+          <TableCell className="px-4 sm:px-5">
+            {/* Same inset rail as the read cell, so opening an edit row never
+                shifts its own indentation and the rail never touches the sheet
+                edge. */}
+            <div
+              className={cn(
+                "flex flex-col gap-1.5",
+                nested && "ml-4 border-l-2 border-border pl-4"
+              )}
+            >
               <Input
                 ref={editPartyRef}
                 value={editParty}
@@ -1614,13 +1622,16 @@ export function LedgerWorkspace({
           nested && "bg-surface-warm"
         )}
       >
-        <TableCell
-          className={cn(
-            "px-4 py-3 sm:px-5",
-            nested && "border-l-2 border-border pl-8 sm:pl-10"
-          )}
-        >
-          <div className="flex flex-col">
+        <TableCell className="px-4 py-3 sm:px-5">
+          {/* The nested rail rides an inner wrapper inset by `ml-4`: on the
+              cell's own edge it merged into the sheet border and read as a
+              second frame instead of a child of the group above it. */}
+          <div
+            className={cn(
+              "flex flex-col",
+              nested && "ml-4 border-l-2 border-border pl-4"
+            )}
+          >
             <div className="flex items-center gap-2">
               <span
                 className={cn(
@@ -1729,7 +1740,11 @@ export function LedgerWorkspace({
       return null;
     }
     return (
-      <div className="border-t border-udhari/30 bg-udhari-soft px-4 py-3 sm:px-5">
+      <div
+        role="group"
+        aria-label="Credit given today"
+        className="border-t border-udhari/30 bg-udhari-soft px-4 py-3 sm:px-5"
+      >
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
@@ -1774,17 +1789,12 @@ export function LedgerWorkspace({
                 </span>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenCustomerUdhari(order.customer)}
-                    className="text-xs font-medium text-udhari transition-colors hover:underline"
-                  >
-                    Open Khata →
-                  </button>
                   {/* Same reserved slot as a ledger row: the ₹ figure never
                       blanks on hover, and the trash cannot sit over it. The
-                      slot sits BEFORE the figure so the amount — not the empty
-                      slot — holds the band's right edge. */}
+                      slot is the FIRST child of this cluster, so the amount —
+                      not the empty slot — holds the band's right edge and the
+                      link keeps ~8px to the figure; the hover trash appears in
+                      the void left of the link. */}
                   <div className="flex items-center justify-end sm:w-14 sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
                     <Button
                       type="button"
@@ -1797,6 +1807,13 @@ export function LedgerWorkspace({
                       <Trash2 strokeWidth={1.6} />
                     </Button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCustomerUdhari(order.customer)}
+                    className="text-xs font-medium text-udhari transition-colors hover:underline"
+                  >
+                    Open Khata →
+                  </button>
                   <CurrencyAmount
                     value={order.amount}
                     className="hidden text-sm font-medium text-foreground sm:inline-flex"
@@ -1992,7 +2009,10 @@ export function LedgerWorkspace({
                 )}
               </div>
 
-              {/* Harmonized segmented toggle matching left filter geometry */}
+              {/* Deliberately NOT a second segmented track: `All / Income /
+                  Expenses` above already owns the track look, so `Log as:`
+                  reads as a compose switch — plain text that only takes the
+                  primary tint when pressed. */}
               {typeFilter === "all" && (
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground">Log as:</span>
@@ -2005,18 +2025,18 @@ export function LedgerWorkspace({
                       }
                     }}
                     spacing={0}
-                    className="rounded-lg bg-muted p-0.5 dark:bg-background"
+                    className="gap-1"
                     aria-label="Log entry type"
                   >
                     <ToggleGroupItem
                       value="income"
-                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-income"
+                      className="h-7 rounded-md border-0 px-2 text-xs font-normal text-muted-foreground aria-pressed:font-medium aria-pressed:text-primary"
                     >
                       Income <span className="marathi-cue ml-1">{tableIncomeMarathi}</span>
                     </ToggleGroupItem>
                     <ToggleGroupItem
                       value="expense"
-                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                      className="h-7 rounded-md border-0 px-2 text-xs font-normal text-muted-foreground aria-pressed:font-medium aria-pressed:text-primary"
                     >
                       Expense <span className="marathi-cue ml-1">{tableExpenseMarathi}</span>
                     </ToggleGroupItem>

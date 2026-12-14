@@ -357,6 +357,68 @@ test.describe("cashbook desktop", () => {
     await expect(page).toHaveScreenshot("cashbook-table-dark.png");
   });
 
+  // Hard geometry, not a screenshot: the credit band's order figures must end
+  // on the same x as the band's own `Credit given today` total. A 2% snapshot
+  // tolerance let a 56–64px inset survive a whole review round, so this stays
+  // an exact expectation.
+  test("credit band figures share the band total's right edge", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    const band = page.getByRole("group", { name: "Credit given today" });
+    await expect(band).toBeVisible();
+    const label = band.getByText(/Credit given today/).first();
+    await expect(label).toBeVisible();
+
+    const total = band
+      .locator("span.num-tabular")
+      .filter({ visible: true })
+      .first();
+    await expect(total).toHaveText(/750/);
+
+    const link = band
+      .getByRole("button", { name: "Open Khata →" })
+      .filter({ visible: true })
+      .first();
+    await expect(link).toBeVisible();
+    const cluster = link.locator("xpath=..");
+    const rowAmount = cluster
+      .locator("span.num-tabular")
+      .filter({ visible: true })
+      .last();
+    await expect(rowAmount).toHaveText(/480/);
+
+    const [totalBox, rowBox, linkBox] = await Promise.all([
+      total.boundingBox(),
+      rowAmount.boundingBox(),
+      link.boundingBox(),
+    ]);
+    expect(totalBox).not.toBeNull();
+    expect(rowBox).not.toBeNull();
+    expect(linkBox).not.toBeNull();
+
+    // The slot is reserved BEFORE the link, so the amount — not the empty slot —
+    // holds the right edge: identical to the band total within 1px.
+    const totalRight = totalBox!.x + totalBox!.width;
+    const rowRight = rowBox!.x + rowBox!.width;
+    expect(Math.abs(totalRight - rowRight)).toBeLessThanOrEqual(1);
+
+    // And the figure is what closes the row: the slot no longer sits between the
+    // link and the amount, so the link keeps its own ~8px gap left of the figure
+    // instead of 56+16px of empty amber.
+    expect(rowBox!.x - (linkBox!.x + linkBox!.width)).toBeLessThanOrEqual(12);
+
+    // The hover trash lives in the void LEFT of the link, never over the figure.
+    const trash = band
+      .getByRole("button", { name: /Delete credit order for/ })
+      .first();
+    const trashBox = await trash.boundingBox();
+    expect(trashBox).not.toBeNull();
+    expect(trashBox!.x + trashBox!.width).toBeLessThanOrEqual(linkBox!.x);
+  });
+
   test("narrow desktop: hero pill wraps, no orphan filter divider", async ({
     page,
   }) => {
@@ -406,6 +468,64 @@ test.describe("cashbook desktop", () => {
     await page.setViewportSize({ width: 768, height: 900 });
     await settle(page);
     await expect(page.locator("span.h-4.w-px").first()).toBeHidden();
+  });
+
+  // Escape is the only way out of an edit row that must never write: the push
+  // route stays aborted for the whole file, and this asserts it is never even
+  // called.
+  test("nested edit row keeps the read indent and Escape writes nothing", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    let pushCalls = 0;
+    page.on("request", (request) => {
+      if (request.url().includes("/api/sync/push")) pushCalls += 1;
+    });
+
+    const groupHeader = incomeColumn(page)
+      .locator("button[aria-expanded]")
+      .filter({ hasText: "Suruchi Sweets" })
+      .first();
+    await groupHeader.click();
+    await expect(groupHeader).toHaveAttribute("aria-expanded", "true");
+
+    // The nested child that carries the note, so the group header li — whose
+    // subtree also contains the child — cannot be matched by accident.
+    const childRow = incomeColumn(page)
+      .getByText("evening", { exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(childRow).toBeVisible();
+
+    const labelBox = await childRow
+      .getByText("Suruchi Sweets", { exact: true })
+      .boundingBox();
+    expect(labelBox).not.toBeNull();
+
+    await childRow.hover();
+    await childRow
+      .getByRole("button", { name: "Edit Suruchi Sweets" })
+      .click();
+
+    const editRow = incomeColumn(page)
+      .locator("li")
+      .filter({ has: page.getByRole("button", { name: "Save entry" }) })
+      .first();
+    await expect(editRow).toBeVisible();
+
+    const editInput = editRow.locator("input").first();
+    const inputBox = await editInput.boundingBox();
+    expect(inputBox).not.toBeNull();
+
+    // The edit row is the same child at the same depth: its first field starts
+    // where the read row's label started, not 8px inboard and not on the rail.
+    expect(Math.abs(inputBox!.x - labelBox!.x)).toBeLessThanOrEqual(1);
+
+    await editInput.press("Escape");
+    await expect(editRow).toHaveCount(0);
+    await expect(childRow).toBeVisible();
+    expect(pushCalls).toBe(0);
   });
 
   test("cash filter keeps its own row cue and resets on a day change", async ({
@@ -505,6 +625,39 @@ test.describe("cashbook mobile", () => {
     await expect(page.getByRole("group", { name: "Ledger layout view" })).toBeHidden();
     await expect(modeFilter(page)).toBeVisible();
 
+    // A phone leaf figure must share its right edge with the group subtotal
+    // above it and the TOTAL footer below: the action pair sits LEFT of the
+    // figure at every width instead of pushing it 72px inboard.
+    const rightEdges = await page.evaluate(() => {
+      const column = document.querySelector(
+        'section[aria-label="Income ledger column"]'
+      )!;
+      const edge = (root: Element | undefined) => {
+        const figures = root
+          ? [...root.querySelectorAll("span.num-tabular")]
+          : [];
+        const figure = figures[figures.length - 1];
+        return figure ? figure.getBoundingClientRect().right : null;
+      };
+      const leafRow = [...column.querySelectorAll("li")].find((element) =>
+        element.textContent?.includes("Khedekar")
+      );
+      const groupRow = [...column.querySelectorAll("button[aria-expanded]")].find(
+        (element) => element.textContent?.includes("Suruchi")
+      );
+      const footer = [...column.querySelectorAll("div")]
+        .filter((element) => element.textContent?.startsWith("Total"))
+        .pop();
+      return { leaf: edge(leafRow), group: edge(groupRow), footer: edge(footer) };
+    });
+    expect(rightEdges.leaf).not.toBeNull();
+    expect(rightEdges.group).not.toBeNull();
+    expect(rightEdges.footer).not.toBeNull();
+    expect(Math.abs(rightEdges.leaf! - rightEdges.group!)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rightEdges.leaf! - rightEdges.footer!)).toBeLessThanOrEqual(
+      1
+    );
+
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-mobile-dark.png");
   });
@@ -521,6 +674,39 @@ test.describe("cashbook mobile", () => {
 
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-mobile-light.png");
+  });
+
+  // The phone keeps the table's inline 32px touch targets: the actions may
+  // fade in on desktop, but at 375 they must be full-size and the sheet must
+  // never widen the document.
+  test("mobile table keeps 32px row actions and no overflow", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    await page.getByRole("tab", { name: "Table" }).click();
+    await expect(page.getByRole("table")).toBeVisible();
+
+    const row = page.getByRole("row").filter({ hasText: "Dal" }).first();
+    await expect(row).toBeVisible();
+
+    const actions = row.getByRole("button", { name: /^(Edit|Delete) Dal$/ });
+    await expect(actions).toHaveCount(2);
+    for (const box of await actions.evaluateAll((elements) =>
+      elements.map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      })
+    )) {
+      expect(box.width).toBeGreaterThanOrEqual(32);
+      expect(box.height).toBeGreaterThanOrEqual(32);
+    }
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 
   test("mobile cash scope keeps its cue and never overflows", async ({
