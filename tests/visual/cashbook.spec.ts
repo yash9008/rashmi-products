@@ -297,6 +297,21 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+/**
+ * Read a rendered rupee figure (`₹300`, `+₹1,485`, `−₹1,185`) back into a
+ * number, so a card's semantics can be asserted from its own text instead of
+ * from a PNG diff.
+ */
+function rupees(text: string): number {
+  const compact = text.replace(/[\s\u00a0]/g, "");
+  const match = /([−+-]?)₹([\d,]+)(?:\.(\d+))?/.exec(compact);
+  if (!match) throw new Error(`No rupee figure in ${JSON.stringify(text)}`);
+  const sign = match[1] === "−" || match[1] === "-" ? -1 : 1;
+  const whole = Number(match[2].replace(/,/g, ""));
+  const fraction = match[3] ? Number(`0.${match[3]}`) : 0;
+  return sign * (whole + fraction);
+}
+
 /* -------------------------------- tests --------------------------------- */
 
 test.describe("cashbook desktop", () => {
@@ -322,6 +337,37 @@ test.describe("cashbook desktop", () => {
       );
     expect(composerTops).toHaveLength(2);
     expect(Math.abs(composerTops[0] - composerTops[1])).toBeLessThanOrEqual(1);
+
+    /**
+     * The `Day net` sub-line carries the two channels' own NETS, not the gross
+     * legend it used to repeat: cash 5,240−4,940 = ₹300, upi 1,635−450 =
+     * ₹1,185. Asserted from the rendered text because a screenshot cannot tell
+     * a revert to the old gross figures from an intended edit — both are just
+     * another approvable PNG diff.
+     */
+    const dayNetLabel = page
+      .getByText("Today’s net", { exact: true })
+      .filter({ visible: true });
+    await expect(dayNetLabel).toHaveCount(1);
+    const dayNetCard = dayNetLabel.locator("xpath=..");
+    const dayNetText = (
+      (await dayNetCard.locator("xpath=./span[last()]").textContent()) ?? ""
+    )
+      .replace(/\s+/g, " ")
+      .trim();
+    expect(dayNetText).toBe("Cash ₹300 · UPI ₹1,185");
+    const channelFigures = dayNetText.match(/[−+-]?₹[\d,]+/g) ?? [];
+    expect(channelFigures).toHaveLength(2);
+    const [cashNet, upiNet] = channelFigures.map(rupees);
+    expect(cashNet).toBe(300);
+    expect(upiNet).toBe(1185);
+    // ...and the pair is the card's own hero, so the sub-line can never drift
+    // away from the arithmetic printed above it.
+    const dayNetHero = rupees(
+      (await dayNetCard.locator("xpath=./span[2]").textContent()) ?? ""
+    );
+    expect(cashNet + upiNet).toBe(dayNetHero);
+    expect(dayNetHero).toBe(1485);
 
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-desktop-dark.png");
@@ -496,6 +542,12 @@ test.describe("cashbook desktop", () => {
     expect(
       Math.abs(narrowComposerTops[0] - narrowComposerTops[1])
     ).toBeLessThanOrEqual(1);
+
+    // The restored `lg` two-line band was geometry-asserted but never rendered
+    // into a baseline, so this round's one recovered state had no visual lock.
+    await parkMouse(page);
+    await settle(page);
+    await expect(page).toHaveScreenshot("cashbook-desktop-lg-dark.png");
   });
 
   test("table view reserves the row action slot", async ({ page }) => {

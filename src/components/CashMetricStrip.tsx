@@ -55,6 +55,13 @@ function SplitStack({ cash, upi }: { cash: string; upi: string }) {
   return (
     <span className="num-tabular flex flex-col gap-0.5 text-[10px] leading-tight text-muted-foreground">
       <span className="tracking-[-0.01em] whitespace-nowrap">{cash}</span>
+      {/*
+       * JSX drops the newline between the two stacked spans, so their text ran
+       * together as `Cash ₹300UPI ₹1,185`. The middot is screen-reader only and
+       * is out of flow (`.sr-only` is absolutely positioned), so the card keeps
+       * its two-line layout and gains `Cash ₹300 · UPI ₹1,185` as its name.
+       */}
+      <span className="sr-only"> · </span>
       <span className="tracking-[-0.01em] whitespace-nowrap">{upi}</span>
     </span>
   );
