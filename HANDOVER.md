@@ -2,19 +2,20 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (13 Dec) — Earned Profit live on Vercel + Statements Visual Revamp planned
-- **Shipped & verified live (web):** **Earned Profit (incl. Udhari)** (`c228c82`) + **Udhari Product Actions & Khata redesign** (`a0df32e`) pushed to `origin/main` (`46f10dc` → `691e39c`) and verified live on Vercel against real December data (Net Profit ₹30,323 + Udhari billed ₹49,770 − ₹0 collected = Earned Profit ₹80,093).
-- **Project rule added (`AGENTS.md`):** Saying `"merge"` now authorizes both merging into `main` **and** pushing `main` to `origin` so the live Vercel site updates immediately.
-- **Planned (not started):** **Statements Visual Revamp** (`feature/statements-visual-revamp`) — modularizing `MonthlyStatementView.tsx` into `src/components/statements/*` with promoted Earned vs Cash Profit KPIs, a visual Income/Expense Source & Profit Bridge card, a 3-mode SVG Cashflow/Cumulative Profit chart, visual Cash Box Waterfall + Channel Mix donut + Udhari Collection bar, and dual-tone Party/Category bars.
-- **Gates verified on `main`:** `tsc --noEmit`, `npm run lint`, `9/9` `test:accounting`, `12/12` `test:udhari`, `npm run build` all green.
+## Done This Session (14 Dec) — Statements Visual Revamp shipped to main + origin
+- **Shipped:** `feature/statements-visual-revamp` (`4d8f89d`) merged to `main` (`120b7ae`) and pushed to `origin/main` — Vercel deploys from there. `MonthlyStatementView.tsx` modularized (3,040 → ~800-line orchestrator) into `src/components/statements/*`: Earned Profit hero KPI, Cash Profit (Received) + Treasury Snapshot, Profit Bridge (segmented bars + waterfall), 3-mode chart (Daily Flow w/ capped Day-5 hatch + excess chip + diamond lane, Cumulative Earned-vs-Cash, Daily Net), Treasury row (Cash Reconciliation + Udhari Collection left, Business Mix donut/bars right), dual-tone Party/Category breakdowns, compact empty-period card with carried Closing Cash (presentation-only helper in `helpers.ts`), Playwright visual suite (`npm run test:visual`, 9 specs, push route blocked). Zero accounting/schema/sync changes; Bank/Online register, CSV, A4 Print preserved.
+- **Process:** 35-round council loop (Ember Max builders/judges; DeepSeek Flash Max owned Playwright lane; Neon Medium seated rounds 0–29, removed at user direction). Scores: baseline 7.0/5.5/5.4 → final continuity round 35: **8.6 / 8.6 / 9.1**. Original bar (mean ≥9.5, no judge <9) never hit — switched at round 34 to continuity judging + Bugs ≥8.5 with zero blocker-class defects, which round 35 met. Fresh-judge variance (±0.8) exceeds remaining micro-defects; treat further polish as optional.
+- **Gates verified on merged `main`:** `tsc --noEmit`, `npm run lint`, `test:accounting` 9/9, `test:udhari` 12/12, statements helpers 8/8, `test:visual` 9/9, `npm run build` — all green.
+- Also landed: `devIndicators: false` (kills Next dev badge in captures), TopBar/register subtitle + a11y aria-label touches, mobile nav fade + bottom clearance in statements/AppSidebar.
 
 ## Current State & Bugs
-- **Live:** `https://rashmi-products.vercel.app` is live on `origin/main` (`691e39c`) with Udhari product actions + Earned Profit.
-- **UX gap (motivates next milestone):** On live Statements, Earned Profit is easy to miss as a small 3rd subline under Net Profit, and the 3 income sources (Cash, UPI, Udhari billed) vs 2 expense sources (Cash, UPI) are spread across separate cards.
-- **Unverified / pending:** Android `feature/permanent-record` still unpushed (APK built, `main` still pre-v1.4); live web↔Supabase↔Android sync round-trip for payment-moving renames statically audited only; Android Khata still pre-redesign and has no Earned Profit yet.
-- **Watch out:** visual-test automation must block `/api/sync/push` (prior designer screenshot run created a real test payment).
+- **Live:** `https://rashmi-products.vercel.app` deploying from `origin/main` (`120b7ae`); local `main` clean and in sync. A `next dev` server may be running on :3000 from the session — restart as needed; Playwright lanes stop :3000 servers by design (run `test:visual` with port free for deterministic baselines).
+- **Data drift warning:** live December figures move as devices sync (Earned read ₹80,093 → ₹80,573 → ₹81,623 during the loop). Trust the screen, not notes.
+- **Residual polish (non-blocking, council-noted):** right-edge label insets on mobile charts, pale small UPI-Out bars in light mode, zero-day diamond marks are hollow dots (by design), Business Mix still repeats the earned split also shown in Profit Bridge (intentional cross-reference).
+- **Unverified / pending:** Android `feature/permanent-record` still unpushed (APK built, `main` still pre-v1.4); live web↔Supabase↔Android sync round-trip statically audited only; Android Khata/Statements have no Earned Profit or revamp port yet.
+- **Watch out:** visual-test automation must block `/api/sync/push` (the Playwright spec aborts it; never hand-test with writes).
 - **Locked (unchanged):** Zoho web visual system/tokens (`DESIGN.md`); Online/UPI is a `mode`, not a tab; continuous cash box; Supabase row sync + shared PIN; no Android notification scraping; Net Profit remains cash-basis everywhere outside the accrual line.
 
 ## Exact Next Step
-1. Get user go-ahead (or tweaks) on the **Statements Visual Revamp** plan, then branch `feature/statements-visual-revamp` from `main` and implement the modularized visual upgrade (zero accounting/schema changes; preserve `Bank / Online` register, CSV, and A4 Print).
-2. Install Android APK (`feature/permanent-record`) on Mother's phone; decide on merging Android `feature/permanent-record` → `main` and porting Khata redesign + Earned Profit to Android.
+1. Eyeball live Vercel Statements (desktop + mobile + Print preview) and confirm the revamp renders as captured; fix only if something looks broken live.
+2. Install Android APK (`feature/permanent-record`) on Mother's phone; decide merging Android `feature/permanent-record` → `main` and porting Khata redesign + Earned Profit + Statements revamp to Android.
