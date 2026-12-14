@@ -246,7 +246,7 @@ function ReconcileSheetInner({
             </div>
             <p className="text-xs text-muted-foreground">
               {cashBoxMode === "continuous"
-                ? "Today’s Net resets to ₹0 daily, while yesterday's Closing Cash carries forward continuously across months."
+                ? "Today’s Net resets to ₹0 daily, while yesterday’s Closing Cash carries forward continuously across months."
                 : cashBoxMode === "monthly-reset"
                   ? "Carries Closing Cash day-to-day within the month, and resets Opening Cash to ₹0 on the 1st of every month."
                   : "Both Today’s Net and Opening Cash start fresh from ₹0 every morning."}
