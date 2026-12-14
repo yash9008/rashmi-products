@@ -1452,7 +1452,10 @@ export function LedgerWorkspace({
                           strokeWidth={1.6}
                           aria-hidden="true"
                         />
-                        <span className="truncate font-normal text-foreground">
+                        <span
+                          title={group.displayName}
+                          className="truncate font-normal text-foreground"
+                        >
                           {group.displayName}
                         </span>
                         {!fixedMode && group.entries[0].mode === "upi" && (
@@ -2202,7 +2205,10 @@ export function LedgerWorkspace({
                                   strokeWidth={1.6}
                                   aria-hidden="true"
                                 />
-                                <span className="truncate font-normal text-foreground">
+                                <span
+                                  title={group.displayName || fallback}
+                                  className="truncate font-normal text-foreground"
+                                >
                                   {group.displayName || fallback}
                                 </span>
                                 <Badge

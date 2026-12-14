@@ -1178,8 +1178,141 @@ test.describe("cashbook desktop", () => {
     await expect(
       page.getByText("Drawer shortfall").filter({ visible: true })
     ).toBeVisible();
+    // In a shortfall the green pouch pill would contradict the red closing
+    // figure, so it must be gone from the DOM — not merely dimmed or hidden.
+    // The 2% baseline tolerance alone could not catch it coming back.
+    await expect(page.getByText("Cash for box")).toHaveCount(0);
+    // ...and the hero's own closing figure carries the shortfall arithmetic:
+    // opening 0 + cash net 300 − deposit 6,000 = −5,700.
+    const heroCard = page
+      .locator(".metric-card")
+      .filter({ visible: true })
+      .filter({ hasText: "Closing cash" })
+      .first();
+    await expect(heroCard.locator("span.num-tabular").first()).toHaveText(
+      "−₹5,700"
+    );
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-shortfall-dark.png");
+  });
+
+  test("no-match search leaves one clear affordance outside the empty states", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    let pushCalls = 0;
+    page.on("request", (request) => {
+      if (request.url().includes("/api/sync/push")) pushCalls += 1;
+    });
+
+    await page
+      .locator('input[aria-label="Search ledger entries"]:visible')
+      .fill("zzz-no-such-party");
+    await settle(page);
+
+    // Exactly one clear affordance inside the ledger workspace: the search
+    // banner's `Clear search` button. (The search field's own X lives in the
+    // TopBar, outside `main`.)
+    const main = page.locator("main");
+    await expect(
+      main.getByRole("button", { name: "Clear search" })
+    ).toHaveCount(1);
+
+    // Each visible column renders its heading and hint with no clear button of
+    // its own — the duplicate per-column buttons stayed gone.
+    for (const label of ["Income ledger column", "Expenses ledger column"]) {
+      const column = page.locator(`section[aria-label="${label}"]:visible`);
+      await expect(column.getByText("No matching entries")).toBeVisible();
+      await expect(
+        column.getByText("Clear the active search or payment mode filter.")
+      ).toBeVisible();
+      await expect(
+        column.getByRole("button", { name: /clear/i })
+      ).toHaveCount(0);
+    }
+
+    expect(pushCalls).toBe(0);
+  });
+
+  test("table distinguishes a blank day from a filtered empty result", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    let pushCalls = 0;
+    page.on("request", (request) => {
+      if (request.url().includes("/api/sync/push")) pushCalls += 1;
+    });
+
+    const tableView = page
+      .getByRole("group", { name: "Ledger layout view" })
+      .getByRole("button", { name: "Table" });
+    await tableView.click();
+    await expect(page.getByRole("table")).toBeVisible();
+
+    // Step back to 11 Dec — a day with no entries in the mocked pull.
+    await page.getByRole("button", { name: "Previous day" }).click();
+    await page.getByRole("button", { name: "Previous day" }).click();
+    await expect(
+      page.getByRole("heading", { name: /Fri, 11 Dec 2026/ })
+    ).toBeVisible();
+    await expect(
+      page.getByText("No entries logged for this day yet")
+    ).toBeVisible();
+    await expect(
+      page.getByText("Use the quick-add bar above to log a new transaction.")
+    ).toBeVisible();
+    await expect(
+      page.getByText("No ledger entries match the current filters")
+    ).toHaveCount(0);
+
+    // Back to 13 Dec: a filtered table (no-match search) keeps the filter
+    // wording instead of claiming the day itself is blank.
+    await page.getByRole("button", { name: "Next day" }).click();
+    await page.getByRole("button", { name: "Next day" }).click();
+    await expect(
+      page.getByRole("heading", { name: /Today · 13 Dec/ })
+    ).toBeVisible();
+    if ((await page.getByRole("table").count()) === 0) {
+      await tableView.click();
+    }
+    await page
+      .locator('input[aria-label="Search ledger entries"]:visible')
+      .fill("zzz-no-such-party");
+    await expect(
+      page.getByText("No ledger entries match the current filters")
+    ).toBeVisible();
+    await expect(
+      page.getByText("No entries logged for this day yet")
+    ).toHaveCount(0);
+
+    expect(pushCalls).toBe(0);
+  });
+
+  test("truncated leaf party exposes its full name as a title at 1024", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    const party = incomeColumn(page)
+      .locator("span[title]")
+      .filter({ hasText: "Khedekar Caterers (Gokhale Nagar)" })
+      .filter({ visible: true });
+    await expect(party).toHaveCount(1);
+    await expect(party).toHaveAttribute(
+      "title",
+      "Khedekar Caterers (Gokhale Nagar)"
+    );
+    // The title only does useful work while the name is actually clipped.
+    const metrics = await party.evaluate((element) => ({
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    }));
+    expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
   });
 });
 
