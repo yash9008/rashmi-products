@@ -159,6 +159,10 @@ function QuickAddComposer({
     isIncome && fixedMode !== "upi" && onOpenUdhariDrawer
   );
   const hasQuickPickRow = quickPickOptions.length > 0 || hasUdhariTrigger;
+  // Cashbook pills ride inline (no-chip variant) or on the quick-pick row
+  // below the bar; in the fixed-mode register they sit inline in the bar as
+  // a static third flex item between Amount and Add (symmetric columns).
+  const pillsInline = !hasQuickPickRow || fixedMode === "upi";
 
   const isSmUp = useIsSmUp();
   // A clipped placeholder is never a real hint, so below `sm` the bar carries
@@ -171,8 +175,73 @@ function QuickAddComposer({
       ? "Expense label"
       : "Label";
 
+  // The + Note / Udhari pills: below the bar beside quick picks when chips
+  // exist; inline INSIDE the bar when there are no chips, so the pill never
+  // sits orphaned on its own row (e.g. the UPI register's income column).
+  const noteAndUdhariPills = (
+          <div
+      className={cn(
+              "flex shrink-0 items-center gap-2 sm:justify-end sm:gap-1.5",
+              // Mobile stacks (flex-col): spread full-width. On sm+ rows the
+              // wrapper must hug its pills — w-full + shrink-0 squeezed the
+              // quick-pick chips to zero width beside it.
+              hasQuickPickRow
+                ? "w-full justify-between sm:w-auto"
+                : "ml-auto justify-end"
+            )}
+          >
+            {/* Same bordered pill as `+ Udhari` beside it — a chrome-less text
+                button next to a bordered pill read as two classes of action. */}
+            <button
+              type="button"
+              aria-pressed={showNote}
+              onClick={() => setShowNote((prev) => !prev)}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
+                showNote
+                  ? "border-primary bg-primary-soft font-medium text-primary"
+                  : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+              )}
+            >
+              <StickyNote className="size-3" strokeWidth={1.6} />
+              <span>{showNote ? "Hide note" : "+ Note"}</span>
+            </button>
+
+            {hasUdhariTrigger && onOpenUdhariDrawer && (
+              <button
+                type="button"
+                onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
+              >
+                <Plus className="size-3" strokeWidth={1.75} />
+                <span>Udhari</span>
+              </button>
+            )}
+          </div>
+  );
+
+  const quickPickChips = quickPickOptions.map((chip) => {
+    const active = party.trim().toLowerCase() === chip.toLowerCase();
+    return (
+      <button
+        key={chip}
+        type="button"
+        onClick={() => selectSuggestion(chip)}
+        className={cn(
+          "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
+          active
+            ? "border-primary bg-primary-soft text-primary"
+            : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+        )}
+      >
+        {chip}
+      </button>
+    );
+  });
+
   return (
-    <div className="border-b border-border bg-surface-warm px-4 py-3 sm:px-5">
+    <>
+      <div className="border-b border-border bg-surface-warm px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2">
         {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | [inline Note when no chips] | Zoho Blue Add) */}
         <div
@@ -302,10 +371,20 @@ function QuickAddComposer({
               digits), so the value ends at the field's right edge and the symbol
               stays beside it. Narrower below `sm` so the party field keeps a
               readable placeholder on a 320px phone. */}
-          <label className="flex w-20 shrink-0 cursor-text items-center justify-end gap-1 border-l border-border pr-2.5 pl-2 sm:w-32">
+          <label
+            className={cn(
+              "flex shrink-0 cursor-text items-center justify-end gap-1 border-l border-border pr-2.5 pl-2 sm:w-32",
+              fixedMode ? "w-24" : "w-20"
+            )}
+          >
             <span
               aria-hidden="true"
-              className="text-xs font-medium text-muted-foreground/80"
+              className={cn(
+                "text-xs font-medium",
+                // Empty amount reads as placeholder: ₹ keeps the same muted
+                // tone as the placeholder beside it.
+                amountRaw ? "text-muted-foreground/80" : "text-muted-foreground"
+              )}
             >
               ₹
             </span>
@@ -327,12 +406,18 @@ function QuickAddComposer({
                   commit();
                 }
               }}
-              placeholder="0"
+              placeholder={fixedMode ? "Amount" : "0"}
               aria-label={isIncome ? "Income amount" : "Expense amount"}
-              style={{ width: `${amountRaw.length || 1}ch` }}
+              style={{ width: `${amountRaw.length || (fixedMode ? 6 : 1)}ch` }}
               className="num-tabular h-full min-w-0 bg-transparent text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
             />
           </label>
+
+          {pillsInline && (
+            <div className="flex shrink-0 items-center border-l border-border px-1.5">
+              {noteAndUdhariPills}
+            </div>
+          )}
 
           {/* Primary Zoho Blue Add CTA attached cleanly */}
           <button
@@ -349,66 +434,17 @@ function QuickAddComposer({
             affordance in every variant — it used to be a bare sticky-note
             glyph in the no-chip variant, which read as a different action. It
             is tabbable, so a visible control is never skipped by Tab. */}
+        {hasQuickPickRow && fixedMode !== "upi" && (
         <div className="flex flex-col gap-2 sm:min-h-[26px] sm:flex-row sm:items-center sm:justify-between">
           {quickPickOptions.length > 0 && (
             <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]">
-              {quickPickOptions.map((chip) => {
-                const active =
-                  party.trim().toLowerCase() === chip.toLowerCase();
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => selectSuggestion(chip)}
-                    className={cn(
-                      "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
-                      active
-                        ? "border-primary bg-primary-soft text-primary"
-                        : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
-                    )}
-                  >
-                    {chip}
-                  </button>
-                );
-              })}
+              {quickPickChips}
             </div>
           )}
 
-          <div
-            className={cn(
-              "flex shrink-0 items-center gap-2 sm:justify-end sm:gap-1.5",
-              hasQuickPickRow ? "w-full justify-between" : "ml-auto justify-end"
-            )}
-          >
-            {/* Same bordered pill as `+ Udhari` beside it — a chrome-less text
-                button next to a bordered pill read as two classes of action. */}
-            <button
-              type="button"
-              aria-pressed={showNote}
-              onClick={() => setShowNote((prev) => !prev)}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
-                showNote
-                  ? "border-primary bg-primary-soft font-medium text-primary"
-                  : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
-              )}
-            >
-              <StickyNote className="size-3" strokeWidth={1.6} />
-              <span>{showNote ? "Hide note" : "+ Note"}</span>
-            </button>
-
-            {hasUdhariTrigger && onOpenUdhariDrawer && (
-              <button
-                type="button"
-                onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
-              >
-                <Plus className="size-3" strokeWidth={1.75} />
-                <span>Udhari</span>
-              </button>
-            )}
-          </div>
+          {!pillsInline && noteAndUdhariPills}
         </div>
+        )}
 
         {showNote && (
           <Input
@@ -443,7 +479,24 @@ function QuickAddComposer({
           </div>
         )}
       </div>
-    </div>
+      </div>
+
+      {/* Fixed-mode register: quick picks live at the TOP OF THE BODY, below
+          the composer divider — both columns' header zones are then
+          identical (title band + composer only), so dividers align. */}
+      {fixedMode === "upi" && quickPickOptions.length > 0 && (
+        <div className="px-4 pt-2 sm:px-5">
+          <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
+            Quick add
+          </span>
+        </div>
+      )}
+      {fixedMode === "upi" && quickPickOptions.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-5">
+          {quickPickChips}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -933,7 +986,12 @@ export function LedgerWorkspace({
     return (
       <section
         aria-label={isIncome ? "Income ledger column" : "Expenses ledger column"}
-        className="flex flex-col bg-card max-lg:min-h-0 lg:min-h-[280px] lg:flex-1"
+        className={cn(
+        "flex flex-col overflow-hidden bg-card max-lg:min-h-0 lg:flex-1",
+        // An empty column hugs its content instead of stretching to a
+        // 280px void beside a populated sibling column.
+        columnEntries.length > 0 && "lg:min-h-[280px]"
+      )}
       >
         {/* Crisp accounting column header band — accent rule, uppercase title, Devanagari cue, count */}
         <div
@@ -947,8 +1005,13 @@ export function LedgerWorkspace({
             <h2 className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
               {columnHeading}
             </h2>
+            <span aria-hidden="true" className="text-[11px] text-muted-foreground">
+              ·
+            </span>
             <span className="marathi-cue text-[11px] text-muted-foreground">
-              {columnMarathi}
+              {/* Heading already names the channel ("UPI INCOME") — the cue
+                  carries only the Marathi word ("जमा"), never "UPI जमा". */}
+              {columnMarathi.replace(/^UPI\s+/, "")}
             </span>
           </div>
           <span className="num-tabular text-[11px] font-normal text-muted-foreground">
@@ -971,7 +1034,7 @@ export function LedgerWorkspace({
 
         <div className="flex-1 overflow-y-auto">
           {columnEntries.length === 0 ? (
-            <div className="flex h-full min-h-36 flex-col items-center justify-center gap-1 px-4 py-8 text-center">
+            <div className="flex flex-col items-center justify-center gap-1 px-4 py-6 text-center">
               <p className="text-sm font-medium text-foreground">
                 {hasFilter
                   ? "No matching entries"

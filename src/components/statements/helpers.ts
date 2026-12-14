@@ -1,0 +1,460 @@
+import type {
+  DayRecord,
+  DaySummary,
+  GroupedTotal,
+  MonthlyStatement,
+  UdhariOrder,
+} from "@/types/ledger";
+
+/**
+ * Shared types + pure derived-series helpers for the Statements surface.
+ * Everything here is presentation math over fields the statement already
+ * carries — no accounting rules live in this file (see
+ * `src/lib/accounting.ts` `buildStatementRange`).
+ */
+
+export type ChannelScope = "all" | "cash" | "upi";
+export type StatementChartMode = "flow" | "cumulative" | "dailyNet";
+export type TableFilter = "recorded" | "all" | "exceptions";
+
+export const BREAKDOWN_LIMIT = 6;
+
+/** UPI-Out fill shared by Daily Flow stack, legend, KPI micro-bar and
+ *  expense breakdown segments (identical in both themes, everywhere). */
+export const UPI_OUT_SEGMENT_CLASS = "border border-expense bg-expense/85 dark:bg-expense/40";
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/* ------------------------- Scoped day figures ------------------------- */
+/* Verbatim semantics from the former MonthlyStatementView helpers. */
+
+export function scopedIncome(day: DaySummary, scope: ChannelScope): number {
+  if (scope === "cash") return day.cashIncome;
+  if (scope === "upi") return day.upiIncome;
+  return day.totalIncome;
+}
+
+export function scopedExpenses(day: DaySummary, scope: ChannelScope): number {
+  if (scope === "cash") return day.cashExpenses;
+  if (scope === "upi") return day.upiExpenses;
+  return day.totalExpenses;
+}
+
+export function scopedNet(day: DaySummary, scope: ChannelScope): number {
+  if (scope === "cash") return day.cashDayNet;
+  if (scope === "upi") return day.upiNet;
+  return day.dayNet;
+}
+
+export function scopedEntryCount(
+  day: DaySummary,
+  scope: ChannelScope
+): number {
+  if (scope === "cash") return day.cashIncomeCount + day.cashExpenseCount;
+  if (scope === "upi") return day.upiIncomeCount + day.upiExpenseCount;
+  return day.incomeCount + day.expenseCount;
+}
+
+export function dayHasRecordedRow(day: DaySummary): boolean {
+  return (
+    day.incomeCount > 0 ||
+    day.expenseCount > 0 ||
+    day.cashAdded > 0 ||
+    day.cashDeposited > 0 ||
+    day.openingSource === "manual" ||
+    day.actualCashCount !== null
+  );
+}
+
+export function dayIsException(day: DaySummary): boolean {
+  return (
+    (day.countVariance !== null && day.countVariance !== 0) ||
+    day.hasCashShortfall ||
+    day.cashAdded > 0 ||
+    day.dayNet < 0
+  );
+}
+
+/** Period totals for one channel scope (former parent `scoped` memo). */
+export function scopedTotals(
+  statement: MonthlyStatement,
+  scope: ChannelScope
+): { inflow: number; outflow: number; net: number; activeDays: number } {
+  if (scope === "cash") {
+    return {
+      inflow: statement.cashIncome,
+      outflow: statement.cashExpenses,
+      net: statement.cashNet,
+      activeDays: statement.days.filter(
+        (d) => d.cashIncomeCount + d.cashExpenseCount > 0
+      ).length,
+    };
+  }
+  if (scope === "upi") {
+    return {
+      inflow: statement.upiIncome,
+      outflow: statement.upiExpenses,
+      net: statement.upiNet,
+      activeDays: statement.days.filter(
+        (d) => d.upiIncomeCount + d.upiExpenseCount > 0
+      ).length,
+    };
+  }
+  return {
+    inflow: statement.totalIncome,
+    outflow: statement.totalExpenses,
+    net: statement.netProfit,
+    activeDays: statement.activeDaysCount,
+  };
+}
+
+/* ------------------------------ Breakdowns ----------------------------- */
+
+export function channelLabel(row: GroupedTotal, scope: ChannelScope): string {
+  if (scope === "cash") return "Cash";
+  if (scope === "upi") return "UPI";
+  if (row.cashTotal > 0 && row.upiTotal > 0) return "Cash + UPI";
+  if (row.upiTotal > 0) return "UPI";
+  return "Cash";
+}
+
+export function scopedBreakdown(
+  rows: GroupedTotal[],
+  scope: ChannelScope,
+  total: number
+): GroupedTotal[] {
+  const projected =
+    scope === "all"
+      ? rows
+      : rows
+          .map((row) => ({
+            ...row,
+            total: scope === "cash" ? row.cashTotal : row.upiTotal,
+          }))
+          .filter((row) => row.total > 0);
+
+  return projected
+    .map((row) => ({
+      ...row,
+      // True 1-decimal rounding (may sum to 99.9/100.1 — footnoted in UI).
+      sharePercent:
+        total > 0 ? Math.round((row.total / total) * 1000) / 10 : 0,
+    }))
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+
+/* --------------------------- Udhari activity --------------------------- */
+
+/** True when the period moved any Udhari money in either direction. */
+export function hasUdhariActivity(
+  statement: Pick<
+    MonthlyStatement,
+    "udhariBilledThisMonth" | "linkedUdhariCollectedThisMonth"
+  >
+): boolean {
+  return (
+    statement.udhariBilledThisMonth > 0 ||
+    statement.linkedUdhariCollectedThisMonth > 0
+  );
+}
+
+/** Billed amount per calendar date, from the orders prop. */
+export function buildBilledByDate(
+  orders: Array<Pick<UdhariOrder, "date" | "amount">>
+): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const order of orders) {
+    const amount = Number.isFinite(order.amount) ? order.amount : 0;
+    map.set(order.date, roundMoney((map.get(order.date) ?? 0) + amount));
+  }
+  return map;
+}
+
+export interface LinkedCollectedByDate {
+  total: number;
+  cash: number;
+  upi: number;
+}
+
+/**
+ * Linked Udhari collections per date, walked from the ledger entries —
+ * exactly the entries `earnedProfit` reverses (income entries carrying a
+ * `udhariPaymentId`), split by entry mode so the earned-income split below
+ * can subtract each channel's collections from its own income.
+ */
+export function buildLinkedByDate(
+  daysByDate: Record<string, Pick<DayRecord, "entries">>
+): Map<string, LinkedCollectedByDate> {
+  const map = new Map<string, LinkedCollectedByDate>();
+  for (const [date, record] of Object.entries(daysByDate)) {
+    let cash = 0;
+    let upi = 0;
+    for (const entry of record.entries) {
+      if (entry.type !== "income" || !entry.udhariPaymentId) continue;
+      const amount = Number.isFinite(entry.amount) ? entry.amount : 0;
+      if (entry.mode === "upi") upi += amount;
+      else cash += amount;
+    }
+    if (cash !== 0 || upi !== 0) {
+      map.set(date, {
+        cash: roundMoney(cash),
+        upi: roundMoney(upi),
+        total: roundMoney(cash + upi),
+      });
+    }
+  }
+  return map;
+}
+
+export interface EarnedIncomeSplit {
+  /** Cash income excluding linked Udhari collections. */
+  cash: number;
+  /** UPI income excluding linked Udhari collections. */
+  upi: number;
+  /** Udhari billed in the period. */
+  udhari: number;
+  /** Denominator for every share: the statement's `earnedIncome`. */
+  total: number;
+}
+
+/**
+ * Accrual-basis income split: cash + upi + udhari-billed = earnedIncome.
+ * Linked collections already sit inside cash/upi income, so each channel is
+ * reduced by the collections recorded through that channel before billed is
+ * added back — the same reversal `earnedProfit` performs, per channel.
+ */
+export function buildEarnedIncomeSplit(
+  statement: Pick<
+    MonthlyStatement,
+    | "startDate"
+    | "endDate"
+    | "cashIncome"
+    | "upiIncome"
+    | "earnedIncome"
+    | "udhariBilledThisMonth"
+  >,
+  daysByDate: Record<string, Pick<DayRecord, "entries">>
+): EarnedIncomeSplit {
+  const linkedByDate = buildLinkedByDate(daysByDate);
+  let linkedCash = 0;
+  let linkedUpi = 0;
+  for (const [date, linked] of linkedByDate) {
+    if (date < statement.startDate || date > statement.endDate) continue;
+    linkedCash += linked.cash;
+    linkedUpi += linked.upi;
+  }
+  // No clamping on the channel segments: cash + upi + billed reconstructs
+  // earnedIncome by construction. Display widths/shares guard negatives via
+  // `safeSharePercent` / `Math.max(0, …)` at the render sites.
+  return {
+    cash: roundMoney(statement.cashIncome - linkedCash),
+    upi: roundMoney(statement.upiIncome - linkedUpi),
+    udhari: Math.max(0, statement.udhariBilledThisMonth),
+    total: statement.earnedIncome,
+  };
+}
+
+/* ----------------------------- Profit bridge ---------------------------- */
+
+export interface ProfitBridgeModel {
+  cashProfit: number;
+  billed: number;
+  paidLinked: number;
+  earnedProfit: number;
+  hasUdhariActivity: boolean;
+}
+
+/**
+ * Cash → Earned waterfall inputs. `paidLinked` is the entry-walked linked
+ * collection (`linkedUdhariCollectedThisMonth`) — the amount `netProfit`
+ * already counted and `earnedProfit` reverses — never the payments-based
+ * `udhariCollectedThisMonth`.
+ */
+export function buildProfitBridge(
+  statement: Pick<
+    MonthlyStatement,
+    | "netProfit"
+    | "udhariBilledThisMonth"
+    | "linkedUdhariCollectedThisMonth"
+    | "earnedProfit"
+  >
+): ProfitBridgeModel {
+  return {
+    cashProfit: statement.netProfit,
+    billed: statement.udhariBilledThisMonth,
+    paidLinked: statement.linkedUdhariCollectedThisMonth,
+    earnedProfit: statement.earnedProfit,
+    hasUdhariActivity: hasUdhariActivity(statement),
+  };
+}
+
+/* ------------------------- Cumulative chart series ---------------------- */
+
+export interface CumulativePoint {
+  date: string;
+  /** Running scoped cash-basis net up to and including this day. */
+  cashCumulative: number;
+  /** Running accrual net (All Business only; `null` in Cash/UPI scope). */
+  earnedCumulative: number | null;
+  /** Scoped net of this single day. */
+  dayScopedNet: number;
+  /** Earned net of this single day (All Business only). */
+  dayEarnedNet: number | null;
+  /** Udhari billed on this day. */
+  billed: number;
+  /** Linked Udhari collected on this day. */
+  linkedCollected: number;
+}
+
+type CumulativeDay = Pick<DaySummary, "date" | "dayNet" | "cashDayNet" | "upiNet">;
+
+/**
+ * Per-day earned net = all-business `dayNet` (which already counts linked
+ * collections as income) − linked collections that day + billed that day.
+ * With no Udhari activity the earned series coincides with the cash series.
+ * Values are never clamped: a losing period accumulates below zero.
+ */
+export function buildCumulativeSeries(
+  days: CumulativeDay[],
+  daysByDate: Record<string, Pick<DayRecord, "entries">>,
+  udhariOrders: Array<Pick<UdhariOrder, "date" | "amount">>,
+  scope: ChannelScope
+): CumulativePoint[] {
+  const billedByDate = buildBilledByDate(udhariOrders);
+  const linkedByDate = buildLinkedByDate(daysByDate);
+  let cashRunning = 0;
+  let earnedRunning = 0;
+
+  return days.map((day) => {
+    const dayScopedNet =
+      scope === "cash"
+        ? day.cashDayNet
+        : scope === "upi"
+          ? day.upiNet
+          : day.dayNet;
+    cashRunning = roundMoney(cashRunning + dayScopedNet);
+
+    const billed = billedByDate.get(day.date) ?? 0;
+    const linkedCollected = linkedByDate.get(day.date)?.total ?? 0;
+    let dayEarnedNet: number | null = null;
+    let earnedCumulative: number | null = null;
+    if (scope === "all") {
+      dayEarnedNet = roundMoney(day.dayNet - linkedCollected + billed);
+      earnedRunning = roundMoney(earnedRunning + dayEarnedNet);
+      earnedCumulative = earnedRunning;
+    }
+
+    return {
+      date: day.date,
+      cashCumulative: cashRunning,
+      earnedCumulative,
+      dayScopedNet,
+      dayEarnedNet,
+      billed,
+      linkedCollected,
+    };
+  });
+}
+
+/* ------------------------------ Safe shares ----------------------------- */
+
+/**
+ * Presentation-only carried closing cash for a period with no recorded days:
+ * walks the recorded days before `periodStart` applying the same opening /
+ * float / deposit / actual-count chain `computeLedgerSummaries` uses, and
+ * returns the last effective closing cash. Returns `null` when no recorded
+ * day precedes the period, and `0` in daily-zero mode (every day re-zeros).
+ * Verified against `computeMonthlyStatement(...).closingCash` in tests.
+ */
+export function getCarriedClosingCash(
+  daysByDate: Record<string, Pick<DayRecord, "entries" | "openingCashOverride" | "cashAdded" | "cashDeposited" | "actualCashCount">>,
+  periodStart: string,
+  cashBoxMode: MonthlyStatement["cashBoxMode"]
+): number | null {
+  if (cashBoxMode === "daily-zero") return 0;
+  const dates = Object.keys(daysByDate)
+    .filter((date) => date < periodStart)
+    .sort();
+  if (dates.length === 0) return null;
+
+  let lastClosing: number | null = null;
+  let lastDate: string | null = null;
+  for (const date of dates) {
+    const record = daysByDate[date];
+    let opening = 0;
+    if (
+      record.openingCashOverride !== null &&
+      Number.isFinite(record.openingCashOverride)
+    ) {
+      opening = roundMoney(record.openingCashOverride);
+    } else if (cashBoxMode === "continuous" && lastClosing !== null) {
+      opening = roundMoney(lastClosing);
+    } else if (
+      cashBoxMode === "monthly-reset" &&
+      lastClosing !== null &&
+      lastDate !== null &&
+      lastDate.slice(0, 7) === date.slice(0, 7)
+    ) {
+      opening = roundMoney(lastClosing);
+    }
+
+    let cashIncome = 0;
+    let cashExpenses = 0;
+    for (const entry of record.entries) {
+      if (entry.mode !== "cash") continue;
+      const amt = Number.isFinite(entry.amount) ? entry.amount : 0;
+      if (entry.type === "income") cashIncome += amt;
+      else cashExpenses += amt;
+    }
+    const closing = roundMoney(
+      opening +
+        (Number.isFinite(record.cashAdded) ? record.cashAdded : 0) -
+        (Number.isFinite(record.cashDeposited) ? record.cashDeposited : 0) +
+        roundMoney(cashIncome) -
+        roundMoney(cashExpenses)
+    );
+    lastClosing =
+      record.actualCashCount !== null &&
+      Number.isFinite(record.actualCashCount)
+        ? roundMoney(record.actualCashCount)
+        : closing;
+    lastDate = date;
+  }
+  return lastClosing === null ? null : roundMoney(lastClosing);
+}
+
+/** Percentage share with a divide-by-zero / negative-total guard. */
+export function safeSharePercent(part: number, total: number): number {
+  if (!(total > 0)) return 0;
+  const value = Math.max(0, part) / total;
+  return Number.isFinite(value) ? value * 100 : 0;
+}
+
+export interface DonutShares {
+  cashPercent: number;
+  upiPercent: number;
+  udhariPercent: number;
+}
+
+/** Business-mix shares of `earnedIncome` (the split's `total`), true 1-decimal rounding. */
+export function buildDonutShares(split: EarnedIncomeSplit): DonutShares {
+  return {
+    cashPercent: safeSharePercent(split.cash, split.total),
+    upiPercent: safeSharePercent(split.upi, split.total),
+    udhariPercent: safeSharePercent(split.udhari, split.total),
+  };
+}
+
+/** Cash/UPI proportions inside one breakdown row (dual-tone bar). */
+export function buildDualToneShares(row: Pick<GroupedTotal, "cashTotal" | "upiTotal">): {
+  cashPercent: number;
+  upiPercent: number;
+} {
+  const total = row.cashTotal + row.upiTotal;
+  return {
+    cashPercent: safeSharePercent(row.cashTotal, total),
+    upiPercent: safeSharePercent(row.upiTotal, total),
+  };
+}

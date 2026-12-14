@@ -2134,6 +2134,8 @@ export default function DailyCashTallyPage() {
       <div className="flex min-w-0 flex-1 flex-col pb-24 md:pb-0 lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible print:pb-0">
         <TopBar
           activeView={activeView}
+          statementIsRegister={activeView === "statements" && statementTab === "bank"}
+          statementIsEmpty={activeStatement.activeDaysCount === 0}
           selectedDate={selectedDate}
           todayISO={todayISO}
           statementMode={statementMode}

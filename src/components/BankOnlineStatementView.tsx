@@ -75,6 +75,10 @@ interface BankOnlineStatementViewProps {
   /** Reports the day the register files to, so the page's global day chip can
    * follow the ledger instead of guessing. */
   onResolveDay?: (date: string) => void;
+  /** Month truth for the net banner's context line (the register is always
+   * All-scope): the UPI net must never read as a business-wide result. */
+  monthEarnedProfit?: number;
+  monthCashNet?: number;
   handlers: BankOnlineHandlers;
 }
 
@@ -119,6 +123,8 @@ export function BankOnlineStatementView({
   onSelectDay,
   onAddOnlineEntry,
   onResolveDay,
+  monthEarnedProfit,
+  monthCashNet,
   handlers,
 }: BankOnlineStatementViewProps) {
   // The register keeps its OWN search box. A query typed in the Cashbook must
@@ -181,6 +187,11 @@ export function BankOnlineStatementView({
       : totals.net < 0
         ? "text-expense"
         : "text-foreground";
+
+  const maxAbsDayNet = days.reduce(
+    (max, day) => Math.max(max, Math.abs(day.net)),
+    0
+  );
 
   // The most recent day with UPI activity is the one shown by default.
   const activeDay =
@@ -291,33 +302,32 @@ export function BankOnlineStatementView({
       {/* Month-scoped net strip — labelled with the month so it is visibly a
           month figure above a day-scoped ledger. Compact below `sm` so the
           first register row is reachable without scrolling past chrome. */}
-      <div className="metric-card relative overflow-hidden px-4 py-2.5 sm:py-3.5">
-        <span
-          className={cn(
-            "absolute inset-x-0 top-0 h-[2px]",
-            totals.net > 0
-              ? "bg-income"
-              : totals.net < 0
-                ? "bg-expense"
-                : "bg-muted-foreground/40"
-          )}
-          aria-hidden="true"
-        />
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <span className="metric-label">Online net · {monthName}</span>
+      <div className="metric-card px-4 py-2.5 sm:py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0">
+            <span className="metric-label">Online net · {monthName}</span>
+            <span className="num-tabular mt-0.5 block text-[11px] text-muted-foreground">
+              In {formatINR(totals.income)} · Out {formatINR(totals.expenses)}
+              {monthEarnedProfit !== undefined && monthCashNet !== undefined && (
+                <>
+                  {" · Month Earned "}
+                  {formatINR(monthEarnedProfit, { signed: true })}
+                  {" · Cash Net "}
+                  {formatINR(monthCashNet, { signed: true })}
+                </>
+              )}
+            </span>
+          </div>
           <CurrencyAmount
             value={totals.net}
             signed
             variant="hero"
             className={cn(
-              "text-[20px] leading-none font-semibold tracking-[-0.025em] sm:text-[30px]",
+              "text-[22px] leading-none font-semibold tracking-[-0.025em] sm:text-[26px]",
               netTone
             )}
           />
         </div>
-        <span className="num-tabular mt-0.5 block text-[11px] text-muted-foreground sm:mt-1.5">
-          In {formatINR(totals.income)} · Out {formatINR(totals.expenses)}
-        </span>
       </div>
 
       {/* Day strip — one chip per day that has UPI activity. Every day is
@@ -331,6 +341,12 @@ export function BankOnlineStatementView({
           >
             {days.map((day) => {
               const isActive = activeDay?.date === day.date;
+              // A day carrying most of the month's online net must outweigh
+              // trivial days at a glance — weight/size scale with magnitude.
+              const isMajor =
+                days.length > 1 &&
+                maxAbsDayNet > 0 &&
+                Math.abs(day.net) >= maxAbsDayNet * 0.5;
               return (
                 <button
                   key={day.date}
@@ -339,9 +355,14 @@ export function BankOnlineStatementView({
                   aria-pressed={isActive}
                   title={`${dayLabel(day.date)} · ${day.entryCount} ${day.entryCount === 1 ? "entry" : "entries"}`}
                   className={cn(
-                    "inline-flex min-h-8 shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-[11.5px] whitespace-nowrap transition-colors",
+                    "inline-flex shrink-0 items-center gap-2 rounded-full border whitespace-nowrap transition-colors",
+                    isMajor
+                      ? "min-h-9 border-foreground/40 px-3.5 py-1.5 text-[12px] font-bold"
+                      : "min-h-8 px-3 py-1 text-[11.5px]",
+                    // Selected keeps the green/red +/− amount semantics on a
+                    // soft tint — never white-on-blue washout.
                     isActive
-                      ? "border-primary bg-primary font-medium text-primary-foreground"
+                      ? "border-primary bg-primary-soft text-foreground"
                       : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
                   )}
                 >
@@ -353,13 +374,12 @@ export function BankOnlineStatementView({
                     signed
                     className={cn(
                       "num-tabular",
-                      isActive
-                        ? "text-primary-foreground"
-                        : day.net > 0
-                          ? "text-income"
-                          : day.net < 0
-                            ? "text-expense"
-                            : "text-muted-foreground"
+                      isMajor && "font-bold",
+                      day.net > 0
+                        ? "text-income"
+                        : day.net < 0
+                          ? "text-expense"
+                          : "text-muted-foreground"
                     )}
                   />
                 </button>

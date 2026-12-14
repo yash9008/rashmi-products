@@ -633,6 +633,13 @@ export function AppSidebar({
         </SheetContent>
       </Sheet>
 
+      {/* Fade rows passing under the mobile tab bar instead of a hard slice. */}
+      <div
+        aria-hidden="true"
+        className="no-print pointer-events-none fixed inset-x-0 z-30 h-6 bg-gradient-to-t from-background to-transparent print:hidden md:hidden"
+        style={{ bottom: "calc(3.5rem + env(safe-area-inset-bottom, 0px))" }}
+      />
+
       {/* Mobile Native Bottom Tab Bar (< 768px) */}
       <nav
         aria-label="Mobile navigation"
