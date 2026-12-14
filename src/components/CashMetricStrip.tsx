@@ -405,7 +405,7 @@ export function CashMetricStrip({
               <FlowArrow value={summary.dayNet} className="size-3 shrink-0" />
               <CurrencyAmount value={summary.dayNet} signed />
             </span>
-            <span className={cn(metricHelpClass, "mt-auto")}>
+            <span className={cn(metricHelpClass, "mt-auto text-[10px] leading-tight")}>
               {hasUpiActivity ? "Cash + UPI" : "Cash only"}
             </span>
           </div>

@@ -373,8 +373,33 @@ test.describe("cashbook desktop", () => {
       parseFloat(getComputedStyle(el).fontSize)
     );
     expect(labelBox?.height ?? 0).toBeLessThan(labelFont * 1.8);
-    // The wider pill belongs to the same card, never outside the viewport.
-    await expectNoHorizontalOverflow(page);
+    // The wider pill belongs to the same card. A document-level scrollWidth
+    // check cannot prove this: the root is `lg:overflow-hidden` and the column
+    // `overflow-y-auto`, so an escaping pill is simply clipped and the document
+    // never widens. Compare the two rects instead.
+    const pill = page
+      .locator('span[class*="rounded-full"]')
+      .filter({ hasText: "Cash for box" })
+      .filter({ visible: true })
+      .first();
+    await expect(pill).toBeVisible();
+    const heroCard = pill.locator(
+      'xpath=ancestor::div[contains(@class,"metric-card")][1]'
+    );
+    const [pillBox, heroBox] = await Promise.all([
+      pill.boundingBox(),
+      heroCard.boundingBox(),
+    ]);
+    expect(pillBox).not.toBeNull();
+    expect(heroBox).not.toBeNull();
+    expect(pillBox!.x).toBeGreaterThanOrEqual(heroBox!.x);
+    expect(pillBox!.y).toBeGreaterThanOrEqual(heroBox!.y);
+    expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
+      heroBox!.x + heroBox!.width
+    );
+    expect(pillBox!.y + pillBox!.height).toBeLessThanOrEqual(
+      heroBox!.y + heroBox!.height
+    );
 
     // 640–1023px: `Split | Table` is still folded into the card's own 3-tab bar,
     // so the rule that would separate it must not be left standing alone.
@@ -484,6 +509,20 @@ test.describe("cashbook mobile", () => {
     await expect(page).toHaveScreenshot("cashbook-mobile-dark.png");
   });
 
+  // The contract is Light AND Dark at 375: the quiet chips, the neutral
+  // Shop/Direct pill and the `primary-soft` UPI badge are all light-theme
+  // surfaces that the dark baseline can never prove.
+  test("mobile light", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoCashbook(page, "light", buildPull());
+
+    await expectNoHorizontalOverflow(page);
+    await expect(modeFilter(page)).toBeVisible();
+
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-mobile-light.png");
+  });
+
   test("mobile cash scope keeps its cue and never overflows", async ({
     page,
   }) => {
@@ -503,6 +542,15 @@ test.describe("cashbook mobile", () => {
     expect((await showAll.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
       24
     );
+
+    // The reset must actually re-scope the day: click it, then the cue is gone
+    // and the header's own `All` segment is the pressed one again. A dead
+    // reset would leave both exactly as they were.
+    await showAll.click();
+    await expect(page.getByText("Pouch only · Cash rows")).toHaveCount(0);
+    await expect(
+      modeFilter(page).getByRole("button", { name: "All", exact: true })
+    ).toHaveAttribute("aria-pressed", "true");
     await expectNoHorizontalOverflow(page);
   });
 });

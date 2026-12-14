@@ -1112,7 +1112,7 @@ export function LedgerWorkspace({
             className={cn(
               "flex flex-col gap-2 bg-surface-warm py-2.5 pr-4 sm:pr-5",
               nested
-                ? "border-l-2 border-border pl-8 sm:pl-10"
+                ? "ml-4 border-l-2 border-border pl-8 sm:pl-14"
                 : "pl-4 sm:pl-5"
             )}
           >
@@ -1519,7 +1519,12 @@ export function LedgerWorkspace({
           key={entry.id}
           className={cn("bg-surface-warm", nested && "bg-muted")}
         >
-          <TableCell className={cn("px-4 sm:px-5", nested && "pl-8 sm:pl-10")}>
+          <TableCell
+            className={cn(
+              "px-4 sm:px-5",
+              nested && "border-l-2 border-border pl-8 sm:pl-10"
+            )}
+          >
             <div className="flex flex-col gap-1.5">
               <Input
                 ref={editPartyRef}
@@ -1670,14 +1675,14 @@ export function LedgerWorkspace({
           {/* Same reserved action slot as the split rows: the figure never
               leaves its place on hover, so columns stay aligned row to row. */}
           <div className="flex items-center justify-end gap-1.5">
-            <div className="order-last flex items-center gap-0.5 sm:order-first sm:w-14 sm:justify-end sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+            <div className="order-last flex items-center gap-1 sm:order-first sm:w-14 sm:justify-end sm:gap-0.5 sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
               <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
                 aria-label={`Edit ${entry.party || fallback}`}
                 onClick={() => startEditing(entry)}
-                className="text-muted-foreground hover:text-foreground"
+                className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
               >
                 <Pencil strokeWidth={1.6} />
               </Button>
@@ -1687,7 +1692,7 @@ export function LedgerWorkspace({
                 variant="ghost"
                 aria-label={`Delete ${entry.party || fallback}`}
                 onClick={() => onDeleteEntry(entry.id)}
-                className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+                className="h-8 w-8 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
               >
                 <Trash2 strokeWidth={1.6} />
               </Button>
@@ -1776,12 +1781,10 @@ export function LedgerWorkspace({
                   >
                     Open Khata →
                   </button>
-                  <CurrencyAmount
-                    value={order.amount}
-                    className="hidden text-sm font-medium text-foreground sm:inline-flex"
-                  />
                   {/* Same reserved slot as a ledger row: the ₹ figure never
-                      blanks on hover, and the trash cannot sit over it. */}
+                      blanks on hover, and the trash cannot sit over it. The
+                      slot sits BEFORE the figure so the amount — not the empty
+                      slot — holds the band's right edge. */}
                   <div className="flex items-center justify-end sm:w-14 sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
                     <Button
                       type="button"
@@ -1794,6 +1797,10 @@ export function LedgerWorkspace({
                       <Trash2 strokeWidth={1.6} />
                     </Button>
                   </div>
+                  <CurrencyAmount
+                    value={order.amount}
+                    className="hidden text-sm font-medium text-foreground sm:inline-flex"
+                  />
                 </div>
               </div>
             </li>
