@@ -627,8 +627,17 @@ function QuickAddComposer({
             this row gets without shrinking the Party / Amount inputs above.
             (At 375 the composer's content box is ~309px and the two clusters
             need ~345px, so the pills still take a second line; that is honest
-            geometry, not a regression this row can fix on its own.) */}
-        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5">
+            geometry, not a regression this row can fix on its own.)
+
+            At `lg` (1024–1279) the column is ~330px wide: the income cluster
+            needs ~345px and wraps `+ Note` / `+ Udhari` onto a second line
+            (28 + 6 gap + 22.5 pill = 56.5px), while the expense row stays on
+            one 28px line. Both rows therefore reserve the wrapped height and
+            top-align their first line, so the quick picks and the first entry
+            rule sit on one Y across the two 50/50 columns instead of the income
+            list starting ~28px lower. From `xl` up both fit on one line and
+            the reservation is dropped. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:max-xl:min-h-[56.5px] lg:max-xl:items-start">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
             {!fixedMode && <PaymentModeToggle mode={mode} onChange={setMode} />}
             {!fixedMode && isIncome && (
@@ -652,9 +661,14 @@ function QuickAddComposer({
           {noteAndUdhariPills}
         </div>
 
-        {/* Quick picks — the only row below the meta row. */}
+        {/* Quick picks — the only row below the meta row. The rail only
+            overflows on a phone (309px for 493px of chips) and at `lg` (330px
+            for 445px), so the fade stays on exactly there. Dropping it from
+            `sm` up sliced the third chip mid-pill at 1024 with nothing telling
+            the owner the rail scrolls; the 640–1023 single column and `xl` both
+            fit their chips and keep a clean edge. */}
         {quickPickOptions.length > 0 && fixedMode !== "upi" && (
-          <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]">
+          <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:max-lg:[mask-image:none] xl:[mask-image:none]">
             {quickPickChips}
           </div>
         )}

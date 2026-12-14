@@ -320,6 +320,17 @@ function SidebarBody({
                 const isSelected = day.date === selectedDate;
                 const isToday = Boolean(todayISO) && day.date === todayISO;
                 const daySidebarNet = day.cashDayNet;
+                // The rail is ~200px wide and the net figure plus the UPI chip
+                // already claim most of it: `Sun, 13 Dec · Today` truncated to
+                // `Sun, 13 Dec · To…` on any day that carries the UPI marker.
+                // The suffix yields to the chip (the day is still named in the
+                // workspace heading) and the full label rides on the row's
+                // `title`, so `Today` is reachable instead of cut mid-word.
+                const hasUpiMarker =
+                  day.upiIncome > 0 || day.upiExpenses > 0;
+                const dayLabel = `${formatWeekdayShort(day.date)}${
+                  isToday ? " · Today" : ""
+                }`;
                 return (
                   <button
                     key={day.date}
@@ -336,16 +347,19 @@ function SidebarBody({
                         : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     )}
                   >
-                    <span className="truncate">
+                    <span
+                      className="truncate"
+                      title={isToday && hasUpiMarker ? dayLabel : undefined}
+                    >
                       {formatWeekdayShort(day.date)}
-                      {isToday ? " · Today" : ""}
+                      {isToday && !hasUpiMarker ? " · Today" : ""}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       {/* A day can carry a large online payment and still net
                           ₹0 cash (5 Dec: a ₹42,784 UPI supplier payment). The
                           cash figure stays the row's number, but the marker
                           stops that day reading as empty. */}
-                      {(day.upiIncome > 0 || day.upiExpenses > 0) && (
+                      {hasUpiMarker && (
                         <span
                           className="rounded-sm border border-sidebar-border px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
                           title={`UPI net ${formatINR(day.upiNet, { signed: true })}`}

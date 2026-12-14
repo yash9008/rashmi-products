@@ -68,6 +68,37 @@ function SplitStack({ cash, upi }: { cash: string; upi: string }) {
 }
 
 /**
+ * Desktop sub-line for a mixed day: `Cash ₹x` / `UPI ₹y` as unbreakable units.
+ *
+ * At `lg` a P&L card's content box is only ~122px wide while the whole line is
+ * ~150px, so the plain string broke between the channel word and its figure
+ * (`Cash ₹5,240 · UPI` / `₹1,635`). A rupee amount then started a line under
+ * `Cash` with no channel label beside it and read as cash. Each pair is
+ * `whitespace-nowrap`, so the only legal break is the separator after the
+ * middot — an amount can never sit apart from the channel that earned it.
+ */
+function ChannelSubline({
+  segments,
+  fallback,
+}: {
+  segments: [string, string] | null;
+  fallback: string;
+}) {
+  if (!segments) return <>{fallback}</>;
+  return (
+    <>
+      <span className="whitespace-nowrap">{segments[0]} ·</span>{" "}
+      <span className="whitespace-nowrap">{segments[1]}</span>
+    </>
+  );
+}
+
+/** The `Cash ₹x` / `UPI ₹y` strings; a net may legitimately be negative. */
+function channelPair(cash: number, upi: number): [string, string] {
+  return [`Cash ${formatINR(cash)}`, `UPI ${formatINR(upi)}`];
+}
+
+/**
  * Phone version of the same breakdown.
  *
  * Three KPI cards share 375px, so a single `Cash ₹x · UPI ₹y` line was clipped
@@ -317,6 +348,22 @@ export function CashMetricStrip({
           summary.expenseCount === 1 ? "entry" : "entries"
         } · All cash`
       : expenseSplit;
+
+  // Desktop cards read the same pair as `whitespace-nowrap` units, so the
+  // channel word and its figure always travel together (see `ChannelSubline`).
+  // Only a genuinely two-channel day takes a pair; the day net keeps its pair
+  // even when one channel's NET is negative, because activity — not the sign —
+  // is what puts both channels on that sub-line.
+  const incomePair =
+    summary.cashIncome > 0 && summary.upiIncome > 0
+      ? channelPair(summary.cashIncome, summary.upiIncome)
+      : null;
+  const expensePair =
+    summary.cashExpenses > 0 && summary.upiExpenses > 0
+      ? channelPair(summary.cashExpenses, summary.upiExpenses)
+      : null;
+  const dayNetPair =
+    hasCashActivity && hasUpiActivity ? channelPair(cashNet, upiNet) : null;
 
   const closingTone = summary.hasCashShortfall
     ? "text-expense"
@@ -598,7 +645,9 @@ export function CashMetricStrip({
               summary.totalIncome > 0 ? "text-income" : "text-muted-foreground"
             )}
           />
-          <span className={metricHelpClass}>{incomeSubline}</span>
+          <span className={metricHelpClass}>
+            <ChannelSubline segments={incomePair} fallback={incomeSubline} />
+          </span>
         </div>
 
         {/* Total expenses — cash + UPI */}
@@ -618,7 +667,9 @@ export function CashMetricStrip({
                 : "text-muted-foreground"
             )}
           />
-          <span className={metricHelpClass}>{expenseSubline}</span>
+          <span className={metricHelpClass}>
+            <ChannelSubline segments={expensePair} fallback={expenseSubline} />
+          </span>
         </div>
 
         {/* Day Net — full business flow, both channels */}
@@ -640,7 +691,9 @@ export function CashMetricStrip({
             <FlowArrow value={summary.dayNet} className="size-4 shrink-0" />
             <CurrencyAmount value={summary.dayNet} signed />
           </span>
-          <span className={metricHelpClass}>{dayNetSubline}</span>
+          <span className={metricHelpClass}>
+            <ChannelSubline segments={dayNetPair} fallback={dayNetSubline} />
+          </span>
         </div>
       </div>
     </section>

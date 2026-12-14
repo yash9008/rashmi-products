@@ -543,11 +543,58 @@ test.describe("cashbook desktop", () => {
       Math.abs(narrowComposerTops[0] - narrowComposerTops[1])
     ).toBeLessThanOrEqual(1);
 
+    // The composers' meta rows do NOT share a natural height at `lg`: the
+    // income row needs ~345px for both control clusters and wraps
+    // `+ Note` / `+ Udhari` onto a second line, while the expense row stays on
+    // one. Without a reservation the income list starts ~28px lower and the two
+    // 50/50 columns' row rules never align. Assert the reservation holds and
+    // that both first-row rules sit on one Y.
+    const metaRows = await page.evaluate(() => {
+      const visible = (label: string) =>
+        [
+          ...document.querySelectorAll<HTMLElement>(
+            `section[aria-label="${label}"]`
+          ),
+        ].find((element) => element.getBoundingClientRect().height > 0)!;
+      const read = (section: HTMLElement) => {
+        const notePill = [...section.querySelectorAll("button")].find(
+          (button) => (button.textContent ?? "").trim() === "+ Note"
+        )!;
+        const row = notePill.parentElement!.parentElement as HTMLElement;
+        const firstRow = section.querySelector("ul > li") as HTMLElement | null;
+        return {
+          metaHeight: row.getBoundingClientRect().height,
+          metaTop: row.getBoundingClientRect().top,
+          firstRule: firstRow ? firstRow.getBoundingClientRect().top : null,
+        };
+      };
+      return {
+        income: read(visible("Income ledger column")),
+        expense: read(visible("Expenses ledger column")),
+      };
+    });
+    // Same reserved height on both rows (the wrapped case: 28 + 6 + 22.5).
+    expect(metaRows.income.metaHeight).toBeGreaterThan(50);
+    expect(
+      Math.abs(metaRows.income.metaHeight - metaRows.expense.metaHeight)
+    ).toBeLessThanOrEqual(0.5);
+    expect(metaRows.income.firstRule).not.toBeNull();
+    expect(metaRows.expense.firstRule).not.toBeNull();
+    // ...so the first entry row — and its rule — share one Y in both columns.
+    expect(
+      Math.abs(metaRows.income.firstRule! - metaRows.expense.firstRule!)
+    ).toBeLessThanOrEqual(0.5);
+
     // The restored `lg` two-line band was geometry-asserted but never rendered
     // into a baseline, so this round's one recovered state had no visual lock.
+    // Shot with zero tolerance: the 2% default tolerates ~18k px at 1024×900,
+    // while a one-line revert of the split cluster moves only ~72×27px — the
+    // PNG would pass either way and lock nothing.
     await parkMouse(page);
     await settle(page);
-    await expect(page).toHaveScreenshot("cashbook-desktop-lg-dark.png");
+    await expect(page).toHaveScreenshot("cashbook-desktop-lg-dark.png", {
+      maxDiffPixelRatio: 0,
+    });
   });
 
   test("table view reserves the row action slot", async ({ page }) => {
@@ -873,6 +920,22 @@ test.describe("cashbook mobile", () => {
     // stays in the header instead of stacking a second segmented bar.
     await expect(page.getByRole("group", { name: "Ledger layout view" })).toBeHidden();
     await expect(modeFilter(page)).toBeVisible();
+
+    // The separator between the two stacked channel lines is `sr-only`, so no
+    // PNG can prove it exists: deleting it silently restores the AT name
+    // `Cash ₹300UPI ₹1,185`. Assert the Day-net card's own normalized text.
+    const dayNetName = await page.evaluate(() => {
+      const card = [
+        ...document.querySelectorAll<HTMLElement>(".metric-card"),
+      ].find(
+        (element) =>
+          element.getBoundingClientRect().height > 0 &&
+          (element.textContent ?? "").includes("Day net")
+      );
+      const subline = card?.lastElementChild as HTMLElement | undefined;
+      return (subline?.textContent ?? "").replace(/\s+/g, " ").trim();
+    });
+    expect(dayNetName).toBe("Cash ₹300 · UPI ₹1,185");
 
     // A phone leaf figure must share its right edge with the group subtotal
     // above it and the TOTAL footer below: the action pair sits LEFT of the
