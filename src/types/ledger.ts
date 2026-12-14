@@ -2,6 +2,9 @@ export type PaymentMode = "cash" | "upi";
 
 export type EntryType = "income" | "expense";
 
+/** Wholesale (`Shop`) business accounts vs Direct (`Counter`) retail buyers. */
+export type CustomerChannel = "wholesale" | "direct";
+
 export type CashBoxMode = "monthly-reset" | "continuous" | "daily-zero";
 
 export type CashAddedSource = "pocket" | "bank";
@@ -127,6 +130,8 @@ export interface LedgerStore {
   udhariOrders: UdhariOrder[];
   udhariPayments: UdhariPayment[];
   knownUdhariCustomers: string[];
+  /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
+  partyChannels?: Record<string, CustomerChannel>;
 }
 
 export interface DaySummary {

@@ -2,6 +2,7 @@ import {
   type CashAddedSource,
   type CashBoxMode,
   type CashDepositedTarget,
+  type CustomerChannel,
   type LedgerEntry,
   type LedgerStore,
   type PouchSettlement,
@@ -53,6 +54,12 @@ export interface SyncSettingsRow {
   knownIncomeParties: string[];
   knownExpenseLabels: string[];
   knownUdhariCustomers: string[];
+  /**
+   * Channel overrides keyed by `normalizePartyKey(name)`. `undefined` means
+   * "not reported by this client" (older Android build) and must never wipe
+   * the stored map.
+   */
+  partyChannels?: Record<string, CustomerChannel>;
   updatedAt: string;
   clientUpdatedAt: number;
 }
@@ -137,6 +144,8 @@ export type SyncOperation =
       knownIncomeParties?: string[];
       knownExpenseLabels?: string[];
       knownUdhariCustomers?: string[];
+      /** Omitted entirely by older clients; never wipes the stored map. */
+      partyChannels?: Record<string, CustomerChannel>;
     }
   | {
       kind: "upsert_pouch_settlement";

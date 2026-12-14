@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { computeMonthlyStatement } from "@/lib/accounting";
+import { collectUdhariPartyKeys, toPaise } from "@/lib/party-channels";
 import {
   buildCumulativeSeries,
   buildDonutShares,
   buildDualToneShares,
   buildEarnedIncomeSplit,
   buildProfitBridge,
+  computeIncomeChannelSplit,
+  deriveIncomeChannelRows,
   getCarriedClosingCash,
   scopedBreakdown,
   safeSharePercent,
@@ -14,7 +17,9 @@ import {
 } from "./helpers";
 import type {
   DayRecord,
+  GroupedTotal,
   LedgerEntry,
+  LedgerStore,
   MonthlyStatement,
   UdhariOrder,
 } from "@/types/ledger";
@@ -298,4 +303,166 @@ test("D: zero and negative guards — shares, donut, dual-tone and negative cumu
     series.map((p) => p.cashCumulative),
     [-5000, -8000]
   );
+});
+
+/* ------------------- Wholesale / Direct channel split ------------------- */
+
+function makeChannelRow(
+  name: string,
+  total: number,
+  cashTotal: number,
+  upiTotal: number,
+  count = 1
+): GroupedTotal {
+  return { name, total, cashTotal, upiTotal, count, sharePercent: 0 };
+}
+
+test("E: channel split conserves 2-decimal income exactly (no rounding drift)", () => {
+  const rows = [
+    makeChannelRow("Anand Sweets (आनंद)", 1250.55, 1250.55, 0, 2),
+    makeChannelRow("Khedekar", 800.1, 800.1, 0), // Udhari customer
+    makeChannelRow("Walk-in Cash", 3540.45, 3540.45, 0, 3),
+    makeChannelRow("Walk-in UPI", 999.99, 0, 999.99, 4),
+    makeChannelRow("समर्थ", 200, 200, 0),
+  ];
+
+  const split = computeIncomeChannelSplit(rows, { mai: "direct" }, ["khedekar"]);
+
+  // Paise conservation is exact: this is the invariant the UI can foot.
+  assert.equal(
+    split.wholesale.totalPaise + split.direct.totalPaise,
+    split.totalPaise
+  );
+  assert.equal(split.totalPaise, 679109);
+  assert.equal(split.wholesale.totalPaise, 205065); // Anand + Khedekar
+  assert.equal(split.direct.totalPaise, 474044); // Walk-ins + समर्थ
+  assert.equal(
+    Math.round((split.wholesale.total + split.direct.total) * 100) / 100,
+    split.total
+  );
+
+  // Rows keep their amounts verbatim; only `channel` is added.
+  assert.deepEqual(
+    split.rows.map((r) => [r.name, r.total, r.channel]),
+    [
+      ["Anand Sweets (आनंद)", 1250.55, "wholesale"],
+      ["Khedekar", 800.1, "wholesale"],
+      ["Walk-in Cash", 3540.45, "direct"],
+      ["Walk-in UPI", 999.99, "direct"],
+      ["समर्थ", 200, "direct"],
+    ]
+  );
+  assert.equal(split.wholesale.count, 3);
+  assert.equal(split.direct.count, 8);
+  assert.equal(split.wholesale.label, "Shop");
+  assert.equal(split.direct.label, "Direct");
+  assert.ok(Math.abs(split.wholesale.sharePercent + split.direct.sharePercent - 100) < 1e-9);
+});
+
+test("E: split foots against a real statement without moving any accounting figure", () => {
+  const entries: LedgerEntry[] = [
+    {
+      id: "e1",
+      type: "income",
+      party: "Anand Sweets (आनंद)",
+      amount: 880,
+      mode: "cash",
+      createdAt: "2026-12-02T10:00:00.000Z",
+    },
+    // Legacy unnamed cash/UPI rows become Walk-in Cash / Walk-in UPI.
+    { id: "e2", type: "income", party: "", amount: 3540, mode: "cash", createdAt: "2026-12-02T10:01:00.000Z" },
+    { id: "e3", type: "income", party: "", amount: 200, mode: "upi", createdAt: "2026-12-02T10:02:00.000Z" },
+    // Linked Udhari collection: an income entry that must not double-count.
+    {
+      id: "e4",
+      type: "income",
+      party: "Khedekar",
+      amount: 500,
+      mode: "cash",
+      udhariPaymentId: "pay-1",
+      createdAt: "2026-12-02T10:03:00.000Z",
+    },
+    { id: "e5", type: "expense", party: "भाडे", amount: 1300, mode: "cash", createdAt: "2026-12-02T10:04:00.000Z" },
+  ];
+  const day: DayRecord = makeRecord(entries);
+  day.date = "2026-12-02";
+  const store: LedgerStore = {
+    version: 1,
+    cashBoxMode: "continuous",
+    days: { "2026-12-02": day },
+    knownIncomeParties: [],
+    knownExpenseLabels: [],
+    products: [],
+    udhariOrders: [
+      {
+        id: "o1",
+        date: "2026-12-01",
+        customer: "Khedekar",
+        productName: "Puranpoli",
+        quantity: 2,
+        unit: "pkt",
+        unitRate: 250,
+        amount: 500,
+        createdAt: "2026-12-01T10:00:00.000Z",
+      },
+    ],
+    udhariPayments: [
+      {
+        id: "pay-1",
+        date: "2026-12-02",
+        customer: "Khedekar",
+        amount: 500,
+        mode: "cash",
+        ledgerEntryId: "e4",
+        createdAt: "2026-12-02T10:03:00.000Z",
+      },
+    ],
+    knownUdhariCustomers: ["Khedekar"],
+    partyChannels: { mai: "direct" },
+  };
+
+  const statement = computeMonthlyStatement("2026-12", store, "2026-12-13");
+  const udhariKeys = collectUdhariPartyKeys(store);
+  const split = computeIncomeChannelSplit(
+    statement.incomeByParty,
+    store.partyChannels,
+    udhariKeys
+  );
+
+  assert.equal(split.totalPaise, toPaise(statement.totalIncome));
+  assert.equal(toPaise(split.wholesale.total), 138000); // Anand + Khedekar
+  assert.equal(toPaise(split.direct.total), 374000); // Walk-in Cash + UPI
+  assert.equal(split.wholesale.total + split.direct.total, statement.totalIncome);
+
+  // Accounting figures are untouched by the derivation (byte-for-byte).
+  assert.equal(statement.totalIncome, 5120);
+  assert.equal(statement.cashIncome, 4920);
+  assert.equal(statement.upiIncome, 200);
+  assert.equal(statement.totalExpenses, 1300);
+  assert.equal(statement.netProfit, 3820);
+  assert.equal(statement.earnedProfit, 3820); // 3820 − 500 linked + 500 billed
+  assert.equal(statement.closingCash, 3620); // cash box: 4,920 in − 1,300 out
+
+  // Cash-scoped breakdown foots the same way.
+  const cashRows = scopedBreakdown(
+    statement.incomeByParty,
+    "cash",
+    statement.cashIncome
+  );
+  const cashSplit = computeIncomeChannelSplit(
+    cashRows,
+    store.partyChannels,
+    udhariKeys
+  );
+  assert.equal(cashSplit.totalPaise, toPaise(statement.cashIncome));
+  assert.equal(
+    cashSplit.wholesale.totalPaise + cashSplit.direct.totalPaise,
+    cashSplit.totalPaise
+  );
+
+  // Channel tagging is derived only; the accounting rows are not mutated.
+  const tagged = deriveIncomeChannelRows(statement.incomeByParty, undefined, udhariKeys);
+  assert.equal(tagged.find((r) => r.name === "Khedekar")?.channel, "wholesale");
+  assert.equal(tagged.find((r) => r.name === "Walk-in UPI")?.channel, "direct");
+  assert.equal("channel" in statement.incomeByParty[0], false);
 });

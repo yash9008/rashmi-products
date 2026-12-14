@@ -9,6 +9,7 @@ import {
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
+import { normalizePartyChannels } from "@/lib/party-channels";
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
 export const STORAGE_SYNC_KEY = "rojmel.ledger.sync.v1";
@@ -29,6 +30,7 @@ export const DEFAULT_INCOME_PARTIES = [
   "Anand Sweets (आनंद)",
   "Suruchi Sweets (सुरुची)",
   "Hanuman Corner",
+  "Counter",
   "दादा",
   "समर्थ",
 ];
@@ -546,6 +548,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
   );
 
   const pouchSettlements = normalizePouchSettlements(candidate.pouchSettlements);
+  const partyChannels = normalizePartyChannels(candidate.partyChannels);
   const pouchDailyTarget =
     typeof candidate.pouchDailyTarget === "number" &&
     Number.isFinite(candidate.pouchDailyTarget) &&
@@ -580,6 +583,8 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
     udhariOrders,
     udhariPayments,
     knownUdhariCustomers,
+    // Keep existing stores byte-identical when no override exists.
+    ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
     days: normalizedDays,
   };
 }

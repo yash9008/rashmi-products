@@ -242,6 +242,69 @@ test.describe("statements dark", () => {
     await expect(page).toHaveScreenshot("register-desktop-dark.png");
   });
 
+  test("desktop income channel split", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoStatements(page, "dark");
+
+    // The Wholesale/Direct strip, the filter pills and the per-row channel
+    // badges live in this panel — none of the earlier baselines reach it.
+    const income = page.getByRole("heading", { name: "Income by Party" });
+    await expect(income).toBeVisible();
+    // The strip and the per-row badges are the two new visual contracts; assert
+    // them so a silently missing render can never "pass" as an empty baseline.
+    await expect(
+      page.getByRole("img", { name: /Wholesale \d+%, Direct \d+%/ }).first()
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Channel: (Shop|Direct)/ }).first()
+    ).toBeVisible();
+    await scrollBelowHeader(page, income);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await settle(page);
+    await parkMouse(page);
+
+    await expect(page).toHaveScreenshot("breakdown-channels-dark.png");
+  });
+
+  test("desktop income channel filter Wholesale", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoStatements(page, "dark");
+
+    const income = page.getByRole("heading", { name: "Income by Party" });
+    await expect(income).toBeVisible();
+    await scrollBelowHeader(page, income);
+
+    // Purely local view filter — it never posts a mutation.
+    const filter = page.getByRole("group", {
+      name: "Filter income parties by channel",
+    });
+    await filter.getByRole("button", { name: "Wholesale" }).click();
+    await expect(
+      filter.getByRole("button", { name: "Wholesale" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await settle(page);
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("breakdown-channels-wholesale-dark.png");
+  });
+
+  test("mobile income channel strip", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoStatements(page, "dark");
+
+    const income = page.getByRole("heading", { name: "Income by Party" });
+    await expect(income).toBeVisible();
+    // On a phone the split strip replaces the cramped Top-3 share.
+    await expect(
+      page.getByRole("img", { name: /Wholesale \d+%, Direct \d+%/ }).first()
+    ).toBeVisible();
+    await scrollBelowHeader(page, income);
+    await settle(page);
+    await parkMouse(page);
+
+    await expect(page).toHaveScreenshot("breakdown-channels-mobile-dark.png");
+  });
+
   test("mobile top", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await gotoStatements(page, "dark");

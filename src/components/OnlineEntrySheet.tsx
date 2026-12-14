@@ -3,8 +3,10 @@
 import * as React from "react";
 import { CalendarDays, Info, Plus, StickyNote } from "lucide-react";
 import { cn } from "cn";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ChannelToggle } from "@/components/LedgerWorkspace";
 import {
   Popover,
   PopoverContent,
@@ -26,7 +28,8 @@ import {
   parseISODate,
 } from "@/lib/format";
 import { normalizeCustomerKey } from "@/lib/udhari";
-import { type EntryType } from "@/types/ledger";
+import { resolvePartyChannel } from "@/lib/party-channels";
+import { type CustomerChannel, type EntryType } from "@/types/ledger";
 
 /**
  * Amounts at or above this need a supplier name to stay attributable in the
@@ -45,6 +48,10 @@ interface OnlineEntrySheetProps {
   onOpenChange: (open: boolean) => void;
   knownIncomeParties: string[];
   knownExpenseLabels: string[];
+  /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
+  partyChannels?: Record<string, CustomerChannel>;
+  /** Normalised Udhari customer keys — they resolve `Shop` by default. */
+  udhariPartyKeys?: Set<string>;
   /** Day the entry will file to. Defaults to today when absent. */
   targetDate?: string;
   /**
@@ -63,6 +70,8 @@ interface OnlineEntrySheetProps {
     party: string;
     note?: string;
     amount: number;
+    /** Income only: the `Shop | Direct` channel chosen in the sheet. */
+    channel?: CustomerChannel;
     /** Day the entry files to — passed through, never resolved by the sheet. */
     targetDate: string;
   }) => void;
@@ -98,6 +107,8 @@ export function OnlineEntrySheet({
   onOpenChange,
   knownIncomeParties,
   knownExpenseLabels,
+  partyChannels,
+  udhariPartyKeys,
   targetDate,
   pendingUdhariByCustomer,
   onOpenUdhariDrawer,
@@ -120,6 +131,9 @@ export function OnlineEntrySheet({
   // effect — keeps the FIRST painted frame correct; an effect would paint
   // "today" once and then flip, which is the flash this replaces.
   const [pickedDate, setPickedDate] = React.useState<string | null>(null);
+  // `null` follows the party's resolved channel; a value is an explicit tap.
+  const [channelOverride, setChannelOverride] =
+    React.useState<CustomerChannel | null>(null);
   // Nothing may be filed into the future: the register clamps its own target
   // day to today, and this picker is the only other way into `targetDate`.
   const todayISO = getTodayISO();
@@ -185,8 +199,18 @@ export function OnlineEntrySheet({
   const partyPlaceholder =
     entryType === "income" ? "Party / Shop" : "Supplier / payee";
 
+  // Income rows carry a wholesale/direct channel; expenses never do. A repeat
+  // party reflects its saved channel, a brand-new name starts on Direct.
+  const resolvedChannel: CustomerChannel =
+    entryType === "income"
+      ? resolvePartyChannel(party, partyChannels, udhariPartyKeys)
+      : "direct";
+  const effectiveChannel = channelOverride ?? resolvedChannel;
+
   const selectSuggestion = (value: string) => {
     setParty(value);
+    // Picking another party drops the tap that belonged to the old name.
+    setChannelOverride(null);
     setActiveIndex(0);
     setDropdownOpen(false);
     amountInputRef.current?.focus();
@@ -211,6 +235,7 @@ export function OnlineEntrySheet({
     setActiveIndex(0);
     setDatePopoverOpen(false);
     setPickedDate(null);
+    setChannelOverride(null);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -251,12 +276,25 @@ export function OnlineEntrySheet({
       amountInputRef.current?.focus();
       return;
     }
+    // Both directions name their party — an amount alone is not attributable.
+    const trimmedParty = party.trim();
+    if (!trimmedParty) {
+      toast.error("Please enter a name", {
+        description:
+          entryType === "income"
+            ? "Add the shop or customer this income came from."
+            : "Add who this payment went to.",
+      });
+      partyInputRef.current?.focus();
+      return;
+    }
     submittingRef.current = true;
     onAddEntry({
       type: entryType,
-      party: party.trim(),
+      party: trimmedParty,
       note: note.trim() || undefined,
       amount: roundedAmount,
+      ...(entryType === "income" ? { channel: effectiveChannel } : {}),
       targetDate: effectiveTargetDate,
     });
     handleOpenChange(false);
@@ -350,6 +388,8 @@ export function OnlineEntrySheet({
                 setEntryType(next);
                 setDropdownOpen(false);
                 setActiveIndex(0);
+                // A channel picked for an Income row must not leak into Out.
+                setChannelOverride(null);
               }
             }}
             spacing={0}
@@ -375,12 +415,28 @@ export function OnlineEntrySheet({
           <div className="relative flex flex-col gap-3">
             {/* Party / Shop — same autocomplete contract as the ledger entry bar */}
             <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="online-entry-party"
-                className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
-              >
-                {partyLabel}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="online-entry-party"
+                  className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+                >
+                  {partyLabel}
+                </label>
+                {/* Income only: repeat parties reflect their saved channel; a
+                    new name starts Direct and can be tapped to Shop. */}
+                {entryType === "income" && (
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                      Channel
+                    </span>
+                    <ChannelToggle
+                      channel={effectiveChannel}
+                      onChange={setChannelOverride}
+                      ariaLabel="Online income channel"
+                    />
+                  </div>
+                )}
+              </div>
               <Input
                 id="online-entry-party"
                 ref={partyInputRef}
@@ -397,7 +453,15 @@ export function OnlineEntrySheet({
                   }, 120);
                 }}
                 onChange={(e) => {
-                  setParty(e.target.value);
+                  const next = e.target.value;
+                  // A typed rename is a party change: the old tap no longer
+                  // applies to the new name.
+                  if (
+                    next.trim().toLowerCase() !== party.trim().toLowerCase()
+                  ) {
+                    setChannelOverride(null);
+                  }
+                  setParty(next);
                   setActiveIndex(0);
                   setDropdownOpen(true);
                 }}
@@ -460,6 +524,32 @@ export function OnlineEntrySheet({
                 }
                 className="h-11 bg-card text-[13px] placeholder:text-muted-foreground"
               />
+              {/* One-tap `Counter` chip for over-the-counter GPay sales —
+                  pre-seeded in DEFAULT_INCOME_PARTIES, so it is a known party
+                  the moment it is tapped. */}
+              {entryType === "income" && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {["Counter"].map((chip) => {
+                    const active =
+                      party.trim().toLowerCase() === chip.toLowerCase();
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => selectSuggestion(chip)}
+                        className={cn(
+                          "shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap transition-colors",
+                          active
+                            ? "border-primary bg-primary-soft text-primary"
+                            : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+                        )}
+                      >
+                        {chip}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Pending Udhari — ADVISORY ONLY. A GPay settlement of an Udhari

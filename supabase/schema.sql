@@ -134,6 +134,7 @@ create table if not exists public.ledger_settings (
   known_income_parties text[] not null default '{}'::text[],
   known_expense_labels text[] not null default '{}'::text[],
   known_udhari_customers text[] not null default '{}'::text[],
+  party_channels jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
   updated_by_device text
@@ -172,6 +173,9 @@ alter table public.ledger_settings
 
 alter table public.ledger_settings
   add column if not exists pouch_start_date text not null default '2026-12-01';
+
+alter table public.ledger_settings
+  add column if not exists party_channels jsonb not null default '{}'::jsonb;
 
 -- Enable Row Level Security with no anon/authenticated policies:
 -- Only the Next.js server using SUPABASE_SERVICE_ROLE_KEY may access these tables.

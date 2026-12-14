@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "cn";
+import { toast } from "sonner";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,8 +28,15 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatINR, getDefaultEntryLabel } from "@/lib/format";
 import { groupLedgerEntries } from "@/lib/ledger-groups";
+import {
+  CHANNEL_LABELS,
+  isSyntheticWalkInParty,
+  resolvePartyChannel,
+  toPaise,
+} from "@/lib/party-channels";
 import { formatOrderQtyLabel, normalizeCustomerKey } from "@/lib/udhari";
 import {
+  type CustomerChannel,
   type EntryType,
   type LedgerEntry,
   type PaymentMode,
@@ -65,6 +73,128 @@ function useIsSmUp() {
   );
 }
 
+/* ---------------------- Wholesale (`Shop`) / Direct ---------------------- */
+
+export interface PartyChannelControls {
+  /** Explicit overrides keyed by `normalizePartyKey(name)`. */
+  partyChannels?: Record<string, CustomerChannel>;
+  /** Normalised keys of every Udhari account — they resolve `Shop` by default. */
+  udhariPartyKeys?: Set<string>;
+  /** Persists one party's channel through the page's sync mutation. */
+  onSetPartyChannel?: (party: string, channel: CustomerChannel) => void;
+}
+
+/**
+ * One channel map for every ledger on screen.
+ *
+ * Channel state travels through context rather than props because the
+ * Bank / Online register mounts this workspace from a module that does not own
+ * the store; a single provider in the page keeps the Cashbook, the register,
+ * Udhari and Statements reading the same overrides.
+ */
+export const PartyChannelContext = React.createContext<PartyChannelControls>(
+  {}
+);
+
+export function usePartyChannelControls(): PartyChannelControls {
+  return React.useContext(PartyChannelContext);
+}
+
+/**
+ * Compact `Shop | Direct` segmented control (DESIGN.md: `--muted` track,
+ * `p-0.5`, `--radius-sm` inner items, one active segment on `--card`).
+ */
+export function ChannelToggle({
+  channel,
+  onChange,
+  ariaLabel = "Party channel",
+  className,
+}: {
+  channel: CustomerChannel;
+  onChange: (next: CustomerChannel) => void;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  return (
+    <ToggleGroup
+      value={[channel]}
+      onValueChange={(vals) => {
+        const next = vals[vals.length - 1];
+        if (next === "wholesale" || next === "direct") onChange(next);
+      }}
+      spacing={0}
+      className={cn(
+        "shrink-0 rounded-md bg-muted p-0.5 dark:bg-background",
+        className
+      )}
+      aria-label={ariaLabel}
+    >
+      <ToggleGroupItem
+        value="wholesale"
+        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+      >
+        {CHANNEL_LABELS.wholesale}
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="direct"
+        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+      >
+        {CHANNEL_LABELS.direct}
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
+/**
+ * Subtle clickable `Shop` / `Direct` badge on a named income party. Clicking
+ * flips the party's channel everywhere (Cashbook, register, Udhari, Statements)
+ * through one `partyChannels` override.
+ */
+export function ChannelBadge({
+  channel,
+  onToggle,
+  className,
+}: {
+  channel: CustomerChannel;
+  onToggle?: () => void;
+  className?: string;
+}) {
+  const next = channel === "wholesale" ? "direct" : "wholesale";
+  const label = CHANNEL_LABELS[channel];
+  const nextLabel = CHANNEL_LABELS[next];
+  const badgeClass = cn(
+    "inline-flex shrink-0 items-center rounded-full border px-1.5 py-px text-[10px] font-medium whitespace-nowrap transition-colors",
+    channel === "wholesale"
+      ? "border-primary-soft-border bg-primary-soft text-primary"
+      : "border-border bg-muted text-muted-foreground",
+    className
+  );
+  // A read-only badge stays a span: a button that does nothing is a trap for
+  // keyboard and screen-reader users.
+  if (!onToggle) {
+    return <span className={badgeClass}>{label}</span>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      title={`${label} · tap to mark ${nextLabel}`}
+      aria-label={`Channel: ${label}. Switch to ${nextLabel}`}
+      className={cn(
+        badgeClass,
+        channel === "direct" && "hover:border-primary hover:text-primary"
+      )}
+    >
+      {label}
+    </button>
+  );
+}
+
+/** True when a row is a real party name whose channel can be flipped. */
+function isChannelTaggableParty(name: string): boolean {
+  return name.trim().length > 0 && !isSyntheticWalkInParty(name);
+}
+
 interface ComposerProps {
   type: EntryType;
   fixedMode?: PaymentMode;
@@ -77,6 +207,8 @@ interface ComposerProps {
     note?: string;
     amount: number;
     mode: PaymentMode;
+    /** Income only: the `Shop | Direct` channel chosen in the composer. */
+    channel?: CustomerChannel;
   }) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
   pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
@@ -104,8 +236,19 @@ function QuickAddComposer({
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [amountError, setAmountError] = React.useState(false);
 
+  const { partyChannels, udhariPartyKeys } = usePartyChannelControls();
+  // `null` means "follow the party's resolved channel"; a value is an explicit
+  // tap. Zero extra clicks for a repeat party, one tap for a new one.
+  const [channelOverride, setChannelOverride] =
+    React.useState<CustomerChannel | null>(null);
+
   const amountInputRef = React.useRef<HTMLInputElement>(null);
   const activeMode = fixedMode ?? mode;
+
+  const resolvedChannel: CustomerChannel = isIncome
+    ? resolvePartyChannel(party, partyChannels, udhariPartyKeys)
+    : "direct";
+  const effectiveChannel = channelOverride ?? resolvedChannel;
 
   const filteredSuggestions = React.useMemo(() => {
     const q = party.trim().toLowerCase();
@@ -123,6 +266,9 @@ function QuickAddComposer({
 
   const selectSuggestion = (value: string) => {
     setParty(value);
+    // The toggle belongs to the name it was tapped for: picking a different
+    // party re-derives the channel instead of reclassifying the new one.
+    setChannelOverride(null);
     setActiveIndex(0);
     setDropdownOpen(false);
     amountInputRef.current?.focus();
@@ -138,12 +284,26 @@ function QuickAddComposer({
       amountInputRef.current?.focus();
       return;
     }
+    // Every new entry names its party — a blank row is no longer a "walk-in"
+    // by accident, it is an unattributable entry. Historical unnamed rows keep
+    // their Walk-in labels; only new writes are gated.
+    const trimmedParty = party.trim();
+    if (!trimmedParty) {
+      toast.error("Please enter a name", {
+        description: isIncome
+          ? "Add the shop or customer this income came from."
+          : "Add the label for this expense.",
+      });
+      partyInputRef.current?.focus();
+      return;
+    }
     onAddEntry({
       type,
-      party: party.trim(),
+      party: trimmedParty,
       note: note.trim() || undefined,
       amount: rounded,
       mode: activeMode,
+      ...(isIncome ? { channel: effectiveChannel } : {}),
     });
     setParty("");
     setNote("");
@@ -151,6 +311,7 @@ function QuickAddComposer({
     setAmountRaw("");
     setMode(fixedMode ?? "cash");
     setAmountError(false);
+    setChannelOverride(null);
     setDropdownOpen(false);
     partyInputRef.current?.focus();
   };
@@ -258,7 +419,15 @@ function QuickAddComposer({
               onFocus={() => setDropdownOpen(true)}
               onBlur={() => setTimeout(() => setDropdownOpen(false), 120)}
               onChange={(e) => {
-                setParty(e.target.value);
+                const next = e.target.value;
+                // Free-typed edits are party changes too: a tap must never
+                // follow a different name into `partyChannels`.
+                if (
+                  next.trim().toLowerCase() !== party.trim().toLowerCase()
+                ) {
+                  setChannelOverride(null);
+                }
+                setParty(next);
                 setActiveIndex(0);
                 setDropdownOpen(true);
               }}
@@ -430,6 +599,26 @@ function QuickAddComposer({
           </button>
         </div>
 
+        {/* Channel — income only. It follows the typed party (so a repeat shop
+            needs zero clicks) and a tap saves an override with the entry. */}
+        {isIncome && (
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
+              Channel
+            </span>
+            <ChannelToggle
+              channel={effectiveChannel}
+              onChange={setChannelOverride}
+              ariaLabel="Income channel"
+            />
+            {channelOverride && channelOverride !== resolvedChannel && (
+              <span className="truncate text-[10px] text-muted-foreground">
+                Saved on Add
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Note + quick picks + Udhari. The `+ Note` pill is the ONE note
             affordance in every variant — it used to be a bare sticky-note
             glyph in the no-chip variant, which read as a different action. It
@@ -532,6 +721,8 @@ interface LedgerWorkspaceProps {
     note?: string;
     amount: number;
     mode: PaymentMode;
+    /** Income only: the `Shop | Direct` channel chosen in the composer. */
+    channel?: CustomerChannel;
   }) => void;
   onUpdateEntry: (
     id: string,
@@ -579,6 +770,10 @@ export function LedgerWorkspace({
   const [editNote, setEditNote] = React.useState("");
   const [editAmount, setEditAmount] = React.useState("");
   const [editMode, setEditMode] = React.useState<PaymentMode>("cash");
+
+  const { partyChannels, udhariPartyKeys, onSetPartyChannel } =
+    usePartyChannelControls();
+  const editPartyRef = React.useRef<HTMLInputElement>(null);
 
   // Rolled-up same-party groups the user has opened. Keys include the first
   // entry id so expansions never leak across dates, channels, or tabs.
@@ -749,17 +944,52 @@ export function LedgerWorkspace({
     const rounded = Math.round(parsed * 100) / 100;
     // Same rule as the composer: persist nothing the server would reject.
     if (!Number.isFinite(parsed) || rounded < 0.01) return;
+    // An edit may not blank a party name either — renaming is fine, erasing is
+    // how an entry loses its owner (and its channel) for good.
+    const trimmedParty = editParty.trim();
+    if (!trimmedParty) {
+      toast.error("Please enter a name", {
+        description: "Edits keep a party or label — clearing it would orphan the entry.",
+      });
+      editPartyRef.current?.focus();
+      return;
+    }
     // A single-mode ledger (Cashbook / online register) can never change an
     // entry's channel — flipping it would move the row out of the register
     // and reclassify it as physical cash in the P&L.
     const nextMode = fixedMode ?? editMode;
     onUpdateEntry(editingId, {
-      party: editParty.trim(),
+      party: trimmedParty,
       note: editNote.trim() || undefined,
       amount: rounded,
       mode: nextMode,
     });
     setEditingId(null);
+  };
+
+  const renderChannelBadge = (entry: LedgerEntry) => {
+    if (entry.type !== "income" || !isChannelTaggableParty(entry.party)) {
+      return null;
+    }
+    const channel = resolvePartyChannel(
+      entry.party,
+      partyChannels,
+      udhariPartyKeys
+    );
+    return (
+      <ChannelBadge
+        channel={channel}
+        onToggle={
+          onSetPartyChannel
+            ? () =>
+                onSetPartyChannel(
+                  entry.party,
+                  channel === "wholesale" ? "direct" : "wholesale"
+                )
+            : undefined
+        }
+      />
+    );
   };
 
   const renderSplitColumn = (
@@ -798,6 +1028,26 @@ export function LedgerWorkspace({
 
     const columnGroups = groupLedgerEntries(columnEntries);
 
+    // Presentation-only day split for the income column: exact paise, derived
+    // from each row's party, never written back to accounting.
+    const dayChannelSplit = (() => {
+      let wholesalePaise = 0;
+      let directPaise = 0;
+      for (const entry of columnEntries) {
+        const paise = toPaise(entry.amount);
+        if (
+          resolvePartyChannel(entry.party, partyChannels, udhariPartyKeys) ===
+          "wholesale"
+        ) {
+          wholesalePaise += paise;
+        } else {
+          directPaise += paise;
+        }
+      }
+      return { wholesale: wholesalePaise / 100, direct: directPaise / 100 };
+    })();
+
+
     const renderEntryRow = (entry: LedgerEntry, nested = false) => {
       const isEditing = editingId === entry.id;
       const fallbackName = getDefaultEntryLabel(entry.type, entry.mode);
@@ -813,6 +1063,7 @@ export function LedgerWorkspace({
           >
             <div className="flex flex-wrap items-center gap-2">
               <Input
+                ref={editPartyRef}
                 value={editParty}
                 onChange={(e) => setEditParty(e.target.value)}
                 placeholder={fallbackName}
@@ -922,6 +1173,7 @@ export function LedgerWorkspace({
               >
                 {entry.party || fallbackName}
               </span>
+              {renderChannelBadge(entry)}
               {entry.udhariPaymentId && (
                 <Badge
                   variant="secondary"
@@ -1019,6 +1271,22 @@ export function LedgerWorkspace({
             {columnEntries.length === 1 ? "entry" : "entries"}
           </span>
         </div>
+
+        {/* Day split sub-line — `Cash In`, `Today's Net` and `Closing Cash`
+            stay exactly as they were; this only names where the inflow came
+            from. Hidden with the header band on the mobile single column. */}
+        {isIncome && columnEntries.length > 0 && (
+          <div
+            className={cn(
+              "num-tabular items-baseline justify-end gap-1.5 border-b border-border bg-surface-warm px-4 py-1 text-[10px] text-muted-foreground sm:px-5",
+              hideHeaderOnMobile ? "hidden lg:flex" : "flex"
+            )}
+          >
+            <span>Shops {formatINR(dayChannelSplit.wholesale)}</span>
+            <span aria-hidden="true">·</span>
+            <span>Direct {formatINR(dayChannelSplit.direct)}</span>
+          </div>
+        )}
 
         <QuickAddComposer
           type={type}
@@ -1189,6 +1457,7 @@ export function LedgerWorkspace({
           <TableCell className={cn("px-4 sm:px-5", nested && "pl-8 sm:pl-10")}>
             <div className="flex flex-col gap-1.5">
               <Input
+                ref={editPartyRef}
                 value={editParty}
                 onChange={(e) => setEditParty(e.target.value)}
                 placeholder={fallback}
@@ -1289,6 +1558,7 @@ export function LedgerWorkspace({
               >
                 {entry.party || fallback}
               </span>
+              {renderChannelBadge(entry)}
               {entry.udhariPaymentId && (
                 <Badge
                   variant="secondary"
