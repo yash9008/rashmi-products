@@ -26,7 +26,7 @@ interface CashMetricStripProps {
 const metricLabelClass = "metric-label";
 
 const metricHelpClass =
-  "num-tabular text-[11px] leading-tight text-muted-foreground";
+  "num-tabular text-[11px] leading-tight text-muted-foreground lg:max-xl:flex lg:max-xl:flex-col lg:max-xl:gap-0.5";
 
 const metricCardClass = "metric-card";
 
@@ -90,15 +90,14 @@ function ChannelSubline({
       <span className="whitespace-nowrap">
         {segments[0]}
         {/*
-         * At 1024–1279 the pair wraps, and a painted separator left line 1
-         * ending on `Cash ₹5,240 ·` — a dot with nothing after it. Hiding it
-         * outright was worse: the two narrower cards then fit on one line and
-         * silently lost the separator, so the strip mixed two-line and
-         * one-line cards. `invisible` keeps the width the break was computed
-         * with — every card keeps its two lines — and only stops the dot being
-         * painted. 1440 never wraps, so it keeps `Cash ₹x · UPI ₹y` intact.
+         * At 1024–1279 the wrapper stacks the two pairs into explicit lines
+         * (`lg:max-xl:flex-col`), so the separator is not needed and is hidden
+         * outright. Keeping it `invisible` still reserved its width, which let
+         * the two narrower cards collapse onto one line with no separator at
+         * all. At `xl+` the flex column is off and the dot returns inline, so
+         * 1440 keeps `Cash ₹x · UPI ₹y` on one line.
          */}
-        <span className="lg:max-xl:invisible"> ·</span>
+        <span className="lg:max-xl:hidden"> ·</span>
       </span>{" "}
       <span className="whitespace-nowrap">{segments[1]}</span>
     </>
@@ -608,7 +607,12 @@ export function CashMetricStrip({
                 </button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+              /* At `lg` the opening row is too narrow for the deposit link
+                 beside it; a plain flex row wrapped it onto a line of its own.
+                 The footer is a two-column grid so the link rides the
+                 adjustment row at `lg` (float left, link right) and returns
+                 to the opening row at `xl+`, keeping the footer two rows. */
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                   <button
                     type="button"
@@ -628,16 +632,19 @@ export function CashMetricStrip({
                 <button
                   type="button"
                   onClick={() => onOpenReconcile("deposited")}
-                  className={cn(metricLinkClass, "ml-auto")}
+                  className={cn(
+                    metricLinkClass,
+                    "justify-self-end lg:max-xl:row-start-2"
+                  )}
                 >
                   Deposit →
                 </button>
+                {adjustmentSummary && (
+                  <span className="num-tabular col-start-1 row-start-2 self-center text-[10px] whitespace-nowrap text-muted-foreground">
+                    {adjustmentSummary}
+                  </span>
+                )}
               </div>
-            )}
-            {!summary.hasCashShortfall && adjustmentSummary && (
-              <span className="num-tabular text-[10px] whitespace-nowrap text-muted-foreground">
-                {adjustmentSummary}
-              </span>
             )}
           </div>
         </div>

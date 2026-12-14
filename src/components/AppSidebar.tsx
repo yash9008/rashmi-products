@@ -376,7 +376,7 @@ function SidebarBody({
                           stops that day reading as empty. */}
                       {hasUpiMarker && (
                         <span
-                          className="rounded-sm border border-sidebar-border px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
+                          className="rounded-sm border border-[#94A3B8]/35 px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
                           title={`UPI net ${formatINR(day.upiNet, { signed: true })}`}
                         >
                           UPI

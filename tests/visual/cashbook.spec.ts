@@ -369,8 +369,138 @@ test.describe("cashbook desktop", () => {
     expect(cashNet + upiNet).toBe(dayNetHero);
     expect(dayNetHero).toBe(1485);
 
+    // Today-row semantics in the rail: the date must stay whole beside the
+    // `Today` marker and UPI chip at the fixed 232px width.
+    const rail = page.locator('aside[aria-label="Workspace navigation"]');
+    const railBox = await rail.boundingBox();
+    expect(railBox?.width ?? 0).toBeCloseTo(232, 0);
+    const todayRow = rail.locator('button[aria-current="date"]');
+    await expect(todayRow).toHaveCount(1);
+    await expect(todayRow).toHaveAttribute("aria-current", "date");
+    await expect(todayRow).toHaveAccessibleName(/Today/);
+    const dateSpan = todayRow.locator("span.truncate").first();
+    const dateMetrics = await dateSpan.evaluate((element) => ({
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+    }));
+    expect(dateMetrics.scrollWidth).toBeLessThanOrEqual(dateMetrics.clientWidth);
+
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-desktop-dark.png");
+  });
+
+  // The three P&L cards' Cash/UPI sub-lines must stack in the `lg` range
+  // (1024–1279) as two real lines with the middot hidden — never one line
+  // without a separator — and stay on one line with ` · ` at `xl+`.
+  test("desktop 1200 stacks the KPI sub-lines", async ({ page }) => {
+    const labels = ["Total income", "Total expenses", "Today’s net"];
+    const readKpiStrip = () =>
+      page.evaluate((labels) => {
+        const cards = [
+          ...document.querySelectorAll<HTMLElement>(".metric-card"),
+        ].filter((card) => card.getBoundingClientRect().height > 0);
+        return labels.map((label) => {
+          const card = cards.find((candidate) =>
+            [...candidate.children].some(
+              (child) => (child.textContent ?? "").trim() === label
+            )
+          );
+          if (!card) {
+            return {
+              label,
+              found: false,
+              display: "",
+              flexDirection: "",
+              height: 0,
+              fontSize: 0,
+              pairText: [] as string[],
+              pairTops: [] as number[],
+              dotDisplay: null as string | null,
+              dotVisible: false,
+            };
+          }
+          const wrapper = card.lastElementChild as HTMLElement;
+          const wrapperStyle = getComputedStyle(wrapper);
+          const pairSpans = [...wrapper.children].filter(
+            (child): child is HTMLElement => child.tagName === "SPAN"
+          );
+          const dot = [
+            ...wrapper.querySelectorAll<HTMLElement>("span"),
+          ].find((span) => (span.textContent ?? "").trim() === "·");
+          const pairText = pairSpans.map((pair) => {
+            const clone = pair.cloneNode(true) as HTMLElement;
+            for (const span of clone.querySelectorAll("span")) {
+              if ((span.textContent ?? "").trim() === "·") span.remove();
+            }
+            return (clone.textContent ?? "").trim();
+          });
+          return {
+            label,
+            found: true,
+            display: wrapperStyle.display,
+            flexDirection: wrapperStyle.flexDirection,
+            height: wrapper.getBoundingClientRect().height,
+            fontSize: parseFloat(wrapperStyle.fontSize),
+            pairText,
+            pairTops: pairSpans.map((pair) => pair.getBoundingClientRect().top),
+            dotDisplay: dot ? getComputedStyle(dot).display : null,
+            dotVisible: dot ? dot.getBoundingClientRect().width > 0 : false,
+          };
+        });
+      }, labels);
+
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    for (const width of [1024, 1200, 1279]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settle(page);
+      const strip = await readKpiStrip();
+      expect(strip).toHaveLength(3);
+      for (const card of strip) {
+        expect(card.found).toBe(true);
+        expect(card.pairText).toEqual([
+          expect.stringMatching(/^Cash ₹[\d,]+$/),
+          expect.stringMatching(/^UPI ₹[\d,]+$/),
+        ]);
+        expect(card.display).toBe("flex");
+        expect(card.flexDirection).toBe("column");
+        expect(card.pairTops).toHaveLength(2);
+        expect(card.pairTops[1] - card.pairTops[0]).toBeGreaterThan(
+          card.fontSize
+        );
+        expect(card.height).toBeGreaterThan(card.fontSize * 1.8);
+        expect(card.dotDisplay).toBe("none");
+        expect(card.dotVisible).toBe(false);
+      }
+    }
+
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settle(page);
+      const strip = await readKpiStrip();
+      for (const card of strip) {
+        expect(card.found).toBe(true);
+        expect(card.pairText).toEqual([
+          expect.stringMatching(/^Cash ₹[\d,]+$/),
+          expect.stringMatching(/^UPI ₹[\d,]+$/),
+        ]);
+        expect(card.pairTops).toHaveLength(2);
+        expect(
+          Math.abs(card.pairTops[1] - card.pairTops[0])
+        ).toBeLessThanOrEqual(1);
+        expect(card.height).toBeLessThan(card.fontSize * 1.6);
+        expect(card.dotDisplay).not.toBe("none");
+        expect(card.dotVisible).toBe(true);
+      }
+    }
+
+    await page.setViewportSize({ width: 1200, height: 900 });
+    await settle(page);
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-desktop-1200-dark.png", {
+      maxDiffPixelRatio: 0,
+    });
   });
 
   test("desktop light", async ({ page }) => {
