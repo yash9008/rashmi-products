@@ -2,21 +2,25 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (14 Dec) — Unified Daily Cashbook (Cash + Online/UPI) + Bank/Online register removal
-- **Shipped:** `feature/unified-daily-ledger` (`30ba060`) merged to `main` (`15cb7f3`) and pushed to `origin/main`. The Daily Cashbook is now the **single daily ledger for both channels**: composer `Cash | UPI` toggle in a wrapping secondary row (375px-safe), `Show: All | Cash | UPI` filter (rows + headings + footers + mobile tab counts together; resets to `All` on date switch, round-trip-safe via adjust-during-render), UPI badges on rows and group headers, mode-aware headings (`जमा` / `रोख जमा` / `UPI जमा`), paise-safe `Cash ₹x · UPI ₹y` footer breakdowns in `All` mode, and same-party Cash vs UPI **never merging** (new `normalizeLedgerPartyAndMode` `party::mode` key; unnamed rows stay standalone).
-- **KPI strip, two layers:** mobile hero `CLOSING CASH` + `CASH FOR BOX` (signed `cashDayNet`) over `INCOME | EXPENSES | DAY NET` with `All cash` / `All UPI` / `Cash ₹x · UPI ₹y` sub-lines; desktop hero carries an in-card `Cash for box` callout + `Total income` / `Total expenses` / `Day net` (`Cash + UPI P&L`). The `Online today` rail and `fixedMode="cash"` are gone; `+ Landmark` chip is hidden on the Cashbook only (`Alt+2` + OnlineEntrySheet stay on Udhari/Statements).
-- **Bank/Online register sub-tab DELETED** (redundant after unification): `BankOnlineStatementView.tsx` removed; Print/CSV always available on Statements; DayAuditSheet keeps `Open in Daily Cashbook`; Udhari/UPI toasts now say `Cashbook`. **The print-only `Online / UPI Register` appendix is KEPT** on A4 for All/UPI scope (Cash-scoped print stays cash-only). `LedgerWorkspace`'s generic `fixedMode` API kept (`"upi"` has no consumer now).
-- **Process:** 2-model loop — DeepSeek Flash builder → Neon Medium judge ×2 (unified ledger: SHIP, 2 NITs fixed; deletion: FIX FIRST → 1 major stale-toast finding fixed by Hub). `accounting.ts` byte-for-byte untouched; zero schema/Supabase/sync changes.
-- **Gates re-verified by Hub on merged `main`:** `tsc`, `lint`, accounting 9/9, udhari 12/12, new `ledger-groups.test.ts` 7/7 (4 adversarial KPI scenarios: mixed day, UPI-only day, float+deposit, same-party split), `build`, visual **11/11** (register baseline deleted; 2 mobile statement baselines regenerated after the pill-pair row removed).
+## Done This Session (14 Dec) — Cashbook Page UI Revamp (merged `1cbe78a`)
+- **Shipped:** `feature/cashbook-revamp` (19 commits) merged to `main` and pushed to `origin/main` (`1cbe78a`); Vercel deploys from this head.
+- **Header:** `All | Cash | UPI` + `Split | Table` now share the page header row (hairline divider between them). The old `Show [All|Cash|UPI]` strip is gone — a non-`All` scope shows a quiet `Pouch only · Cash rows` / `UPI only · Online rows` cue with `Show all`. Filter state lives in `page.tsx` behind the same date-reset guard; Table view no longer owns a duplicate mode toggle.
+- **KPI strip (5 → 4 cards):** `lg:grid-cols-[1.55fr_1fr_1fr_1fr]`. The cash-box hero is the only accented card — `CLOSING CASH` + 32px numeral, tonal `CASH FOR BOX` pill (`cashDayNet`, suppressed in shortfall), in-card hairline footer (`Opening ₹x` + origin, `Float`/`Dep`, `Deposit →`). Income / Expenses / Day net at 22px with `Cash ₹x · UPI ₹y` sub-lines; Day net shows channel **nets**; mobile stacks `Cash ₹x` / `UPI ₹y` with no mid-digit clipping.
+- **Rojmel:** semantic `border-t-income/expense`; count on the title line and `Shops · Direct` right-aligned (one line at `xl`, two-line block at `lg`); composer meta row is `Cash | UPI · Shop | Direct` with `+ Note`/`+ Udhari` parked right (MODE/CHANNEL labels gone); a container query reserves the wrapped height only for narrow columns, so both composers' rows share one Y at 1024 and 1200; neutral `Shop/Direct` badges; amounts never hide (reserved slot left of the figure); expanded groups sit on an inset `border-l-2` rail; `title` on truncated names.
+- **Tests:** new `npm test` script (61 unit cases, 6 suites) and `tests/visual/cashbook.spec.ts` (32 Playwright specs total) on a mocked `/api/sync/pull` fixture with `/api/sync/push` aborted and the clock frozen at 2026-12-13.
+- **Process:** single-chair council loop, 9 scored rounds (8.5 / 9 / 8.5 / 9 / 8 / 8.5 / 8.8 / 8.7), bar 9.5 not reached. Round 10 was cancelled on the owner's "stop, ship and merge"; its findings are listed below.
 
 ## Current State & Bugs
-- **ACTION REQUIRED (carried over from party-channels):** run `supabase/party-channels-migration.sql` in the Supabase SQL Editor if not already done — until then channel overrides persist locally only.
-- **Live:** `https://rashmi-products.vercel.app` deploys from `origin/main`. A local `next start` may be running on :3000 for preview.
-- **Watch out:** `npm run test:visual` reuses a stale prod server on :3000 and then fails on the PIN gate — free the port first (`lsof -ti :3000 | xargs kill`), and never hand-test with writes (the Playwright spec blocks `/api/sync/push`).
-- **Residual (non-blocking):** Cashbook autocomplete dropdown can overlay the Mode/Channel pill row while typing (pre-existing overlay behaviour); mobile `INCOME` sub-line truncates the split at 375px by design; mobile statement baselines were regenerated this session — future diffs on `statement-mobile-*` should mean real UI changes only.
-- **Locked (unchanged):** Zoho web visual system/tokens (`DESIGN.md`); Online/UPI is a `mode`, not a tab — now with **no dedicated register view** (reading unified in the Cashbook; paper via the print appendix); continuous cash box; Supabase row sync + shared PIN; CSV export untouched.
+- **Live:** `main` = `origin/main` = `1cbe78a`. A local `next dev` may hold :3000 for preview — free it (`lsof -ti :3000 | xargs kill`) before `npm run test:visual`.
+- **Open (behaviour, from the cancelled round 10):**
+  1. Table view headings ignore the scope filter (`Income · जमा` while scope is `Cash`; Split correctly renders `Cash Income · रोख जमा`).
+  2. Table view at 375 overflows horizontally — amount columns sit beyond the fold inside `overflow-x-auto`.
+  3. Filtered table empty hint still says “Use the quick-add bar above” instead of clear-search guidance.
+  4. Table toolbar counts (`All (10) Income (6) …`) ignore the active search.
+- **Open (evidence only):** UPI scope has no test or baseline; group-header and credit-band `title`s are unasserted.
+- **Locked (unchanged):** Zoho token system (`DESIGN.md` updated for the 4-card strip and the scoped heading cue); Online/UPI stays a `mode`; `src/lib/accounting.ts`, `src/lib/sync-*`, `src/types/*` and the Supabase schema untouched by this revamp; `data/ledger.json` byte-identical.
 
 ## Exact Next Step
-1. Verify the Vercel deploy of merged `main` renders the unified Cashbook (`Cash | UPI` toggle, day filter, UPI badges, two-layer KPI strip) and Statements without the Bank/Online pill — desktop + mobile.
-2. Android follow-up: the unified Cashbook + register removal is the next web-parity feature for `feature/permanent-record` (still unpushed/uninstalled); web↔Supabase stays compatible meanwhile.
-3. Collect field feedback on the two-layer KPI strip — does Mother read `CASH FOR BOX` as the exact pouch delta?
+1. Verify the Vercel deploy of `1cbe78a` renders the new Cashbook (header scope filter, 4-card strip, `lg` two-line band, Day-net nets) on desktop + mobile, light + dark.
+2. Small ticket for items 1–4 above plus the two evidence gaps (table scope headings, 375 table fit, filtered hint, toolbar counts, UPI-scope spec, title assertions).
+3. Android parity: port the header scope filter + 4-card cash-box strip to `rashmi-products-android`.
