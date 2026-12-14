@@ -73,6 +73,12 @@ interface TopBarProps {
   onSelectCustomRange: (startDate: string, endDate: string) => void;
   onExportStatementCSV?: () => void;
   onOpenOnlineEntry: () => void;
+  /** True when the Statements view shows the Bank / Online register sub-tab
+   * (screen subtitle only — the print letterhead is unaffected). */
+  statementIsRegister?: boolean;
+  /** True when the statement period has zero recorded days — Print/CSV stay
+   *  rendered (no layout shift) but muted and inert. */
+  statementIsEmpty?: boolean;
   /** Whether the Print action applies to the current statement view. */
   canPrint?: boolean;
   /**
@@ -110,6 +116,8 @@ export function TopBar({
   onExportStatementCSV,
   onOpenOnlineEntry,
   canPrint = true,
+  statementIsRegister = false,
+  statementIsEmpty = false,
   canExportCSV = true,
 }: TopBarProps) {
   const [dateOpen, setDateOpen] = React.useState(false);
@@ -239,7 +247,11 @@ export function TopBar({
               type="button"
               variant="ghost"
               size="sm"
-              aria-label="Choose statement period"
+              aria-label={`Choose statement period: ${
+                statementMode === "monthly"
+                  ? formatMonthYear(statementMonth)
+                  : formatCompactRangeLabel(customStart, customEnd)
+              }`}
               className={cn(
                 "h-8 rounded-none px-2.5 text-[13px] font-medium text-foreground",
                 fullWidth && "flex-1 justify-center"
@@ -510,7 +522,9 @@ export function TopBar({
               </span>
               <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
                 <span className="sm:hidden">Statements</span>
-                <span className="hidden sm:inline">Financial Statements</span>
+                <span className="hidden sm:inline">
+                  {statementIsRegister ? "Online / UPI Register" : "Financial Statements"}
+                </span>
               </span>
               {/* The pill is the first thing to give way on a phone: with three
                   shrink-0 neighbours the 13px title had ~50px and truncated to
@@ -667,9 +681,15 @@ export function TopBar({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => window.print()}
+                onClick={() => {
+                  if (!statementIsEmpty) window.print();
+                }}
                 aria-label="Print statement"
-                className="h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5"
+                aria-disabled={statementIsEmpty || undefined}
+                className={cn(
+                  "h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5",
+                  statementIsEmpty && "opacity-50"
+                )}
               >
                 <Printer
                   data-icon="inline-start"
@@ -686,10 +706,16 @@ export function TopBar({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={onExportStatementCSV}
+                onClick={() => {
+                  if (!statementIsEmpty) onExportStatementCSV();
+                }}
                 aria-label="Export full statement as CSV (all channels)"
+                aria-disabled={statementIsEmpty || undefined}
                 title="Exports every channel — cash and UPI — regardless of the on-screen scope"
-                className="h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5"
+                className={cn(
+                  "h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5",
+                  statementIsEmpty && "opacity-50"
+                )}
               >
                 <Download
                   data-icon="inline-start"
