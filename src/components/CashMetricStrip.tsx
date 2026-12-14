@@ -414,7 +414,12 @@ export function CashMetricStrip({
           <AccentBar tone="primary" />
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span className={metricLabelClass}>Closing cash</span>
-            <CashForBoxPill value={summary.cashDayNet} />
+            {/* In a shortfall the drawer is negative; a green pouch pill beside
+                a red closing figure reads as a contradiction. The footer's
+                `Drawer shortfall` line describes the state instead. */}
+            {!summary.hasCashShortfall && (
+              <CashForBoxPill value={summary.cashDayNet} />
+            )}
           </div>
           <CurrencyAmount
             value={summary.closingCash}
@@ -569,7 +574,12 @@ export function CashMetricStrip({
             <span className={cn(metricLabelClass, "shrink-0 whitespace-nowrap")}>
               Closing cash
             </span>
-            <CashForBoxPill value={summary.cashDayNet} />
+            {/* Suppressed in a shortfall: the pouch pill can still read positive
+                because `cashDayNet` excludes the deposit, so it would sit green
+                beside a red closing figure. The footer carries the shortfall. */}
+            {!summary.hasCashShortfall && (
+              <CashForBoxPill value={summary.cashDayNet} />
+            )}
           </div>
           <CurrencyAmount
             value={summary.closingCash}

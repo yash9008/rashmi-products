@@ -1233,7 +1233,17 @@ test.describe("cashbook mobile", () => {
       const footer = [...column.querySelectorAll("div")]
         .filter((element) => element.textContent?.startsWith("Total"))
         .pop();
-      return { leaf: edge(leafRow), group: edge(groupRow), footer: edge(footer) };
+      // The footer's right-hand column stacks the total CurrencyAmount above an
+      // optional `Cash ₹x · UPI ₹y` sub-line; both are `num-tabular`, so the
+      // last one is the sub-line. Measure the total figure (first in column).
+      const footerTotal = footer?.lastElementChild
+        ? footer.lastElementChild.querySelector("span.num-tabular")
+        : null;
+      return {
+        leaf: edge(leafRow),
+        group: edge(groupRow),
+        footer: footerTotal ? footerTotal.getBoundingClientRect().right : null,
+      };
     });
     expect(rightEdges.leaf).not.toBeNull();
     expect(rightEdges.group).not.toBeNull();

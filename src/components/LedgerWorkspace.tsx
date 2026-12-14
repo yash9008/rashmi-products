@@ -1250,6 +1250,7 @@ export function LedgerWorkspace({
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-2">
               <span
+                title={entry.party || undefined}
                 className={cn(
                   "truncate",
                   entry.party
@@ -1419,15 +1420,6 @@ export function LedgerWorkspace({
                       ? "Pick a shop above or enter an amount directly."
                       : "Enter a label and amount above."}
               </p>
-              {search && (
-                <button
-                  type="button"
-                  onClick={onClearSearch}
-                  className="mt-1 text-xs font-medium text-primary underline"
-                >
-                  Clear search
-                </button>
-              )}
             </div>
           ) : (
             <ul className="divide-y divide-border">
@@ -1813,7 +1805,10 @@ export function LedgerWorkspace({
               className="group relative flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
             >
               <div className="flex items-baseline justify-between gap-2 sm:min-w-0 sm:flex-1 sm:justify-start">
-                <span className="truncate text-sm font-normal text-foreground">
+                <span
+                  title={order.customer}
+                  className="truncate text-sm font-normal text-foreground"
+                >
                   {order.customer}
                 </span>
                 <span className="hidden truncate text-xs text-muted-foreground sm:inline">
@@ -2118,7 +2113,9 @@ export function LedgerWorkspace({
               {visibleCount === 0 ? (
                 <div className="flex min-h-56 flex-col items-center justify-center gap-1 py-12 text-center">
                   <p className="text-sm font-medium text-foreground">
-                    No ledger entries match the current filters
+                    {isFiltered || isTypeFiltered
+                      ? "No ledger entries match the current filters"
+                      : "No entries logged for this day yet"}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Use the quick-add bar above to log a new transaction.
