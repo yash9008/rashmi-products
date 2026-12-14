@@ -1310,11 +1310,18 @@ export function LedgerWorkspace({
         columnEntries.length > 0 && "lg:min-h-[280px]"
       )}
       >
-        {/* Crisp accounting column header band — semantic accent rule, uppercase
-            title, Devanagari cue, then the right block: the income column's
-            `Shops / Direct` day split over the entry count. The band is a fixed
-            52px so both columns' composers start on the same Y line; the split
-            wraps to two 10px lines rather than truncating an amount. */}
+        {/* Crisp accounting column header band — semantic accent rule, then ONE
+            line per side, vertically centred in a fixed 52px so both columns'
+            composers start on the same Y line.
+
+            Left: `INCOME · जमा · 6 entries`. The count rides on the title's own
+            baseline instead of floating alone at the far right, so the expenses
+            column never shows an orphaned `0 entries` label.
+
+            Right (income only): the `Shops ₹… · Direct ₹…` day split on a single
+            line. At `lg` (1024–1279) the column is only ~380px wide and the two
+            clusters cannot share that line, so the split is hidden below `xl`
+            rather than truncating an amount — the count always stays visible. */}
         <div
           className={cn(
             "h-[52px] items-center justify-between gap-3 border-t-2 border-b border-border bg-surface-warm px-4 sm:px-5",
@@ -1334,19 +1341,21 @@ export function LedgerWorkspace({
                   carries only the Marathi word ("जमा"), never "UPI जमा". */}
               {columnMarathi.replace(/^UPI\s+/, "")}
             </span>
-          </div>
-          <div className="flex shrink-0 flex-col items-end justify-center gap-0.5">
-            {isIncome && columnEntries.length > 0 && (
-              <span className="num-tabular flex flex-col items-end text-[10px] leading-[1.35] whitespace-nowrap text-muted-foreground">
-                <span>Shops {formatINR(dayChannelSplit.wholesale)}</span>
-                <span>Direct {formatINR(dayChannelSplit.direct)}</span>
-              </span>
-            )}
-            <span className="num-tabular text-[10px] leading-[1.35] font-normal whitespace-nowrap text-muted-foreground">
+            <span aria-hidden="true" className="text-[11px] text-muted-foreground">
+              ·
+            </span>
+            <span className="num-tabular text-[11px] leading-[1.3] font-normal whitespace-nowrap text-muted-foreground">
               {columnEntries.length}{" "}
               {columnEntries.length === 1 ? "entry" : "entries"}
             </span>
           </div>
+          {isIncome && columnEntries.length > 0 && (
+            <span className="num-tabular hidden shrink-0 items-baseline gap-1.5 text-[11px] leading-[1.3] whitespace-nowrap text-muted-foreground xl:flex">
+              <span>Shops {formatINR(dayChannelSplit.wholesale)}</span>
+              <span aria-hidden="true">·</span>
+              <span>Direct {formatINR(dayChannelSplit.direct)}</span>
+            </span>
+          )}
         </div>
 
         <QuickAddComposer
