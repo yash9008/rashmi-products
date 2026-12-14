@@ -331,6 +331,58 @@ test.describe("cashbook desktop", () => {
     await expect(page).toHaveScreenshot("cashbook-desktop-light.png");
   });
 
+  test("table view reserves the row action slot", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    await page
+      .getByRole("group", { name: "Ledger layout view" })
+      .getByRole("button", { name: "Table" })
+      .click();
+
+    const dalRow = page.getByRole("row").filter({ hasText: "Dal" }).first();
+    await expect(dalRow).toBeVisible();
+
+    // The row action slot is reserved and inline, never an overlay: it holds a
+    // fixed 56px and only fades in, so the ₹ figure beside it stays put and
+    // stays legible on hover.
+    const slot = dalRow.locator('td:last-child div[class*="sm:w-14"]').first();
+    await dalRow.hover();
+    await expect(slot).toBeVisible();
+    const slotBox = await slot.boundingBox();
+    expect(slotBox?.width ?? 0).toBeCloseTo(56, 0);
+    await expect(dalRow.locator("td").last()).toContainText("640");
+
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-table-dark.png");
+  });
+
+  test("narrow desktop: hero pill wraps, no orphan filter divider", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1040, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    // 1024–~1110px: the hero is too narrow for label + pill on one line, so the
+    // pill drops below. `CLOSING CASH` itself must stay on a single line.
+    const label = page
+      .getByText("Closing cash", { exact: true })
+      .filter({ visible: true });
+    const labelBox = await label.boundingBox();
+    const labelFont = await label.evaluate((el) =>
+      parseFloat(getComputedStyle(el).fontSize)
+    );
+    expect(labelBox?.height ?? 0).toBeLessThan(labelFont * 1.8);
+    // The wider pill belongs to the same card, never outside the viewport.
+    await expectNoHorizontalOverflow(page);
+
+    // 640–1023px: `Split | Table` is still folded into the card's own 3-tab bar,
+    // so the rule that would separate it must not be left standing alone.
+    await page.setViewportSize({ width: 768, height: 900 });
+    await settle(page);
+    await expect(page.locator("span.h-4.w-px").first()).toBeHidden();
+  });
+
   test("cash filter keeps its own row cue and resets on a day change", async ({
     page,
   }) => {
@@ -430,6 +482,28 @@ test.describe("cashbook mobile", () => {
 
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-mobile-dark.png");
+  });
+
+  test("mobile cash scope keeps its cue and never overflows", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    await modeFilter(page).getByRole("button", { name: "Cash" }).click();
+
+    // The scoped cue and its `Show all` reset must both stay on screen at
+    // 375px without widening the document (the All scope is covered above,
+    // this is the state the cue adds).
+    await expect(page.getByText("Pouch only · Cash rows")).toBeVisible();
+    const showAll = page.getByRole("button", { name: "Show all" });
+    await expect(showAll).toBeVisible();
+    // A 13px-tall link was not a phone-sized target; the reset now carries a
+    // 24px box even though its type stays 11px.
+    expect((await showAll.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(
+      24
+    );
+    await expectNoHorizontalOverflow(page);
   });
 });
 

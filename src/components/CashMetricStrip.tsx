@@ -75,8 +75,12 @@ function ModeSplitLines({
   }
   return (
     <span className={className}>
-      <span>C {formatINR(cash)}</span>
-      <span>U {formatINR(upi)}</span>
+      <span className="tracking-[-0.01em] whitespace-nowrap">
+        Cash {formatINR(cash)}
+      </span>
+      <span className="tracking-[-0.01em] whitespace-nowrap">
+        UPI {formatINR(upi)}
+      </span>
     </span>
   );
 }
@@ -158,7 +162,7 @@ function CashForBoxPill({
         className
       )}
     >
-      <span className="text-[9px] leading-none font-semibold tracking-wider uppercase opacity-80">
+      <span className="text-[9px] leading-none font-semibold tracking-wider uppercase">
         Cash for box
       </span>
       <FlowArrow value={value} className="size-3 shrink-0" />
@@ -401,7 +405,7 @@ export function CashMetricStrip({
               <FlowArrow value={summary.dayNet} className="size-3 shrink-0" />
               <CurrencyAmount value={summary.dayNet} signed />
             </span>
-            <span className={metricHelpClass}>
+            <span className={cn(metricHelpClass, "mt-auto")}>
               {hasUpiActivity ? "Cash + UPI" : "Cash only"}
             </span>
           </div>
@@ -419,8 +423,10 @@ export function CashMetricStrip({
           )}
         >
           <AccentBar tone="primary" />
-          <div className="flex items-start justify-between gap-2">
-            <span className={metricLabelClass}>Closing cash</span>
+          <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+            <span className={cn(metricLabelClass, "shrink-0 whitespace-nowrap")}>
+              Closing cash
+            </span>
             <CashForBoxPill value={summary.cashDayNet} />
           </div>
           <CurrencyAmount

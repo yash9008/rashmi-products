@@ -2306,19 +2306,19 @@ export default function DailyCashTallyPage() {
     >
       <ToggleGroupItem
         value="all"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
       >
         All
       </ToggleGroupItem>
       <ToggleGroupItem
         value="cash"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
       >
         Cash
       </ToggleGroupItem>
       <ToggleGroupItem
         value="upi"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
       >
         UPI
       </ToggleGroupItem>
@@ -2412,7 +2412,7 @@ export default function DailyCashTallyPage() {
                   {ledgerModeFilterToggle}
                   <span
                     aria-hidden="true"
-                    className="hidden h-4 w-px bg-border sm:block"
+                    className="hidden h-4 w-px bg-border lg:block"
                   />
                   {ledgerViewToggle}
                 </>
@@ -2420,7 +2420,6 @@ export default function DailyCashTallyPage() {
             />
             <LedgerWorkspace
               key="daily-cash"
-              selectedDate={selectedDate}
               modeFilter={modeFilter}
               onModeFilterChange={handleModeFilterChange}
               viewMode={ledgerViewMode}

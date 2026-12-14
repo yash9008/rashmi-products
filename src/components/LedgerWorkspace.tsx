@@ -706,12 +706,6 @@ interface LedgerWorkspaceProps {
   entries: LedgerEntry[];
   fixedMode?: PaymentMode;
   /**
-   * The day this ledger is showing. The `All | Cash | UPI` filter and its
-   * date-reset guard live on the page now (beside the control in the title
-   * row); this prop documents which day the rows belong to.
-   */
-  selectedDate?: string;
-  /**
    * The active `All | Cash | UPI` scope. Owned by the host so the filter's
    * control can live in the page title row; `fixedMode` still wins when a
    * single-channel ledger is mounted.
@@ -1218,8 +1212,10 @@ export function LedgerWorkspace({
         <li
           key={entry.id}
           className={cn(
-            "group relative flex min-h-[48px] items-center justify-between gap-3 py-2.5 pr-4 text-sm transition-colors hover:bg-surface-warm sm:min-h-[44px] sm:pr-5",
-            nested ? "border-l-2 border-border pl-8 sm:pl-10" : "pl-4 sm:pl-5"
+            "group relative flex min-h-[48px] items-center justify-between gap-3 py-2.5 pr-4 text-sm transition-colors hover:bg-surface-warm sm:min-h-[44px] sm:py-2 sm:pr-5",
+            nested
+              ? "ml-4 border-l-2 border-border pl-8 sm:pl-14"
+              : "pl-4 sm:pl-5"
           )}
         >
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -1326,14 +1322,14 @@ export function LedgerWorkspace({
               {columnMarathi.replace(/^UPI\s+/, "")}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-2.5">
+          <div className="flex shrink-0 flex-col items-end justify-center gap-0.5">
             {isIncome && columnEntries.length > 0 && (
               <span className="num-tabular flex flex-col items-end text-[10px] leading-[1.35] whitespace-nowrap text-muted-foreground">
                 <span>Shops {formatINR(dayChannelSplit.wholesale)}</span>
                 <span>Direct {formatINR(dayChannelSplit.direct)}</span>
               </span>
             )}
-            <span className="num-tabular text-[11px] font-normal whitespace-nowrap text-muted-foreground">
+            <span className="num-tabular text-[10px] leading-[1.35] font-normal whitespace-nowrap text-muted-foreground">
               {columnEntries.length}{" "}
               {columnEntries.length === 1 ? "entry" : "entries"}
             </span>
@@ -1772,7 +1768,7 @@ export function LedgerWorkspace({
                   {formatOrderQtyLabel(order)} · {order.productName}
                 </span>
 
-                <div className="flex shrink-0 items-center gap-3">
+                <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onOpenCustomerUdhari(order.customer)}
@@ -1782,18 +1778,22 @@ export function LedgerWorkspace({
                   </button>
                   <CurrencyAmount
                     value={order.amount}
-                    className="hidden text-sm font-medium text-foreground transition-opacity sm:inline-flex sm:group-hover:opacity-0"
+                    className="hidden text-sm font-medium text-foreground sm:inline-flex"
                   />
-                  <Button
-                    type="button"
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={`Delete credit order for ${order.customer}`}
-                    onClick={() => onDeleteUdhariOrder(order.id)}
-                    className="text-muted-foreground transition-opacity hover:bg-expense-soft hover:text-expense sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-0 sm:-translate-y-1/2 sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100"
-                  >
-                    <Trash2 strokeWidth={1.6} />
-                  </Button>
+                  {/* Same reserved slot as a ledger row: the ₹ figure never
+                      blanks on hover, and the trash cannot sit over it. */}
+                  <div className="flex items-center justify-end sm:w-14 sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+                    <Button
+                      type="button"
+                      size="icon-xs"
+                      variant="ghost"
+                      aria-label={`Delete credit order for ${order.customer}`}
+                      onClick={() => onDeleteUdhariOrder(order.id)}
+                      className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+                    >
+                      <Trash2 strokeWidth={1.6} />
+                    </Button>
+                  </div>
                 </div>
               </div>
             </li>
@@ -1878,7 +1878,7 @@ export function LedgerWorkspace({
             <button
               type="button"
               onClick={() => setModeFilter("all")}
-              className="text-[11px] font-medium text-primary hover:underline hover:underline-offset-2"
+              className="inline-flex min-h-6 items-center px-1 text-[11px] font-medium text-primary hover:underline hover:underline-offset-2"
             >
               Show all
             </button>
