@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "tsx --test src/lib/*.test.ts",
     "test:udhari": "tsx --test src/lib/udhari.test.ts",
     "test:accounting": "tsx --test src/lib/accounting.test.ts",
     "test:visual": "playwright test",

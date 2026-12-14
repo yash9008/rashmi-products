@@ -9,6 +9,7 @@ import {
   LedgerWorkspace,
   PartyChannelContext,
   type LedgerViewMode,
+  type ModeFilter,
 } from "@/components/LedgerWorkspace";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { MonthlyStatementView } from "@/components/MonthlyStatementView";
@@ -145,6 +146,34 @@ export default function DailyCashTallyPage() {
   const [ledgerViewMode, setLedgerViewMode] =
     React.useState<LedgerViewMode>("split");
   const [selectedDate, setSelectedDate] = React.useState<string>("2026-11-28");
+  // The `All | Cash | UPI` scope belongs to the day it was chosen on: switching
+  // dates derives back to `all` instead of leaving a stale `Cash` filter hiding
+  // the new day's UPI rows. It lives on the page because the filter's control
+  // sits in the KPI title row while the ledger card (which used to own it) only
+  // mirrors the value. Derived rather than synced through an effect, so a date
+  // change never paints a frame with the previous day's filter.
+  const [modeFilterByDay, setModeFilterByDay] = React.useState<{
+    date?: string;
+    filter: ModeFilter;
+  }>(() => ({ date: undefined, filter: "all" }));
+  const modeFilter: ModeFilter =
+    modeFilterByDay.date === selectedDate ? modeFilterByDay.filter : "all";
+  if (
+    modeFilterByDay.date !== selectedDate &&
+    modeFilterByDay.filter !== "all"
+  ) {
+    // Round-trip guard: landing on any other day discards the stored filter
+    // during render (React's adjust-state pattern — no effect, no painted
+    // frame), so returning to the filter's original day can never resurrect
+    // a stale `Cash` scope that silently hides that day's UPI rows.
+    setModeFilterByDay({ date: selectedDate, filter: "all" });
+  }
+  const handleModeFilterChange = React.useCallback(
+    (next: ModeFilter) => {
+      setModeFilterByDay({ date: selectedDate, filter: next });
+    },
+    [selectedDate]
+  );
   const [todayISO, setTodayISO] = React.useState<string>("");
   const [statementMode, setStatementMode] = React.useState<"monthly" | "custom">(
     "monthly"
@@ -2257,6 +2286,45 @@ export default function DailyCashTallyPage() {
     </ToggleGroup>
   );
 
+  // The payment-mode filter is the ONE owner of the channel scope: it sits in
+  // the title row beside the view switcher (and stays visible on phones, where
+  // the view switcher collapses into the card's own 3-tab bar). The ledger card
+  // only mirrors the value, so a scoped day can never be hidden behind a
+  // duplicate control in the table toolbar.
+  const ledgerModeFilterToggle = (
+    <ToggleGroup
+      value={[modeFilter]}
+      onValueChange={(vals) => {
+        const next = vals[vals.length - 1];
+        if (next === "all" || next === "cash" || next === "upi") {
+          handleModeFilterChange(next);
+        }
+      }}
+      spacing={0}
+      className="rounded-lg border border-border bg-muted p-0.5 dark:bg-background"
+      aria-label="Filter by payment mode"
+    >
+      <ToggleGroupItem
+        value="all"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+      >
+        All
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="cash"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+      >
+        Cash
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="upi"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+      >
+        UPI
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+
   return (
     <PartyChannelContext.Provider value={partyChannelControls}>
       <div className="flex min-h-screen bg-background text-foreground lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible">
@@ -2339,11 +2407,22 @@ export default function DailyCashTallyPage() {
               todayISO={todayISO}
               cashBoxMode={store.cashBoxMode}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
-              viewModeSlot={ledgerViewToggle}
+              headerControls={
+                <>
+                  {ledgerModeFilterToggle}
+                  <span
+                    aria-hidden="true"
+                    className="hidden h-4 w-px bg-border sm:block"
+                  />
+                  {ledgerViewToggle}
+                </>
+              }
             />
             <LedgerWorkspace
               key="daily-cash"
               selectedDate={selectedDate}
+              modeFilter={modeFilter}
+              onModeFilterChange={handleModeFilterChange}
               viewMode={ledgerViewMode}
               onViewModeChange={setLedgerViewMode}
               entries={currentDay.entries}

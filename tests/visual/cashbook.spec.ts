@@ -1,0 +1,474 @@
+import { test, expect, type Page } from "@playwright/test";
+import type { SyncPullResponse } from "@/types/sync";
+
+/**
+ * Cashbook (Daily Cashbook) visual-regression + layout-contract suite.
+ *
+ * Read-only by construction:
+ * - Every test only navigates, filters, expands a group and reads geometry.
+ *   `/api/sync/push` is aborted for the whole file, and no test ever clicks
+ *   `Add`, presses Enter in an amount field, or opens an edit form, so no row
+ *   can be written.
+ *
+ * Determinism:
+ * - The repo's local `data/ledger.json` has no day carrying a same-party Cash
+ *   *and* UPI pair, so the ledger is not a stable fixture for this page. Every
+ *   test instead mocks `**​/api/sync/pull` with a hand-built full pull (shape:
+ *   `src/types/sync.ts`) pinned to 12–13 Dec 2026. `data/ledger.json` is never
+ *   edited.
+ * - "Today" is frozen at 13 Dec 2026 12:00 IST, so the day heading, the carry
+ *   origin and the KPI arithmetic cannot drift between runs.
+ * - Theme goes through the same `rashmi-theme` localStorage key the inline
+ *   `<head>` script reads.
+ */
+
+const FROZEN_NOW = new Date("2026-12-13T12:00:00+05:30"); // Sun 13 Dec 2026, IST
+const DAY = "2026-12-13";
+const PREV_DAY = "2026-12-12";
+const STAMP = "2026-12-13T06:30:00.000Z";
+const BASE_TS = Date.parse(STAMP);
+const CURSOR = "2026-12-13T06:30:00.000Z";
+
+type Theme = "dark" | "light";
+
+/* ------------------------------- fixture -------------------------------- */
+
+let clock = 0;
+/** Monotonic `createdAt`, so row order is fixed and derived counts are stable. */
+function createdAt(): string {
+  clock += 1;
+  return new Date(BASE_TS + clock * 1000).toISOString();
+}
+
+function entry(
+  date: string,
+  id: string,
+  type: "income" | "expense",
+  party: string,
+  amount: number,
+  mode: "cash" | "upi",
+  note?: string
+) {
+  return {
+    date,
+    id,
+    type,
+    party,
+    amount,
+    mode,
+    ...(note ? { note } : {}),
+    createdAt: createdAt(),
+    updatedAt: STAMP,
+    clientUpdatedAt: BASE_TS,
+    deletedAt: null,
+  };
+}
+
+function order(
+  id: string,
+  customer: string,
+  productName: string,
+  quantity: number,
+  unit: "pkt" | "pc",
+  unitRate: number,
+  amount: number
+) {
+  return {
+    id,
+    date: DAY,
+    customer,
+    productName,
+    quantity,
+    unit,
+    unitRate,
+    amount,
+    createdAt: createdAt(),
+    updatedAt: STAMP,
+    clientUpdatedAt: BASE_TS,
+    deletedAt: null,
+  };
+}
+
+function reconciliation(
+  date: string,
+  fields: {
+    openingCashOverride: number | null;
+    cashAdded: number;
+    cashDeposited: number;
+  }
+) {
+  return {
+    date,
+    ...fields,
+    cashAddedSource: "pocket" as const,
+    cashDepositedTarget: "bank" as const,
+    actualCashCount: null,
+    updatedAt: STAMP,
+    clientUpdatedAt: BASE_TS,
+    deletedAt: null,
+  };
+}
+
+/**
+ * The 13 Dec day: same-party Cash + UPI, both channels on expenses, a long
+ * direct party name, a repeat cash party (expandable group) and a carried
+ * opening from the 12 Dec count.
+ */
+function baseDay13() {
+  clock = 0;
+  return {
+    ledgerEntries: [
+      // 12 Dec — only exists so 13 Dec carries a real opening ("From 12 Dec").
+      entry(PREV_DAY, "e12-1", "income", "Suruchi Sweets", 700, "cash"),
+
+      // 13 Dec income: Anand Sweets is the same-party Cash + UPI pair; the UPI
+      // row is the only one carrying a `UPI` badge.
+      entry(DAY, "e13-1", "income", "Anand Sweets", 500, "cash"),
+      entry(DAY, "e13-2", "income", "Anand Sweets", 375, "upi"),
+      entry(DAY, "e13-3", "income", "Suruchi Sweets", 880, "cash"),
+      entry(DAY, "e13-4", "income", "Suruchi Sweets", 320, "cash", "evening"),
+      entry(DAY, "e13-5", "income", "Hanuman Corner", 1260, "upi"),
+      entry(
+        DAY,
+        "e13-6",
+        "income",
+        "Khedekar Caterers (Gokhale Nagar)",
+        3540,
+        "cash"
+      ),
+
+      // 13 Dec expenses: three cash, one UPI.
+      entry(DAY, "e13-7", "expense", "Dal", 640, "cash"),
+      entry(DAY, "e13-8", "expense", "Bhade", 1300, "cash"),
+      entry(DAY, "e13-9", "expense", "Majuri", 3000, "cash"),
+      entry(DAY, "e13-10", "expense", "Tempo rent", 450, "upi"),
+    ],
+    dayReconciliations: [
+      reconciliation(PREV_DAY, {
+        openingCashOverride: 3000,
+        cashAdded: 0,
+        cashDeposited: 0,
+      }),
+    ],
+    udhariOrders: [
+      order("u13-1", "Khedekar Caterers (Gokhale Nagar)", "Puranpoli", 4, "pkt", 120, 480),
+      order("u13-2", "Mai", "Theple", 3, "pkt", 90, 270),
+    ],
+  };
+}
+
+function buildPull(options?: {
+  /** 13 Dec drawer state; defaults to a carried opening + float + deposit. */
+  day13?: {
+    openingCashOverride: number | null;
+    cashAdded: number;
+    cashDeposited: number;
+  };
+}): SyncPullResponse {
+  const { ledgerEntries, dayReconciliations, udhariOrders } = baseDay13();
+  return {
+    backend: "local",
+    mode: "full",
+    cursor: CURSOR,
+    changes: {
+      ledgerEntries,
+      dayReconciliations: [
+        ...dayReconciliations,
+        reconciliation(DAY, {
+          openingCashOverride: null,
+          cashAdded: 500,
+          cashDeposited: 800,
+          ...options?.day13,
+        }),
+      ],
+      products: [],
+      udhariOrders,
+      udhariPayments: [],
+      settings: {
+        cashBoxMode: "continuous",
+        knownIncomeParties: [
+          "Anand Sweets",
+          "Suruchi Sweets",
+          "Hanuman Corner",
+          "Khedekar Caterers (Gokhale Nagar)",
+        ],
+        knownExpenseLabels: ["Dal", "Bhade", "Majuri", "Tempo rent"],
+        knownUdhariCustomers: ["Khedekar Caterers (Gokhale Nagar)", "Mai"],
+        // Anand / Suruchi / Hanuman are wholesale shops; the long catering name
+        // is a direct retail buyer.
+        partyChannels: {
+          "anand sweets": "wholesale",
+          "suruchi sweets": "wholesale",
+          "hanuman corner": "wholesale",
+          "khedekar caterers (gokhale nagar)": "direct",
+        },
+        updatedAt: STAMP,
+        clientUpdatedAt: BASE_TS,
+      },
+    },
+  };
+}
+
+/* ------------------------------- helpers -------------------------------- */
+
+async function settle(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  );
+  await page.waitForTimeout(150);
+}
+
+/** Park the pointer where no row, chip or button can be hovered. */
+async function parkMouse(page: Page) {
+  await page.mouse.move(1, 1);
+}
+
+async function gotoCashbook(
+  page: Page,
+  theme: Theme,
+  pull: SyncPullResponse
+) {
+  // Block every write path before the app can fire one.
+  await page.route("**/api/sync/push", (route) => route.abort());
+  // Serve the fixture instead of the local file ledger.
+  await page.route("**/api/sync/pull*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      headers: { "cache-control": "no-store" },
+      body: JSON.stringify(pull),
+    })
+  );
+
+  await page.addInitScript((value: string) => {
+    window.localStorage.setItem("rashmi-theme", value);
+  }, theme);
+
+  // Freeze Date without faking timers, so hydration, ResizeObserver and fonts
+  // behave exactly like a normal session.
+  await page.clock.setFixedTime(FROZEN_NOW);
+
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+
+  // The Next dev overlay would sit inside the screenshots and intercept
+  // pointer events; hide it so baselines only contain the app's own UI.
+  await page.addStyleTag({
+    content: "nextjs-portal { display: none !important; }",
+  });
+
+  await page
+    .locator('nav[aria-label="Primary navigation"]')
+    .waitFor({ state: "attached", timeout: 90_000 })
+    .catch(() => {
+      throw new Error(
+        "Workspace never unlocked. Start the dev server on the local file backend (see playwright.config.ts) or set E2E_PIN."
+      );
+    });
+
+  // The heading only renders once the day is hydrated from the mocked pull.
+  await expect(
+    page.getByRole("heading", { name: /Today · 13 Dec/ })
+  ).toBeVisible({ timeout: 90_000 });
+
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await settle(page);
+}
+
+/** The visible payment-mode filter group (header row). */
+function modeFilter(page: Page) {
+  return page.getByRole("group", { name: "Filter by payment mode" });
+}
+
+/** The visible desktop income column. */
+function incomeColumn(page: Page) {
+  return page.locator('section[aria-label="Income ledger column"]:visible');
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+/* -------------------------------- tests --------------------------------- */
+
+test.describe("cashbook desktop", () => {
+  test("desktop dark", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    // Same-party Cash and UPI stay two rows, never one merged ₹875 row, and
+    // only the UPI row carries the `UPI` badge.
+    const column = incomeColumn(page);
+    const anandRows = column.locator("li").filter({ hasText: "Anand Sweets" });
+    await expect(anandRows).toHaveCount(2);
+    await expect(anandRows.filter({ hasText: "UPI" })).toHaveCount(1);
+
+    // Both columns' composers start on the same Y: the two header bands share
+    // one fixed height regardless of the income day-split block inside it.
+    const composerTops = await page
+      .locator('input[aria-label="Income party name"], input[aria-label="Expense label"]')
+      .evaluateAll((elements) =>
+        elements
+          .filter((element) => element.getBoundingClientRect().height > 0)
+          .map((element) => element.getBoundingClientRect().top)
+      );
+    expect(composerTops).toHaveLength(2);
+    expect(Math.abs(composerTops[0] - composerTops[1])).toBeLessThanOrEqual(1);
+
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-desktop-dark.png");
+  });
+
+  test("desktop light", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "light", buildPull());
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-desktop-light.png");
+  });
+
+  test("cash filter keeps its own row cue and resets on a day change", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    const filter = modeFilter(page);
+    await filter.getByRole("button", { name: "Cash" }).click();
+    await expect(filter.getByRole("button", { name: "Cash" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    // The compact cue replaces the old full-width segmented strip...
+    await expect(page.getByText("Pouch only · Cash rows")).toBeVisible();
+    // ...and scoping the day to Cash hides the UPI rows entirely.
+    await expect(
+      incomeColumn(page).locator("li").filter({ hasText: "Anand Sweets" })
+    ).toHaveCount(1);
+
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-filter-cash-dark.png");
+
+    // The table view has no mode toggle of its own: it honors the header scope
+    // and keeps the same quiet cue.
+    await page.getByRole("group", { name: "Ledger layout view" })
+      .getByRole("button", { name: "Table" })
+      .click();
+    await expect(page.getByText("Pouch only · Cash rows")).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: /Tempo rent/ })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("cell", { name: "Dal", exact: true })
+    ).toBeVisible();
+
+
+    // A read-only day change must not carry the filter into the next day.
+    await page.getByRole("button", { name: "Previous day" }).click();
+    await expect(
+      page.getByRole("heading", { name: /Sat, 12 Dec 2026/ })
+    ).toBeVisible();
+    await expect(filter.getByRole("button", { name: "All" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(page.getByText("Pouch only · Cash rows")).toHaveCount(0);
+  });
+
+  test("expanded same-party group", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    const groupHeader = incomeColumn(page)
+      .locator("button[aria-expanded]")
+      .filter({ hasText: "Suruchi Sweets" })
+      .first();
+    await groupHeader.click();
+    await expect(groupHeader).toHaveAttribute("aria-expanded", "true");
+    // The rolled-up ₹1,200 header plus its two expanded children.
+    await expect(
+      incomeColumn(page).getByText("evening").first()
+    ).toBeVisible();
+
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-groups-dark.png");
+  });
+
+  test("drawer shortfall", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Same day, but the deposit empties the drawer: closing cash goes negative.
+    await gotoCashbook(
+      page,
+      "dark",
+      buildPull({
+        day13: { openingCashOverride: 0, cashAdded: 0, cashDeposited: 6000 },
+      })
+    );
+
+    await expect(
+      page.getByText("Drawer shortfall").filter({ visible: true })
+    ).toBeVisible();
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-shortfall-dark.png");
+  });
+});
+
+test.describe("cashbook mobile", () => {
+  test("mobile dark", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    await expectNoHorizontalOverflow(page);
+    // The mobile tab bar is the only view switcher below `lg`; the mode filter
+    // stays in the header instead of stacking a second segmented bar.
+    await expect(page.getByRole("group", { name: "Ledger layout view" })).toBeHidden();
+    await expect(modeFilter(page)).toBeVisible();
+
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-mobile-dark.png");
+  });
+});
+
+test.describe("cashbook keyboard", () => {
+  test("autocomplete is arrow-key driven and closes on pick", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    const party = page.locator('input[aria-label="Income party name"]:visible');
+    const amount = page.locator('input[aria-label="Income amount"]:visible');
+
+    // Type a partial name, walk the listbox with ArrowDown, commit with Enter.
+    await party.click();
+    await party.fill("Suruchi");
+    const listbox = page.getByRole("listbox");
+    await expect(listbox).toBeVisible();
+    await party.press("ArrowDown");
+    await party.press("Enter");
+
+    // Enter selects the option and hands focus to the amount field; the
+    // listbox closes. Nothing is submitted — no Add click, no amount Enter.
+    await expect(amount).toBeFocused();
+    await expect(listbox).toHaveCount(0);
+    await expect(party).toHaveValue("Suruchi Sweets");
+
+    // The composer's toggles belong to the name they were tapped for: an
+    // explicit channel never follows a different party. (The `Cash | UPI` mode
+    // only resets on a committed Add, which this read-only suite never does.)
+    const channel = page.getByRole("group", { name: "Income channel" });
+    await channel.getByRole("button", { name: "Direct" }).click();
+    await expect(
+      channel.getByRole("button", { name: "Direct" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await party.fill("Hanuman Corner");
+    await expect(
+      channel.getByRole("button", { name: "Shop" })
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+});

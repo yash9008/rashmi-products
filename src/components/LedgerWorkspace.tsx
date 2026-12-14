@@ -45,7 +45,8 @@ import {
 
 export type LedgerViewMode = "split" | "table";
 type MobileColumnTab = "income" | "expense";
-type ModeFilter = "all" | PaymentMode;
+/** `All | Cash | UPI` channel scope for the mixed daily ledger. */
+export type ModeFilter = "all" | PaymentMode;
 type TypeFilter = "all" | EntryType;
 
 /**
@@ -225,11 +226,11 @@ export function ChannelBadge({
   const next = channel === "wholesale" ? "direct" : "wholesale";
   const label = CHANNEL_LABELS[channel];
   const nextLabel = CHANNEL_LABELS[next];
+  // One quiet neutral pill for both channels: the badge is a fixable label,
+  // not a status. Tinting one channel and not the other made `Shop` read as a
+  // state worth noticing beside the `UPI` and `Udhari` badges, which are.
   const badgeClass = cn(
-    "inline-flex shrink-0 items-center rounded-full border px-1.5 py-px text-[10px] font-medium whitespace-nowrap transition-colors",
-    channel === "wholesale"
-      ? "border-primary-soft-border bg-primary-soft text-primary"
-      : "border-border bg-muted text-muted-foreground",
+    "inline-flex shrink-0 items-center rounded-full border border-border bg-muted px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-muted-foreground transition-colors",
     className
   );
   // A read-only badge stays a span: a button that does nothing is a trap for
@@ -243,10 +244,7 @@ export function ChannelBadge({
       onClick={onToggle}
       title={`${label} · tap to mark ${nextLabel}`}
       aria-label={`Channel: ${label}. Switch to ${nextLabel}`}
-      className={cn(
-        badgeClass,
-        channel === "direct" && "hover:border-primary hover:text-primary"
-      )}
+      className={cn(badgeClass, "hover:border-primary/40 hover:text-foreground")}
     >
       {label}
     </button>
@@ -382,11 +380,6 @@ function QuickAddComposer({
   const hasUdhariTrigger = Boolean(
     isIncome && fixedMode !== "upi" && onOpenUdhariDrawer
   );
-  const hasQuickPickRow = quickPickOptions.length > 0 || hasUdhariTrigger;
-  // Cashbook pills ride inline (no-chip variant) or on the quick-pick row
-  // below the bar; in the fixed-mode register they sit inline in the bar as
-  // a static third flex item between Amount and Add (symmetric columns).
-  const pillsInline = !hasQuickPickRow || fixedMode === "upi";
 
   const isSmUp = useIsSmUp();
   // A clipped placeholder is never a real hint, so below `sm` the bar carries
@@ -399,49 +392,39 @@ function QuickAddComposer({
       ? "Expense label"
       : "Label";
 
-  // The + Note / Udhari pills: below the bar beside quick picks when chips
-  // exist; inline INSIDE the bar when there are no chips, so the pill never
-  // sits orphaned on its own row (e.g. the UPI register's income column).
+  // The + Note / Udhari pills: parked at the right edge of the composer's meta
+  // row (beside the mode / channel toggles), so they have exactly one home in
+  // every variant.
   const noteAndUdhariPills = (
-          <div
-      className={cn(
-              "flex shrink-0 items-center gap-2 sm:justify-end sm:gap-1.5",
-              // Mobile stacks (flex-col): spread full-width. On sm+ rows the
-              // wrapper must hug its pills — w-full + shrink-0 squeezed the
-              // quick-pick chips to zero width beside it.
-              hasQuickPickRow
-                ? "w-full justify-between sm:w-auto"
-                : "ml-auto justify-end"
-            )}
-          >
-            {/* Same bordered pill as `+ Udhari` beside it — a chrome-less text
-                button next to a bordered pill read as two classes of action. */}
-            <button
-              type="button"
-              aria-pressed={showNote}
-              onClick={() => setShowNote((prev) => !prev)}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
-                showNote
-                  ? "border-primary bg-primary-soft font-medium text-primary"
-                  : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
-              )}
-            >
-              <StickyNote className="size-3" strokeWidth={1.6} />
-              <span>{showNote ? "Hide note" : "+ Note"}</span>
-            </button>
+    <div className="ml-auto flex shrink-0 items-center justify-end gap-2 sm:gap-1.5">
+      {/* Same bordered pill as `+ Udhari` beside it — a chrome-less text
+          button next to a bordered pill read as two classes of action. */}
+      <button
+        type="button"
+        aria-pressed={showNote}
+        onClick={() => setShowNote((prev) => !prev)}
+        className={cn(
+          "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-normal whitespace-nowrap transition-colors sm:text-[11px]",
+          showNote
+            ? "border-primary bg-primary-soft font-medium text-primary"
+            : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+        )}
+      >
+        <StickyNote className="size-3" strokeWidth={1.6} />
+        <span>{showNote ? "Hide note" : "+ Note"}</span>
+      </button>
 
-            {hasUdhariTrigger && onOpenUdhariDrawer && (
-              <button
-                type="button"
-                onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
-              >
-                <Plus className="size-3" strokeWidth={1.75} />
-                <span>Udhari</span>
-              </button>
-            )}
-          </div>
+      {hasUdhariTrigger && onOpenUdhariDrawer && (
+        <button
+          type="button"
+          onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15 sm:text-[11px]"
+        >
+          <Plus className="size-3" strokeWidth={1.75} />
+          <span>Udhari</span>
+        </button>
+      )}
+    </div>
   );
 
   const quickPickChips = quickPickOptions.map((chip) => {
@@ -452,10 +435,13 @@ function QuickAddComposer({
         type="button"
         onClick={() => selectSuggestion(chip)}
         className={cn(
+          // Quiet by default: a quick pick is a shortcut, not a state. Only the
+          // active chip speaks in the primary tint, so the chips never compete
+          // with the `Cash | UPI` / `Shop | Direct` toggles beside them.
           "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
           active
             ? "border-primary bg-primary-soft text-primary"
-            : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+            : "border-border bg-card text-muted-foreground hover:bg-surface-warm hover:text-foreground"
         )}
       >
         {chip}
@@ -467,7 +453,7 @@ function QuickAddComposer({
     <>
       <div className="border-b border-border bg-surface-warm px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2">
-        {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | [inline Note when no chips] | Zoho Blue Add) */}
+        {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | Zoho Blue Add) */}
         <div
           className={cn(
             "relative flex h-10 items-stretch rounded-md border bg-card transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15",
@@ -615,12 +601,6 @@ function QuickAddComposer({
             />
           </label>
 
-          {pillsInline && (
-            <div className="flex shrink-0 items-center border-l border-border px-1.5">
-              {noteAndUdhariPills}
-            </div>
-          )}
-
           {/* Primary Zoho Blue Add CTA attached cleanly */}
           <button
             type="button"
@@ -632,55 +612,40 @@ function QuickAddComposer({
           </button>
         </div>
 
-        {/* Secondary action row — payment mode and (income only) channel. Both
-            segmented controls share one wrapping row, so at 375px they drop
-            under each other instead of squeezing the Party / Amount inputs in
-            the bar above. A mixed ledger therefore never crams `Cash | UPI`
-            into the compound bar itself. */}
-        {(!fixedMode || isIncome) && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            {!fixedMode && (
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
-                  Mode
-                </span>
-                <PaymentModeToggle mode={mode} onChange={setMode} />
-              </div>
+        {/* ONE meta row under the bar: `Cash | UPI`, then `Shop | Direct` (income
+            only) behind a hairline divider, with `+ Note` / `+ Udhari` parked
+            right. The uppercase MODE / CHANNEL labels are gone — the controls
+            name themselves, and the row wraps at 375px rather than squeezing
+            the Party / Amount inputs in the bar above. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+            {!fixedMode && <PaymentModeToggle mode={mode} onChange={setMode} />}
+            {!fixedMode && isIncome && (
+              <span aria-hidden="true" className="h-4 w-px bg-border" />
             )}
             {isIncome && (
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
-                  Channel
-                </span>
+              <>
                 <ChannelToggle
                   channel={effectiveChannel}
                   onChange={setChannelOverride}
                   ariaLabel="Income channel"
                 />
                 {channelOverride && channelOverride !== resolvedChannel && (
-                  <span className="truncate text-[10px] text-muted-foreground">
+                  <span className="text-[10px] whitespace-nowrap text-muted-foreground">
                     Saved on Add
                   </span>
                 )}
-              </div>
+              </>
             )}
           </div>
-        )}
-
-        {/* Note + quick picks + Udhari. The `+ Note` pill is the ONE note
-            affordance in every variant — it used to be a bare sticky-note
-            glyph in the no-chip variant, which read as a different action. It
-            is tabbable, so a visible control is never skipped by Tab. */}
-        {hasQuickPickRow && fixedMode !== "upi" && (
-        <div className="flex flex-col gap-2 sm:min-h-[26px] sm:flex-row sm:items-center sm:justify-between">
-          {quickPickOptions.length > 0 && (
-            <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]">
-              {quickPickChips}
-            </div>
-          )}
-
-          {!pillsInline && noteAndUdhariPills}
+          {noteAndUdhariPills}
         </div>
+
+        {/* Quick picks — the only row below the meta row. */}
+        {quickPickOptions.length > 0 && fixedMode !== "upi" && (
+          <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:[mask-image:none]">
+            {quickPickChips}
+          </div>
         )}
 
         {showNote && (
@@ -741,10 +706,18 @@ interface LedgerWorkspaceProps {
   entries: LedgerEntry[];
   fixedMode?: PaymentMode;
   /**
-   * The day this ledger is showing. Switching dates resets the `All | Cash | UPI`
-   * filter, so a stale channel filter never silently hides the new day's rows.
+   * The day this ledger is showing. The `All | Cash | UPI` filter and its
+   * date-reset guard live on the page now (beside the control in the title
+   * row); this prop documents which day the rows belong to.
    */
   selectedDate?: string;
+  /**
+   * The active `All | Cash | UPI` scope. Owned by the host so the filter's
+   * control can live in the page title row; `fixedMode` still wins when a
+   * single-channel ledger is mounted.
+   */
+  modeFilter?: ModeFilter;
+  onModeFilterChange?: (next: ModeFilter) => void;
   /**
    * Adds the page gutter (`px-4 sm:px-6`) around the sheet. A host that already
    * owns that gutter — the online register's page — opts out, so its caption,
@@ -790,7 +763,8 @@ interface LedgerWorkspaceProps {
 export function LedgerWorkspace({
   entries,
   fixedMode,
-  selectedDate,
+  modeFilter: modeFilterProp = "all",
+  onModeFilterChange,
   inset = true,
   viewMode,
   onViewModeChange,
@@ -815,28 +789,15 @@ export function LedgerWorkspace({
   onOpenCustomerUdhari,
 }: LedgerWorkspaceProps) {
   const [mobileColumn, setMobileColumn] = React.useState<MobileColumnTab>("income");
-  // The channel filter belongs to the day it was chosen on: switching dates
-  // derives back to `all` instead of leaving a stale `Cash` filter hiding the
-  // new day's UPI rows. Derived rather than synced through an effect, so a
-  // date change never paints a frame with the previous day's filter.
-  const [modeFilterByDay, setModeFilterByDay] = React.useState<{
-    date?: string;
-    filter: ModeFilter;
-  }>(() => ({ date: selectedDate, filter: "all" }));
-  const modeFilter: ModeFilter =
-    modeFilterByDay.date === selectedDate ? modeFilterByDay.filter : "all";
-  if (modeFilterByDay.date !== selectedDate && modeFilterByDay.filter !== "all") {
-    // Round-trip guard: landing on any other day discards the stored filter
-    // during render (React's adjust-state pattern — no effect, no painted
-    // frame), so returning to the filter's original day can never resurrect
-    // a stale `Cash` scope that silently hides that day's UPI rows.
-    setModeFilterByDay({ date: selectedDate, filter: "all" });
-  }
+  // The channel filter is owned by the page (its control lives in the KPI title
+  // row, and it resets to `All` on a date switch there). This component only
+  // reads it and reports changes back.
+  const modeFilter = modeFilterProp;
   const setModeFilter = React.useCallback(
     (next: ModeFilter) => {
-      setModeFilterByDay({ date: selectedDate, filter: next });
+      onModeFilterChange?.(next);
     },
-    [selectedDate]
+    [onModeFilterChange]
   );
   const [typeFilter, setTypeFilter] = React.useState<TypeFilter>("all");
   const [tableAddType, setTableAddType] = React.useState<EntryType>("income");
@@ -1156,7 +1117,9 @@ export function LedgerWorkspace({
             key={entry.id}
             className={cn(
               "flex flex-col gap-2 bg-surface-warm py-2.5 pr-4 sm:pr-5",
-              nested ? "pl-8 sm:pl-10" : "pl-4 sm:pl-5"
+              nested
+                ? "border-l-2 border-border pl-8 sm:pl-10"
+                : "pl-4 sm:pl-5"
             )}
           >
             <div className="flex flex-wrap items-center gap-2">
@@ -1256,7 +1219,7 @@ export function LedgerWorkspace({
           key={entry.id}
           className={cn(
             "group relative flex min-h-[48px] items-center justify-between gap-3 py-2.5 pr-4 text-sm transition-colors hover:bg-surface-warm sm:min-h-[44px] sm:pr-5",
-            nested ? "pl-8 sm:pl-10" : "pl-4 sm:pl-5"
+            nested ? "border-l-2 border-border pl-8 sm:pl-10" : "pl-4 sm:pl-5"
           )}
         >
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -1289,17 +1252,11 @@ export function LedgerWorkspace({
             )}
           </div>
 
-          {/* Zero static gutter shift on desktop: hover actions float cleanly over right edge */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-0">
-            <CurrencyAmount
-              value={entry.amount}
-              signed={isIncome}
-              className={cn(
-                "text-sm font-medium transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0",
-                isIncome ? "text-income" : "text-foreground"
-              )}
-            />
-            <div className="flex items-center gap-0.5 sm:pointer-events-none sm:absolute sm:top-1/2 sm:right-4 sm:-translate-y-1/2 sm:rounded-md sm:bg-card/95 sm:pl-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+          {/* The action slot is reserved on desktop, never overlapped: the
+              figure stays visible on hover and every row's amount keeps the
+              same right edge. Mobile keeps the inline 32px touch targets. */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div className="order-last flex items-center gap-0.5 sm:order-first sm:w-14 sm:justify-end sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
               <Button
                 type="button"
                 size="icon-xs"
@@ -1321,6 +1278,14 @@ export function LedgerWorkspace({
                 <Trash2 className="size-3.5" strokeWidth={1.6} />
               </Button>
             </div>
+            <CurrencyAmount
+              value={entry.amount}
+              signed={isIncome}
+              className={cn(
+                "text-sm font-medium",
+                isIncome ? "text-income" : "text-foreground"
+              )}
+            />
           </div>
         </li>
       );
@@ -1336,48 +1301,44 @@ export function LedgerWorkspace({
         columnEntries.length > 0 && "lg:min-h-[280px]"
       )}
       >
-        {/* Crisp accounting column header band — accent rule, uppercase title, Devanagari cue, count */}
+        {/* Crisp accounting column header band — semantic accent rule, uppercase
+            title, Devanagari cue, then the right block: the income column's
+            `Shops / Direct` day split over the entry count. The band is a fixed
+            52px so both columns' composers start on the same Y line; the split
+            wraps to two 10px lines rather than truncating an amount. */}
         <div
           className={cn(
-            "items-baseline justify-between border-t-2 border-b border-border bg-surface-warm px-4 py-3 sm:px-5",
-            isIncome ? "border-t-[#059669]" : "border-t-[#DC2626]",
+            "h-[52px] items-center justify-between gap-3 border-t-2 border-b border-border bg-surface-warm px-4 sm:px-5",
+            isIncome ? "border-t-income" : "border-t-expense",
             hideHeaderOnMobile ? "hidden lg:flex" : "flex"
           )}
         >
-          <div className="flex items-baseline gap-2">
-            <h2 className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h2 className="text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase">
               {columnHeading}
             </h2>
             <span aria-hidden="true" className="text-[11px] text-muted-foreground">
               ·
             </span>
-            <span className="marathi-cue text-[11px] text-muted-foreground">
+            <span className="marathi-cue text-[11px] whitespace-nowrap text-muted-foreground">
               {/* Heading already names the channel ("UPI INCOME") — the cue
                   carries only the Marathi word ("जमा"), never "UPI जमा". */}
               {columnMarathi.replace(/^UPI\s+/, "")}
             </span>
           </div>
-          <span className="num-tabular text-[11px] font-normal text-muted-foreground">
-            {columnEntries.length}{" "}
-            {columnEntries.length === 1 ? "entry" : "entries"}
-          </span>
-        </div>
-
-        {/* Day split sub-line — `Cash In`, `Today's Net` and `Closing Cash`
-            stay exactly as they were; this only names where the inflow came
-            from. Hidden with the header band on the mobile single column. */}
-        {isIncome && columnEntries.length > 0 && (
-          <div
-            className={cn(
-              "num-tabular items-baseline justify-end gap-1.5 border-b border-border bg-surface-warm px-4 py-1 text-[10px] text-muted-foreground sm:px-5",
-              hideHeaderOnMobile ? "hidden lg:flex" : "flex"
+          <div className="flex shrink-0 items-center gap-2.5">
+            {isIncome && columnEntries.length > 0 && (
+              <span className="num-tabular flex flex-col items-end text-[10px] leading-[1.35] whitespace-nowrap text-muted-foreground">
+                <span>Shops {formatINR(dayChannelSplit.wholesale)}</span>
+                <span>Direct {formatINR(dayChannelSplit.direct)}</span>
+              </span>
             )}
-          >
-            <span>Shops {formatINR(dayChannelSplit.wholesale)}</span>
-            <span aria-hidden="true">·</span>
-            <span>Direct {formatINR(dayChannelSplit.direct)}</span>
+            <span className="num-tabular text-[11px] font-normal whitespace-nowrap text-muted-foreground">
+              {columnEntries.length}{" "}
+              {columnEntries.length === 1 ? "entry" : "entries"}
+            </span>
           </div>
-        )}
+        </div>
 
         <QuickAddComposer
           type={type}
@@ -1653,7 +1614,10 @@ export function LedgerWorkspace({
         )}
       >
         <TableCell
-          className={cn("px-4 py-3 sm:px-5", nested && "pl-8 sm:pl-10")}
+          className={cn(
+            "px-4 py-3 sm:px-5",
+            nested && "border-l-2 border-border pl-8 sm:pl-10"
+          )}
         >
           <div className="flex flex-col">
             <div className="flex items-center gap-2">
@@ -1706,8 +1670,32 @@ export function LedgerWorkspace({
           )}
         </TableCell>
 
-        <TableCell className="relative pr-4 text-right sm:pr-5">
-          <span className="transition-opacity sm:group-hover:opacity-0 sm:group-focus-within:opacity-0">
+        <TableCell className="pr-4 text-right sm:pr-5">
+          {/* Same reserved action slot as the split rows: the figure never
+              leaves its place on hover, so columns stay aligned row to row. */}
+          <div className="flex items-center justify-end gap-1.5">
+            <div className="order-last flex items-center gap-0.5 sm:order-first sm:w-14 sm:justify-end sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Edit ${entry.party || fallback}`}
+                onClick={() => startEditing(entry)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <Pencil strokeWidth={1.6} />
+              </Button>
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Delete ${entry.party || fallback}`}
+                onClick={() => onDeleteEntry(entry.id)}
+                className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+              >
+                <Trash2 strokeWidth={1.6} />
+              </Button>
+            </div>
             {!isIncome ? (
               <CurrencyAmount
                 value={entry.amount}
@@ -1716,28 +1704,6 @@ export function LedgerWorkspace({
             ) : (
               <span className="text-muted-foreground">—</span>
             )}
-          </span>
-          <div className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 items-center gap-0.5 rounded-md bg-card/95 pl-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 sm:flex">
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              aria-label={`Edit ${entry.party || fallback}`}
-              onClick={() => startEditing(entry)}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <Pencil strokeWidth={1.6} />
-            </Button>
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              aria-label={`Delete ${entry.party || fallback}`}
-              onClick={() => onDeleteEntry(entry.id)}
-              className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
-            >
-              <Trash2 strokeWidth={1.6} />
-            </Button>
           </div>
         </TableCell>
       </TableRow>
@@ -1766,7 +1732,7 @@ export function LedgerWorkspace({
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
           <div className="flex items-center gap-2">
             <span
-              className="size-1.5 rounded-full bg-[#D97706]"
+              className="size-1.5 rounded-full bg-udhari"
               aria-hidden="true"
             />
             <span className="text-xs font-medium text-foreground">
@@ -1898,52 +1864,24 @@ export function LedgerWorkspace({
           </div>
         </div>
 
-        {/* Channel scope for the mixed ledger. `Cash` is the reconciliation
-            view: it shows exactly the rows that moved notes in or out of the
-            pouch, so the day's cash rows can be ticked off one by one. */}
-        {!fixedMode && viewMode === "split" && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2 sm:px-5">
-            <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
-              Show
-            </span>
-            <ToggleGroup
-              value={[modeFilter]}
-              onValueChange={(vals) => {
-                const next = vals[vals.length - 1];
-                if (next === "all" || next === "cash" || next === "upi") {
-                  setModeFilter(next);
-                }
-              }}
-              spacing={0}
-              className="rounded-md bg-muted p-0.5 dark:bg-background"
-              aria-label="Filter by payment mode"
-            >
-              <ToggleGroupItem
-                value="all"
-                className="h-6 rounded-sm border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-              >
-                All
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="cash"
-                className="h-6 rounded-sm border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-              >
-                Cash
-              </ToggleGroupItem>
-              <ToggleGroupItem
-                value="upi"
-                className="h-6 rounded-sm border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-              >
-                UPI
-              </ToggleGroupItem>
-            </ToggleGroup>
-            <span className="num-tabular text-[10px] text-muted-foreground">
+        {/* Channel scope cue. The control itself lives in the page title row, so
+            a scoped day only needs a quiet reminder of what the rows below are
+            — never a second segmented bar on top of the ledger. `All` says
+            nothing at all. */}
+        {!fixedMode && modeFilter !== "all" && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border bg-card px-4 py-1.5 sm:px-5">
+            <span className="num-tabular text-[11px] text-muted-foreground">
               {modeFilter === "cash"
-                ? "Physical cash rows = the pouch"
-                : modeFilter === "upi"
-                  ? "Online / UPI rows only"
-                  : "Cash + UPI together"}
+                ? "Pouch only · Cash rows"
+                : "UPI only · Online rows"}
             </span>
+            <button
+              type="button"
+              onClick={() => setModeFilter("all")}
+              className="text-[11px] font-medium text-primary hover:underline hover:underline-offset-2"
+            >
+              Show all
+            </button>
           </div>
         )}
 
@@ -2033,40 +1971,9 @@ export function LedgerWorkspace({
                   </ToggleGroupItem>
                 </ToggleGroup>
 
-                {!fixedMode && (
-                  <ToggleGroup
-                    value={[modeFilter]}
-                    onValueChange={(vals) => {
-                      const next = vals[vals.length - 1];
-                      if (next === "all" || next === "cash" || next === "upi") {
-                        setModeFilter(next);
-                      }
-                    }}
-                    spacing={0}
-                    className="rounded-lg bg-muted p-0.5 dark:bg-background"
-                    aria-label="Filter by payment mode"
-                  >
-                    <ToggleGroupItem
-                      value="all"
-                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-                    >
-                      All
-                    </ToggleGroupItem>
-                    <ToggleGroupItem
-                      value="cash"
-                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-                    >
-                      Cash
-                    </ToggleGroupItem>
-                    <ToggleGroupItem
-                      value="upi"
-                      className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-                    >
-                      UPI
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-
+                {/* No payment-mode toggle here: the header control owns the
+                    channel scope for both views, so the table toolbar keeps only
+                    its type filter (and still honors the header scope). */}
                 {search && (
                   <button
                     type="button"
