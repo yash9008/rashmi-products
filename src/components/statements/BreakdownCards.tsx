@@ -1,7 +1,14 @@
+"use client";
+
+import * as React from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { ChannelBadge } from "@/components/LedgerWorkspace";
+import { formatINR } from "@/lib/format";
+import { CHANNEL_LABELS, isSyntheticWalkInParty } from "@/lib/party-channels";
 import type {
+  CustomerChannel,
   GroupedTotal,
   MonthlyStatement,
 } from "@/types/ledger";
@@ -9,17 +16,33 @@ import {
   BREAKDOWN_LIMIT,
   buildDualToneShares,
   channelLabel,
+  computeIncomeChannelSplit,
   scopedBreakdown,
   scopedTotals,
   UPI_OUT_SEGMENT_CLASS,
   type ChannelScope,
 } from "./helpers";
 
+/** Local view filter — it never touches an accounting total. */
+type ChannelFilter = "all" | CustomerChannel;
+
+const CHANNEL_FILTER_OPTIONS: Array<{ value: ChannelFilter; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "wholesale", label: "Wholesale" },
+  { value: "direct", label: "Direct" },
+];
+
 interface BreakdownCardsProps {
   statement: MonthlyStatement;
   scope: ChannelScope;
   expanded: boolean;
   onToggleExpanded: () => void;
+  /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
+  partyChannels?: Record<string, CustomerChannel>;
+  /** Normalised Udhari customer keys — they resolve `Shop` by default. */
+  udhariPartyKeys?: Set<string>;
+  /** Persists one party's `Shop | Direct` channel (shared with Cashbook). */
+  onSetPartyChannel?: (party: string, channel: CustomerChannel) => void;
 }
 
 function MoMDeltaBadge({
@@ -58,11 +81,16 @@ function BreakdownRowItem({
   scope,
   momLabel,
   kind,
+  channel,
+  onToggleChannel,
 }: {
   row: GroupedTotal;
   scope: ChannelScope;
   momLabel: string | null;
   kind: "income" | "expense";
+  /** Income only, and only for a named party (never a Walk-in row). */
+  channel?: CustomerChannel;
+  onToggleChannel?: () => void;
 }) {
   const dual = buildDualToneShares(row);
   const barWidth = Math.min(100, Math.max(0, row.sharePercent));
@@ -98,6 +126,21 @@ function BreakdownRowItem({
         </span>
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
           <span>{channelLabel(row, scope)}</span>
+          {channel && (
+            <>
+              <span aria-hidden="true">·</span>
+              {/* One tap flips this party everywhere. On paper the badge is a
+                  plain read-only word — never a control. */}
+              <ChannelBadge
+                channel={channel}
+                onToggle={onToggleChannel}
+                className="print:hidden"
+              />
+              <span className="hidden print:inline">
+                {CHANNEL_LABELS[channel]}
+              </span>
+            </>
+          )}
           {momLabel && row.deltaPercent != null && (
             <>
               <span aria-hidden="true">·</span>
@@ -157,20 +200,110 @@ function BreakdownRowItem({
   );
 }
 
+/** Compact Wholesale-vs-Direct summary strip for the income card header. */
+function ChannelSplitStrip({
+  wholesale,
+  direct,
+}: {
+  wholesale: { total: number; sharePercent: number };
+  direct: { total: number; sharePercent: number };
+}) {
+  const wholesaleWidth = Math.min(100, Math.max(0, wholesale.sharePercent));
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <div
+        className="flex h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted"
+        role="img"
+        aria-label={`Wholesale ${wholesale.sharePercent.toFixed(0)}%, Direct ${direct.sharePercent.toFixed(0)}%`}
+      >
+        {wholesaleWidth > 0 && (
+          <div
+            className="h-full bg-primary"
+            style={{ width: `${wholesaleWidth}%` }}
+          />
+        )}
+        {wholesaleWidth < 100 && (
+          <div
+            className="h-full flex-1 bg-primary/35"
+            aria-hidden="true"
+          />
+        )}
+      </div>
+      <span className="num-tabular truncate text-[10px] text-muted-foreground">
+        <span className="font-medium text-body-ink">Wholesale</span>{" "}
+        {formatINR(wholesale.total)} · {wholesale.sharePercent.toFixed(0)}%
+      </span>
+      <span aria-hidden="true" className="text-[10px] text-muted-foreground">
+        ·
+      </span>
+      <span className="num-tabular truncate text-[10px] text-muted-foreground">
+        <span className="font-medium text-body-ink">Direct</span>{" "}
+        {formatINR(direct.total)} · {direct.sharePercent.toFixed(0)}%
+      </span>
+    </div>
+  );
+}
+
 export function BreakdownCards({
   statement,
   scope,
   expanded,
   onToggleExpanded,
+  partyChannels,
+  udhariPartyKeys,
+  onSetPartyChannel,
 }: BreakdownCardsProps) {
   const mom = statement.momComparison;
   const scoped = scopedTotals(statement, scope);
 
-  const incomeRows = scopedBreakdown(
-    statement.incomeByParty,
-    scope,
-    scoped.inflow
+  // Purely local: switching the pill re-slices the panel, never a total.
+  // The filter is stored WITH its period, so a period switch falls back to
+  // "All" by itself — a stale `Direct` chip must never open a new month on a
+  // false empty state.
+  const statementPeriodKey =
+    statement.mode === "monthly" && statement.yearMonth
+      ? statement.yearMonth
+      : `${statement.startDate}:${statement.endDate}`;
+  const [channelFilterState, setChannelFilterState] = React.useState<{
+    period: string;
+    filter: ChannelFilter;
+  }>({ period: statementPeriodKey, filter: "all" });
+  const channelFilter: ChannelFilter =
+    channelFilterState.period === statementPeriodKey
+      ? channelFilterState.filter
+      : "all";
+  const setChannelFilter = (filter: ChannelFilter) =>
+    setChannelFilterState({ period: statementPeriodKey, filter });
+
+  const fullIncomeRows = React.useMemo(
+    () => scopedBreakdown(statement.incomeByParty, scope, scoped.inflow),
+    [statement.incomeByParty, scope, scoped.inflow]
   );
+  const incomeSplit = React.useMemo(
+    () => computeIncomeChannelSplit(fullIncomeRows, partyChannels, udhariPartyKeys),
+    [fullIncomeRows, partyChannels, udhariPartyKeys]
+  );
+
+  // Walk-in rows are locked Direct: they stay in the Direct bucket, but they
+  // never carry a clickable badge (see the row renderer below).
+  const taggedIncomeRows = incomeSplit.rows;
+
+  const filteredIncomeRows = taggedIncomeRows.filter(
+    (row) => channelFilter === "all" || row.channel === channelFilter
+  );
+  const filteredIncomeTotal = Math.round(
+    filteredIncomeRows.reduce((sum, row) => sum + row.total, 0) * 100
+  ) / 100;
+  // Shares (and therefore bar widths) belong to the rows actually on screen,
+  // so a filtered panel still reads as a complete 100%.
+  const incomeRows = filteredIncomeRows.map((row) => ({
+    ...row,
+    sharePercent:
+      filteredIncomeTotal > 0
+        ? Math.round((row.total / filteredIncomeTotal) * 1000) / 10
+        : 0,
+  }));
+
   const expenseRows = scopedBreakdown(
     statement.expensesByLabel,
     scope,
@@ -189,45 +322,123 @@ export function BreakdownCards({
 
   const momLabel = mom && scope === "all" ? mom.comparisonRangeLabel : null;
 
+  const incomeHeaderTotal =
+    channelFilter === "all" ? scoped.inflow : filteredIncomeTotal;
+
+  const filterLabel =
+    channelFilter === "wholesale" ? "Wholesale" : "Direct";
+
   return (
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
       {/* Income by party */}
       <section className="flex flex-col overflow-hidden rounded-lg border border-border bg-card print-exact print-reset print-avoid-break">
-        <div className="flex items-start justify-between gap-2 border-b border-border bg-surface-warm px-4 py-2.5 sm:items-center sm:px-5">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-2">
-              <h2 className="metric-label">
-                {scope === "upi" ? "UPI Inflow by Party" : "Income by Party"}
-              </h2>
-              <span
-                className="hidden shrink-0 text-[10px] text-muted-foreground min-[420px]:inline"
-                title="Cash/UPI actually received in this period (incl. Udhari collections received). Earned income (₹ totals in the bridge/KPIs) also counts Udhari billed."
-              >
+        <div className="flex flex-col gap-2 border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
+          <div className="flex items-start justify-between gap-2 sm:items-center">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+                <h2 className="metric-label">
+                  {scope === "upi" ? "UPI Inflow by Party" : "Income by Party"}
+                </h2>
+                <span
+                  className="hidden shrink-0 text-[10px] text-muted-foreground min-[420px]:inline"
+                  title="Cash/UPI actually received in this period (incl. Udhari collections received). Earned income (₹ totals in the bridge/KPIs) also counts Udhari billed."
+                >
+                  Received only · Share of panel
+                </span>
+                {/* Unfiltered: desktop keeps the Top-3 share, mobile hands
+                    that space to the channel split strip below. Filtered: the
+                    panel names its own top three. */}
+                {incomeRows.length >= 3 && (
+                  <span
+                    className={cn(
+                      "num-tabular shrink-0 rounded-full bg-income-soft px-1.5 py-0.5 text-[10px] font-medium text-income",
+                      channelFilter === "all" && "hidden sm:inline"
+                    )}
+                  >
+                    Top 3
+                    {channelFilter === "wholesale"
+                      ? " shops"
+                      : channelFilter === "direct"
+                        ? " direct"
+                        : ""}{" "}
+                    = {topThreeShare(incomeRows).toFixed(0)}%
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] text-muted-foreground min-[420px]:hidden">
                 Received only · Share of panel
               </span>
-              {incomeRows.length >= 3 && (
-                <span className="num-tabular shrink-0 rounded-full bg-income-soft px-1.5 py-0.5 text-[10px] font-medium text-income">
-                  Top 3 = {topThreeShare(incomeRows).toFixed(0)}%
-                </span>
-              )}
             </div>
-            <span className="text-[10px] text-muted-foreground min-[420px]:hidden">
-              Received only · Share of panel
-            </span>
+            <CurrencyAmount
+              value={incomeHeaderTotal}
+              className={cn(
+                "shrink-0 text-sm font-semibold",
+                incomeHeaderTotal > 0 ? "text-income" : "text-muted-foreground"
+              )}
+            />
           </div>
-          <CurrencyAmount
-            value={scoped.inflow}
-            className={cn(
-              "shrink-0 text-sm font-semibold",
-              scoped.inflow > 0 ? "text-income" : "text-muted-foreground"
+
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            {channelFilter === "all" ? (
+              incomeSplit.total > 0 ? (
+                <ChannelSplitStrip
+                  wholesale={incomeSplit.wholesale}
+                  direct={incomeSplit.direct}
+                />
+              ) : (
+                <span aria-hidden="true" />
+              )
+            ) : (
+              <span className="num-tabular text-[10px] text-muted-foreground">
+                {incomeRows.length}{" "}
+                {incomeRows.length === 1 ? "party" : "parties"} ·{" "}
+                {CHANNEL_LABELS[channelFilter]}
+              </span>
             )}
-          />
+
+            {/* View filter — never printed, and it never edits a figure. */}
+            <div
+              role="group"
+              aria-label="Filter income parties by channel"
+              className="no-print flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5 dark:bg-background"
+            >
+              {CHANNEL_FILTER_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={channelFilter === option.value}
+                  onClick={() => setChannelFilter(option.value)}
+                  className={cn(
+                    "rounded-sm px-2 py-0.5 text-[10px] font-medium transition-colors",
+                    channelFilter === option.value
+                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {incomeRows.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-            No income entries in this period.
-          </p>
+          <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
+            <p className="text-sm text-muted-foreground">
+              {taggedIncomeRows.length === 0
+                ? "No income entries in this period."
+                : `No ${filterLabel} parties in this period.`}
+            </p>
+            {taggedIncomeRows.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setChannelFilter("all")}
+                className="no-print text-[11px] font-medium text-primary underline underline-offset-2"
+              >
+                Show all parties
+              </button>
+            )}
+          </div>
         ) : (
           <ul className="divide-y divide-border">
             {visibleIncomeRows.map((row) => (
@@ -237,6 +448,18 @@ export function BreakdownCards({
                 scope={scope}
                 momLabel={momLabel}
                 kind="income"
+                channel={
+                  isSyntheticWalkInParty(row.name) ? undefined : row.channel
+                }
+                onToggleChannel={
+                  onSetPartyChannel
+                    ? () =>
+                        onSetPartyChannel(
+                          row.name,
+                          row.channel === "wholesale" ? "direct" : "wholesale"
+                        )
+                    : undefined
+                }
               />
             ))}
           </ul>

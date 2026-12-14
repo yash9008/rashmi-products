@@ -1,10 +1,16 @@
 import type {
+  CustomerChannel,
   DayRecord,
   DaySummary,
   GroupedTotal,
   MonthlyStatement,
   UdhariOrder,
 } from "@/types/ledger";
+import {
+  CHANNEL_LABELS,
+  resolvePartyChannel,
+  toPaise,
+} from "@/lib/party-channels";
 
 /**
  * Shared types + pure derived-series helpers for the Statements surface.
@@ -143,6 +149,110 @@ export function scopedBreakdown(
         total > 0 ? Math.round((row.total / total) * 1000) / 10 : 0,
     }))
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+
+/* ---------------------- Wholesale / Direct channel split ---------------------- */
+
+export interface PartyChannelRow extends GroupedTotal {
+  /** Derived label only — never written back onto the accounting row. */
+  channel: CustomerChannel;
+}
+
+/**
+ * Tag each income party row (as produced by `computeMonthlyStatement` →
+ * `incomeByParty`, optionally already projected by `scopedBreakdown`) with its
+ * derived channel. Amounts are copied verbatim; nothing is recalculated.
+ */
+export function deriveIncomeChannelRows(
+  rows: GroupedTotal[],
+  partyChannels?: Record<string, CustomerChannel> | null,
+  udhariPartyKeys?: Iterable<string> | null
+): PartyChannelRow[] {
+  return rows.map((row) => ({
+    ...row,
+    channel: resolvePartyChannel(row.name, partyChannels, udhariPartyKeys),
+  }));
+}
+
+export interface ChannelBucket {
+  channel: CustomerChannel;
+  /** UI label: `Shop` for wholesale, `Direct` for direct. */
+  label: string;
+  total: number;
+  /** Exact integer paise — conservation must be checked on this field. */
+  totalPaise: number;
+  count: number;
+  sharePercent: number;
+}
+
+export interface IncomeChannelSplit {
+  wholesale: ChannelBucket;
+  direct: ChannelBucket;
+  /** Rupee total of both buckets (= scoped income of the rows passed in). */
+  total: number;
+  totalPaise: number;
+  /** The same rows, tagged with `channel`, sorted exactly as the input. */
+  rows: PartyChannelRow[];
+}
+
+/**
+ * Wholesale/direct split of a scoped income breakdown.
+ *
+ * Summed in integer paise, so `wholesale.totalPaise + direct.totalPaise ===
+ * totalPaise` holds exactly (no float drift, no rounding leftovers) for any
+ * mix of Cash/UPI/Udhari-linked/Walk-in rows. Shares are presentation-only
+ * 1-decimal values of the split total.
+ */
+export function computeIncomeChannelSplit(
+  rows: GroupedTotal[],
+  partyChannels?: Record<string, CustomerChannel> | null,
+  udhariPartyKeys?: Iterable<string> | null
+): IncomeChannelSplit {
+  const channelRows = deriveIncomeChannelRows(
+    rows,
+    partyChannels,
+    udhariPartyKeys
+  );
+  let wholesalePaise = 0;
+  let directPaise = 0;
+  let wholesaleCount = 0;
+  let directCount = 0;
+
+  for (const row of channelRows) {
+    const paise = toPaise(row.total);
+    if (row.channel === "wholesale") {
+      wholesalePaise += paise;
+      wholesaleCount += row.count;
+    } else {
+      directPaise += paise;
+      directCount += row.count;
+    }
+  }
+
+  const totalPaise = wholesalePaise + directPaise;
+  const total = totalPaise / 100;
+
+  return {
+    wholesale: {
+      channel: "wholesale",
+      label: CHANNEL_LABELS.wholesale,
+      total: wholesalePaise / 100,
+      totalPaise: wholesalePaise,
+      count: wholesaleCount,
+      sharePercent: safeSharePercent(wholesalePaise, totalPaise),
+    },
+    direct: {
+      channel: "direct",
+      label: CHANNEL_LABELS.direct,
+      total: directPaise / 100,
+      totalPaise: directPaise,
+      count: directCount,
+      sharePercent: safeSharePercent(directPaise, totalPaise),
+    },
+    total,
+    totalPaise,
+    rows: channelRows,
+  };
 }
 
 /* --------------------------- Udhari activity --------------------------- */

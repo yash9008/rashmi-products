@@ -24,3 +24,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   - Overwrite `HANDOVER.md` (`<60 lines`) with: Done this session, Current state/bugs, Exact next step.
   - Only edit `AGENTS.md`, `DESIGN.md`, or `PRODUCT.md` if a rule, UI decision, or business/workflow decision actually changed.
   - Commit all changes on the current branch with a clear message.
+
+## Multi-Model Workflow (Rashmi Products)
+
+- **Default loop:** Use the global **3-model loop** (`GLM-5.3` Hub → `DeepSeek` Builder → risk-gated `Neon` Judge). If Neon already wrote a complete spec or GLM-5.3 is unavailable, run DeepSeek (`high`) directly and still invoke Neon Judge on high-risk diffs.
+- **Neon Judge triggers (mandatory):** Invoke Neon (`antigravity`/`gemini-4-neon`, `medium`) whenever a diff touches **money/ledger math, Udhari settlements, Cash+UPI rounding, offline sync, auth, or schema** — or when the user explicitly asks Neon to audit UI/design.
+- **Governing docs for Judge packets:** Include `PRODUCT.md` (and `DESIGN.md` for UI reviews) plus the touched sync/schema files (1–3) and new tests.
+- **Adversarial test examples:** Always test real failure modes such as partial Udhari settlement payoff, duplicate offline-sync replay, and Cash+UPI rounding edge cases.
+

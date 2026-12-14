@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { ChannelBadge } from "@/components/LedgerWorkspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +44,10 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatINR, formatShortDate } from "@/lib/format";
 import {
+  collectUdhariPartyKeys,
+  resolvePartyChannel,
+} from "@/lib/party-channels";
+import {
   buildCustomerWhatsAppBill,
   buildWhatsAppShareUrl,
   computeUdhariCustomerSummaries,
@@ -51,6 +56,7 @@ import {
   normalizeCustomerKey,
 } from "@/lib/udhari";
 import {
+  type CustomerChannel,
   type LedgerStore,
   type PaymentMode,
   type ProductItem,
@@ -82,6 +88,10 @@ interface UdhariViewProps {
   onUpdateProduct: (id: string, patch: Partial<ProductItem>) => void;
   onDeleteProduct: (id: string) => void;
   onInspectDate: (date: string) => void;
+  /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
+  partyChannels?: Record<string, CustomerChannel>;
+  /** Persists one customer's `Shop | Direct` channel (shared with Cashbook). */
+  onSetPartyChannel?: (party: string, channel: CustomerChannel) => void;
   /** Reports the Products sheet so global shortcuts stay out of its way. */
   onModalOpenChange?: (open: boolean) => void;
 }
@@ -274,12 +284,48 @@ export function UdhariView({
   onUpdateProduct,
   onDeleteProduct,
   onInspectDate,
+  partyChannels,
+  onSetPartyChannel,
   onModalOpenChange,
 }: UdhariViewProps) {
   const summaries = React.useMemo(
     () => computeUdhariCustomerSummaries(store.udhariOrders, store.udhariPayments),
     [store.udhariOrders, store.udhariPayments]
   );
+
+  // Every Udhari account is a shop by default; `partyChannels` flips one to
+  // `Direct`, and that same map drives the Cashbook and Statements.
+  const udhariPartyKeys = React.useMemo(
+    () =>
+      collectUdhariPartyKeys({
+        udhariOrders: store.udhariOrders,
+        udhariPayments: store.udhariPayments,
+        knownUdhariCustomers: store.knownUdhariCustomers,
+      }),
+    [store.udhariOrders, store.udhariPayments, store.knownUdhariCustomers]
+  );
+
+  const renderCustomerChannel = (customer: string) => {
+    const channel = resolvePartyChannel(
+      customer,
+      partyChannels,
+      udhariPartyKeys
+    );
+    return (
+      <ChannelBadge
+        channel={channel}
+        onToggle={
+          onSetPartyChannel
+            ? () =>
+                onSetPartyChannel(
+                  customer,
+                  channel === "wholesale" ? "direct" : "wholesale"
+                )
+            : undefined
+        }
+      />
+    );
+  };
 
   const totals = React.useMemo(() => computeUdhariTotals(summaries), [summaries]);
 
@@ -713,52 +759,59 @@ export function UdhariView({
                   const isSelected = activeSummary?.key === cust.key;
                   return (
                     <li key={cust.key} className="snap-start">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOverpaymentConfirm(null);
-                          setPaymentScope(null);
-                          onSelectCustomer(cust.customer);
-                        }}
-                        aria-current={isSelected ? "true" : undefined}
+                      <div
                         className={cn(
-                          "flex w-[142px] flex-col gap-1.5 rounded-lg border px-2 py-2 text-left transition-colors",
+                          "flex w-[142px] flex-col rounded-lg border transition-colors",
                           isSelected
                             ? "border-primary-soft-border bg-primary-soft"
                             : "border-border bg-card hover:border-muted-foreground/40 hover:bg-surface-warm"
                         )}
                       >
-                        <span
-                          className={cn(
-                            "block truncate text-[11px] leading-4",
-                            isSelected
-                              ? "font-semibold text-foreground"
-                              : "font-medium text-body-ink"
-                          )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOverpaymentConfirm(null);
+                            setPaymentScope(null);
+                            onSelectCustomer(cust.customer);
+                          }}
+                          aria-current={isSelected ? "true" : undefined}
+                          className="flex flex-col gap-1.5 px-2 pt-2 pb-1 text-left"
                         >
-                          {cust.customer}
-                        </span>
-                        <span className="flex items-baseline justify-between gap-2">
-                          <span className="text-[10px] leading-4 text-muted-foreground">
-                            {cust.orderCount}{" "}
-                            {cust.orderCount === 1 ? "order" : "orders"}
+                          <span
+                            className={cn(
+                              "block truncate text-[11px] leading-4",
+                              isSelected
+                                ? "font-semibold text-foreground"
+                                : "font-medium text-body-ink"
+                            )}
+                          >
+                            {cust.customer}
                           </span>
-                          {cust.status === "pending" ? (
-                            <CurrencyAmount
-                              value={cust.balance}
-                              className="text-[12px] font-semibold text-udhari"
-                            />
-                          ) : cust.status === "advance" ? (
-                            <span className="num-tabular text-[11px] font-medium text-income">
-                              {formatINR(Math.abs(cust.balance))} adv
+                          <span className="flex items-baseline justify-between gap-2">
+                            <span className="text-[10px] leading-4 text-muted-foreground">
+                              {cust.orderCount}{" "}
+                              {cust.orderCount === 1 ? "order" : "orders"}
                             </span>
-                          ) : (
-                            <span className="text-[11px] font-medium text-income">
-                              Paid
-                            </span>
-                          )}
-                        </span>
-                      </button>
+                            {cust.status === "pending" ? (
+                              <CurrencyAmount
+                                value={cust.balance}
+                                className="text-[12px] font-semibold text-udhari"
+                              />
+                            ) : cust.status === "advance" ? (
+                              <span className="num-tabular text-[11px] font-medium text-income">
+                                {formatINR(Math.abs(cust.balance))} adv
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-medium text-income">
+                                Paid
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                        <div className="flex justify-end px-2 pb-1.5">
+                          {renderCustomerChannel(cust.customer)}
+                        </div>
+                      </div>
                     </li>
                   );
                 })}
@@ -798,7 +851,10 @@ export function UdhariView({
                   {filteredSummaries.map((cust) => {
                     const isSelected = activeSummary?.key === cust.key;
                     return (
-                      <li key={cust.key}>
+                      <li
+                        key={cust.key}
+                        className="flex items-center gap-1 pr-1.5"
+                      >
                         <button
                           type="button"
                           onClick={() => {
@@ -808,7 +864,7 @@ export function UdhariView({
                           }}
                           aria-current={isSelected ? "true" : undefined}
                           className={cn(
-                            "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
+                            "flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
                             isSelected
                               ? "bg-primary-soft"
                               : "hover:bg-surface-warm"
@@ -863,6 +919,7 @@ export function UdhariView({
                             )}
                           </span>
                         </button>
+                        {renderCustomerChannel(cust.customer)}
                       </li>
                     );
                   })}
@@ -900,6 +957,7 @@ export function UdhariView({
                       </h2>
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                         <CustomerStatusBadge status={activeSummary.status} />
+                        {renderCustomerChannel(activeSummary.customer)}
                         <p className="num-tabular text-[11px] leading-4 text-muted-foreground">
                           {activeSummary.orderCount}{" "}
                           {activeSummary.orderCount === 1 ? "order" : "orders"}{" "}

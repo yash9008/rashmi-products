@@ -5,6 +5,7 @@ import { CalendarDays, Check, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { ChannelToggle } from "@/components/LedgerWorkspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -31,6 +32,11 @@ import {
 } from "@/lib/format";
 import { canEditOrderToAmount, getRememberedUnitRate } from "@/lib/udhari";
 import {
+  normalizePartyKey,
+  resolvePartyChannel,
+} from "@/lib/party-channels";
+import {
+  type CustomerChannel,
   type ProductItem,
   type ProductUnit,
   type UdhariOrder,
@@ -47,6 +53,8 @@ export interface UdhariOrderPayload {
   unitRate: number;
   amount: number;
   note?: string;
+  /** Set only when the channel was explicitly toggled in the sheet. */
+  channel?: CustomerChannel;
 }
 
 interface UdhariOrderSheetProps {
@@ -57,6 +65,10 @@ interface UdhariOrderSheetProps {
   products: ProductItem[];
   knownUdhariCustomers: string[];
   knownIncomeParties: string[];
+  /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
+  partyChannels?: Record<string, CustomerChannel>;
+  /** Normalised Udhari customer keys — used to tell an existing Khata apart. */
+  udhariPartyKeys?: Set<string>;
   allUdhariOrders: UdhariOrder[];
   onAddOrder: (payload: UdhariOrderPayload) => void;
   onOrderSaved?: (customer: string) => void;
@@ -78,6 +90,8 @@ export function UdhariOrderSheet({
   products,
   knownUdhariCustomers,
   knownIncomeParties,
+  partyChannels,
+  udhariPartyKeys,
   allUdhariOrders,
   onAddOrder,
   onOrderSaved,
@@ -113,6 +127,9 @@ export function UdhariOrderSheet({
 
   const [customer, setCustomer] = React.useState(initialTrimmedCustomer);
   const [customerDropdown, setCustomerDropdown] = React.useState(false);
+  // `null` follows the customer's resolved channel; a value is an explicit tap.
+  const [channelOverride, setChannelOverride] =
+    React.useState<CustomerChannel | null>(null);
   const [orderDate, setOrderDate] = React.useState(initialDate);
   const [datePopoverOpen, setDatePopoverOpen] = React.useState(false);
   const [productId, setProductId] = React.useState<string>(initialProductId);
@@ -171,6 +188,16 @@ export function UdhariOrderSheet({
     [allCustomerSuggestions]
   );
 
+  // A brand-new Udhari customer is a shop account (`Shop`); an existing Khata
+  // follows its saved channel. An explicit tap wins until the name changes.
+  const existingUdhariCustomer = Boolean(
+    customer.trim() && udhariPartyKeys?.has(normalizePartyKey(customer))
+  );
+  const resolvedChannel: CustomerChannel = existingUdhariCustomer
+    ? resolvePartyChannel(customer, partyChannels, udhariPartyKeys)
+    : "wholesale";
+  const effectiveChannel = channelOverride ?? resolvedChannel;
+
   const applyRememberedRate = React.useCallback(
     (
       targetCustomer: string,
@@ -213,6 +240,8 @@ export function UdhariOrderSheet({
 
   const handleSelectCustomer = (name: string) => {
     setCustomer(name);
+    // Picking a saved customer reflects that Khata's channel, not a stale tap.
+    setChannelOverride(null);
     setCustomerDropdown(false);
     if (!rateManual && selectedProduct) {
       applyRememberedRate(name, selectedProduct, effectiveUnit, qtyRaw);
@@ -328,6 +357,7 @@ export function UdhariOrderSheet({
       unitRate: resolvedRate,
       amount: resolvedAmount,
       note: note.trim() || undefined,
+      ...(channelOverride ? { channel: effectiveChannel } : {}),
     };
 
     if (editOrder) {
@@ -395,12 +425,24 @@ export function UdhariOrderSheet({
           <div className="space-y-2.5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_144px]">
               <div className="relative space-y-1.5">
-                <label
-                  htmlFor="udhari-sheet-customer"
-                  className="block text-xs font-medium text-foreground"
-                >
-                  Customer
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="udhari-sheet-customer"
+                    className="block text-xs font-medium text-foreground"
+                  >
+                    Customer
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+                      Channel
+                    </span>
+                    <ChannelToggle
+                      channel={effectiveChannel}
+                      onChange={setChannelOverride}
+                      ariaLabel="Udhari customer channel"
+                    />
+                  </div>
+                </div>
                 <Input
                   id="udhari-sheet-customer"
                   ref={customerRef}
@@ -411,6 +453,8 @@ export function UdhariOrderSheet({
                   }
                   onChange={(e) => {
                     setCustomer(e.target.value);
+                    // The channel follows the name until it is tapped again.
+                    setChannelOverride(null);
                     setCustomerDropdown(true);
                   }}
                   placeholder="Customer or shop..."

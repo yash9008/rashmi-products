@@ -14,6 +14,10 @@ import {
 } from "@/lib/sync-merge";
 import { getSyncBackend } from "@/lib/server/auth";
 import {
+  isValidPartyChannels,
+  normalizePartyChannels,
+} from "@/lib/party-channels";
+import {
   dbToDayRow,
   dbToEntryRow,
   dbToOrderRow,
@@ -35,6 +39,7 @@ import {
   type SyncOperation,
   type SyncPullResponse,
   type SyncPushResponse,
+  type SyncSettingsRow,
 } from "@/types/sync";
 
 let localWriteQueue: Promise<void> = Promise.resolve();
@@ -98,6 +103,18 @@ function maxIsoCursor(timestamps: Array<string | null | undefined>, fallback: st
     }
   }
   return maxMs >= 0 ? new Date(maxMs).toISOString() : fallback;
+}
+
+function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
+  const mapped = dbToSettingsRow(row);
+  const partyChannels = normalizePartyChannels(
+    (row as DbLedgerSettings & { party_channels?: unknown }).party_channels
+  );
+  // Absent/empty map (pre-migration row) stays `undefined` so the client keeps
+  // its own overrides instead of treating the row as an explicit wipe.
+  return Object.keys(partyChannels).length > 0
+    ? { ...mapped, partyChannels }
+    : mapped;
 }
 
 function validateOperation(op: unknown): op is SyncOperation {
@@ -228,7 +245,9 @@ function validateOperation(op: unknown): op is SyncOperation {
             candidate.pouchDailyTarget >= 0)) &&
         (candidate.pouchStartDate === undefined ||
           (typeof candidate.pouchStartDate === "string" &&
-            /^\d{4}-\d{2}-\d{2}$/.test(candidate.pouchStartDate.trim())))
+            /^\d{4}-\d{2}-\d{2}$/.test(candidate.pouchStartDate.trim()))) &&
+        (candidate.partyChannels === undefined ||
+          isValidPartyChannels(candidate.partyChannels))
       );
     case "upsert_pouch_settlement": {
       const s = candidate.settlement;
@@ -774,6 +793,15 @@ async function applySupabaseOperation(
         op.pouchStartDate !== undefined
           ? op.pouchStartDate
           : existing?.pouch_start_date;
+      // An op that omits `partyChannels` (older Android build) keeps the
+      // persisted map untouched — never send a wipe for an absent map.
+      const nextPartyChannels =
+        op.partyChannels !== undefined
+          ? normalizePartyChannels(op.partyChannels)
+          : normalizePartyChannels(
+              (existing as (DbLedgerSettings & { party_channels?: unknown }) | null)
+                ?.party_channels
+            );
       const fullPayload = {
         ...basePayload,
         ...(nextPouchDailyTarget !== undefined
@@ -782,16 +810,27 @@ async function applySupabaseOperation(
         ...(nextPouchStartDate !== undefined
           ? { pouch_start_date: nextPouchStartDate }
           : {}),
+        ...(op.partyChannels !== undefined ||
+        Object.keys(nextPartyChannels).length > 0
+          ? { party_channels: nextPartyChannels }
+          : {}),
       };
       const { error: writeErr } = await supabase
         .from("ledger_settings")
         .upsert(fullPayload, { onConflict: "id" });
       if (writeErr) {
-        if (
-          isMissingSchemaError(writeErr) &&
-          op.pouchDailyTarget === undefined &&
-          op.pouchStartDate === undefined
-        ) {
+        if (isMissingSchemaError(writeErr)) {
+          // Degrade to the pre-migration column set instead of failing the
+          // push: the pouch columns keep their old "needs migration" guard,
+          // while a channel-only write is dropped quietly.
+          if (
+            op.pouchDailyTarget !== undefined ||
+            op.pouchStartDate !== undefined
+          ) {
+            throw new Error(
+              "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+            );
+          }
           const { error: fallbackErr } = await supabase
             .from("ledger_settings")
             .upsert(basePayload, { onConflict: "id" });
@@ -801,11 +840,6 @@ async function applySupabaseOperation(
             );
           }
           return;
-        }
-        if (isMissingSchemaError(writeErr)) {
-          throw new Error(
-            "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
-          );
         }
         throw new Error(
           `[supabase] update_settings write failed: ${writeErr.message}`
@@ -1220,11 +1254,34 @@ async function replaceStoreInSupabase(
       client_updated_at: clientTs,
       updated_by_device: deviceId,
     };
+    // `replace_store` from a client that predates the column (or whose store
+    // simply has no overrides) must not wipe existing channel choices.
+    let preservedPartyChannels: ReturnType<typeof normalizePartyChannels> | null =
+      null;
+    if (rows.settings.partyChannels === undefined) {
+      const { data: existingSettings, error: settingsReadErr } = await supabase
+        .from("ledger_settings")
+        .select("party_channels")
+        .eq("id", "default")
+        .maybeSingle();
+      if (!settingsReadErr && existingSettings) {
+        preservedPartyChannels = normalizePartyChannels(
+          (existingSettings as { party_channels?: unknown }).party_channels
+        );
+      }
+    }
+    const incomingPartyChannels =
+      rows.settings.partyChannels !== undefined
+        ? normalizePartyChannels(rows.settings.partyChannels)
+        : preservedPartyChannels;
     const { error } = await supabase.from("ledger_settings").upsert(
       {
         ...baseSettings,
         pouch_daily_target: rows.settings.pouchDailyTarget ?? 0,
         pouch_start_date: rows.settings.pouchStartDate ?? "2026-12-01",
+        ...(incomingPartyChannels !== null
+          ? { party_channels: incomingPartyChannels }
+          : {}),
       },
       { onConflict: "id" }
     );
@@ -1324,7 +1381,7 @@ export async function pullSyncChanges(
         ? []
         : ((psRes.data ?? []) as DbPouchSettlement[]).map(dbToPouchSettlementRow);
       const settings = sRes.data
-        ? dbToSettingsRow(sRes.data as DbLedgerSettings)
+        ? mapSettingsRow(sRes.data as DbLedgerSettings)
         : null;
 
       const isEmpty =
@@ -1436,7 +1493,7 @@ export async function pullSyncChanges(
       ? []
       : ((psRes.data ?? []) as DbPouchSettlement[]).map(dbToPouchSettlementRow);
     const settings = sRes.data
-      ? dbToSettingsRow(sRes.data as DbLedgerSettings)
+      ? mapSettingsRow(sRes.data as DbLedgerSettings)
       : null;
 
     const cursor = maxIsoCursor(

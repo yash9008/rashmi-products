@@ -7,6 +7,7 @@ import { AppSidebar, type AppView } from "@/components/AppSidebar";
 import { CashMetricStrip } from "@/components/CashMetricStrip";
 import {
   LedgerWorkspace,
+  PartyChannelContext,
   type LedgerViewMode,
 } from "@/components/LedgerWorkspace";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -78,9 +79,17 @@ import {
   planCustomerRename,
 } from "@/lib/udhari";
 import {
+  CHANNEL_LABELS,
+  collectUdhariPartyKeys,
+  movePartyChannelOverride,
+  normalizePartyKey,
+  resolvePartyChannel,
+} from "@/lib/party-channels";
+import {
   type CashAddedSource,
   type CashBoxMode,
   type CashDepositedTarget,
+  type CustomerChannel,
   type EntryType,
   type LedgerEntry,
   type LedgerStore,
@@ -809,6 +818,93 @@ export default function DailyCashTallyPage() {
     [store.udhariOrders, selectedDate]
   );
 
+  // Every Udhari account is a shop account, so those keys resolve `Shop` even
+  // before an explicit override exists.
+  const udhariPartyKeys = React.useMemo(
+    () =>
+      collectUdhariPartyKeys({
+        udhariOrders: store.udhariOrders,
+        udhariPayments: store.udhariPayments,
+        knownUdhariCustomers: store.knownUdhariCustomers,
+      }),
+    [store.udhariOrders, store.udhariPayments, store.knownUdhariCustomers]
+  );
+
+  /**
+   * One `Shop | Direct` override shared by the Cashbook, the online register,
+   * Udhari and Statements.
+   *
+   * The op carries the WHOLE map on purpose: `update_settings` replaces the
+   * stored map, so a one-key payload would silently drop the other overrides.
+   * An already-resolved channel writes nothing (no redundant overrides).
+   */
+  const handleSetPartyChannel = React.useCallback(
+    (party: string, channel: CustomerChannel) => {
+      const key = normalizePartyKey(party);
+      if (!key) return;
+      const current = storeRef.current;
+      if (
+        resolvePartyChannel(
+          party,
+          current.partyChannels,
+          collectUdhariPartyKeys(current)
+        ) === channel
+      ) {
+        return;
+      }
+      const partyChannels = {
+        ...(current.partyChannels ?? {}),
+        [key]: channel,
+      };
+      commitMutation(
+        (prev) => ({ ...prev, partyChannels }),
+        [createSyncOp("update_settings", { partyChannels })]
+      );
+      toast.success(`${party.trim()} · ${CHANNEL_LABELS[channel]}`, {
+        description:
+          channel === "wholesale"
+            ? "Counted as a shop account in every split."
+            : "Counted as a direct buyer in every split.",
+      });
+    },
+    [commitMutation]
+  );
+
+  const partyChannelControls = React.useMemo(
+    () => ({
+      partyChannels: store.partyChannels,
+      udhariPartyKeys,
+      onSetPartyChannel: handleSetPartyChannel,
+    }),
+    [store.partyChannels, udhariPartyKeys, handleSetPartyChannel]
+  );
+
+  /**
+   * Final channel map a Udhari order write should persist.
+   *
+   * The sheet only sends a channel when it was explicitly toggled. A brand-new
+   * Khata resolves `Shop` by itself (Udhari customers are wholesale), so the
+   * resolver is run WITH the new customer included — otherwise every new
+   * customer would write a pointless `wholesale` override. When nothing is
+   * explicitly toggled the `base` map is returned untouched, so the caller can
+   * compare identity to decide whether a settings write is needed at all.
+   */
+  const withUdhariChannel = (
+    customer: string,
+    channel: CustomerChannel | undefined,
+    base: Record<string, CustomerChannel> | undefined
+  ): Record<string, CustomerChannel> | undefined => {
+    if (!channel || !customer.trim()) return base;
+    const current = storeRef.current;
+    const keys = collectUdhariPartyKeys(current);
+    keys.add(normalizePartyKey(customer));
+    if (resolvePartyChannel(customer, base, keys) === channel) return base;
+    return {
+      ...(base ?? {}),
+      [normalizePartyKey(customer)]: channel,
+    };
+  };
+
   const openReconcile = (
     focusTarget: "opening" | "added" | "deposited" | null = null
   ) => {
@@ -823,12 +919,15 @@ export default function DailyCashTallyPage() {
     amount,
     mode,
     targetDate,
+    channel,
   }: {
     type: EntryType;
     party: string;
     note?: string;
     amount: number;
     mode: PaymentMode;
+    /** Income only: the `Shop | Direct` channel picked in the composer. */
+    channel?: CustomerChannel;
     /** Overrides the ledger's own selected day — used by the online register. */
     targetDate?: string;
   }) => {
@@ -853,23 +952,44 @@ export default function DailyCashTallyPage() {
         ? prependUniqueLabel(current.knownExpenseLabels, party)
         : current.knownExpenseLabels;
 
+    // An income entry carries the channel chosen in the composer. It becomes an
+    // override only when it disagrees with the party's current resolution — a
+    // repeat shop entry then writes no settings at all.
+    let nextChannels = current.partyChannels;
+    if (type === "income" && channel && party.trim()) {
+      const resolved = resolvePartyChannel(
+        party,
+        current.partyChannels,
+        collectUdhariPartyKeys(current)
+      );
+      if (resolved !== channel) {
+        nextChannels = {
+          ...(current.partyChannels ?? {}),
+          [normalizePartyKey(party)]: channel,
+        };
+      }
+    }
+
     const ops: SyncOperation[] = [
       createSyncOp("upsert_entry", { date: entryDate, entry: newEntry }),
     ];
-    if (
-      nextParties !== current.knownIncomeParties ||
-      nextLabels !== current.knownExpenseLabels
-    ) {
-      ops.push(
-        createSyncOp("update_settings", {
-          ...(nextParties !== current.knownIncomeParties
-            ? { knownIncomeParties: nextParties }
-            : {}),
-          ...(nextLabels !== current.knownExpenseLabels
-            ? { knownExpenseLabels: nextLabels }
-            : {}),
-        })
-      );
+    const settingsPatch: {
+      knownIncomeParties?: string[];
+      knownExpenseLabels?: string[];
+      partyChannels?: Record<string, CustomerChannel>;
+    } = {
+      ...(nextParties !== current.knownIncomeParties
+        ? { knownIncomeParties: nextParties }
+        : {}),
+      ...(nextLabels !== current.knownExpenseLabels
+        ? { knownExpenseLabels: nextLabels }
+        : {}),
+      ...(nextChannels !== current.partyChannels
+        ? { partyChannels: nextChannels }
+        : {}),
+    };
+    if (Object.keys(settingsPatch).length > 0) {
+      ops.push(createSyncOp("update_settings", settingsPatch));
     }
 
     commitMutation((prev) => {
@@ -884,6 +1004,9 @@ export default function DailyCashTallyPage() {
           type === "expense" && party
             ? prependUniqueLabel(prev.knownExpenseLabels, party)
             : prev.knownExpenseLabels,
+        ...(nextChannels !== current.partyChannels
+          ? { partyChannels: nextChannels }
+          : {}),
         days: {
           ...prev.days,
           [entryDate]: {
@@ -905,11 +1028,13 @@ export default function DailyCashTallyPage() {
     note,
     amount,
     targetDate,
+    channel,
   }: {
     type: EntryType;
     party: string;
     note?: string;
     amount: number;
+    channel?: CustomerChannel;
     targetDate?: string;
   }) => {
     // Before hydration the store is still the sample diary — an entry saved
@@ -929,6 +1054,7 @@ export default function DailyCashTallyPage() {
       amount,
       mode: "upi",
       targetDate: entryDate,
+      channel,
     });
     // Follow the committed day: a date picked in the sheet must move the
     // register strip too, not just the entry.
@@ -1240,13 +1366,27 @@ export default function DailyCashTallyPage() {
       storeRef.current.knownUdhariCustomers,
       newOrder.customer
     );
+    const channelPatch = withUdhariChannel(
+      newOrder.customer,
+      payload.channel,
+      storeRef.current.partyChannels
+    );
     const ops: SyncOperation[] = [
       createSyncOp("upsert_udhari_order", { order: newOrder }),
     ];
-    if (nextCustomers !== storeRef.current.knownUdhariCustomers) {
-      ops.push(
-        createSyncOp("update_settings", { knownUdhariCustomers: nextCustomers })
-      );
+    const settingsPatch: {
+      knownUdhariCustomers?: string[];
+      partyChannels?: Record<string, CustomerChannel>;
+    } = {
+      ...(nextCustomers !== storeRef.current.knownUdhariCustomers
+        ? { knownUdhariCustomers: nextCustomers }
+        : {}),
+      ...(channelPatch !== storeRef.current.partyChannels
+        ? { partyChannels: channelPatch }
+        : {}),
+    };
+    if (Object.keys(settingsPatch).length > 0) {
+      ops.push(createSyncOp("update_settings", settingsPatch));
     }
 
     commitMutation(
@@ -1256,6 +1396,9 @@ export default function DailyCashTallyPage() {
           prev.knownUdhariCustomers,
           newOrder.customer
         ),
+        ...(channelPatch !== storeRef.current.partyChannels
+          ? { partyChannels: channelPatch }
+          : {}),
         udhariOrders: [...prev.udhariOrders, newOrder],
       }),
       ops
@@ -1384,6 +1527,22 @@ export default function DailyCashTallyPage() {
       storeRef.current.knownUdhariCustomers,
       updated.customer
     );
+    // A rename must carry the Khata's explicit channel with it: otherwise the
+    // old key keeps a stale override (still applied to any future party of that
+    // name) while the renamed customer silently reverts to the Udhari
+    // `wholesale` default.
+    const currentChannels = storeRef.current.partyChannels;
+    const movedChannels = movePartyChannelOverride(
+      currentChannels,
+      existing.customer,
+      updated.customer
+    );
+    const nextChannels = withUdhariChannel(
+      updated.customer,
+      payload.channel,
+      movedChannels ?? currentChannels
+    );
+    const channelsChanged = nextChannels !== currentChannels;
     const ops: SyncOperation[] = [
       createSyncOp("upsert_udhari_order", { order: updated }),
     ];
@@ -1395,10 +1554,17 @@ export default function DailyCashTallyPage() {
         })
       );
     }
-    if (nextCustomers !== storeRef.current.knownUdhariCustomers) {
-      ops.push(
-        createSyncOp("update_settings", { knownUdhariCustomers: nextCustomers })
-      );
+    const settingsPatch: {
+      knownUdhariCustomers?: string[];
+      partyChannels?: Record<string, CustomerChannel>;
+    } = {
+      ...(nextCustomers !== storeRef.current.knownUdhariCustomers
+        ? { knownUdhariCustomers: nextCustomers }
+        : {}),
+      ...(channelsChanged ? { partyChannels: nextChannels } : {}),
+    };
+    if (Object.keys(settingsPatch).length > 0) {
+      ops.push(createSyncOp("update_settings", settingsPatch));
     }
 
     commitMutation(
@@ -1408,6 +1574,7 @@ export default function DailyCashTallyPage() {
           prev.knownUdhariCustomers,
           updated.customer
         ),
+        ...(channelsChanged ? { partyChannels: nextChannels } : {}),
         udhariOrders: prev.udhariOrders.map((o) => (o.id === id ? updated : o)),
         udhariPayments:
           movedPaymentById.size > 0
@@ -2104,7 +2271,8 @@ export default function DailyCashTallyPage() {
   );
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible">
+    <PartyChannelContext.Provider value={partyChannelControls}>
+      <div className="flex min-h-screen bg-background text-foreground lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible">
       <AppSidebar
         mobileOpen={mobileSidebarOpen}
         onMobileOpenChange={setMobileSidebarOpen}
@@ -2211,7 +2379,7 @@ export default function DailyCashTallyPage() {
               totalExpenses={currentSummary.cashExpenses}
               incomeSuggestions={store.knownIncomeParties}
               expenseSuggestions={store.knownExpenseLabels}
-              incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 3)}
+              incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 4)}
               expenseQuickPick={DEFAULT_EXPENSE_LABELS.slice(0, 4)}
               dayUdhariOrders={dayUdhariOrders}
               pendingUdhariByCustomer={pendingUdhariByCustomer}
@@ -2249,6 +2417,8 @@ export default function DailyCashTallyPage() {
                 setActiveView("daily");
               }}
               onModalOpenChange={setUdhariProductsOpen}
+              partyChannels={store.partyChannels}
+              onSetPartyChannel={handleSetPartyChannel}
             />
           </main>
         ) : (
@@ -2266,6 +2436,9 @@ export default function DailyCashTallyPage() {
               }}
               onOpenUdhari={() => setActiveView("udhari")}
               onModalOpenChange={setStatementModalOpen}
+              partyChannels={store.partyChannels}
+              udhariPartyKeys={udhariPartyKeys}
+              onSetPartyChannel={handleSetPartyChannel}
               daysByDate={store.days}
               udhariOrders={store.udhariOrders}
               statementTab={statementTab}
@@ -2306,6 +2479,8 @@ export default function DailyCashTallyPage() {
           onOpenChange={setOnlineEntryOpen}
           knownIncomeParties={store.knownIncomeParties}
           knownExpenseLabels={store.knownExpenseLabels}
+          partyChannels={store.partyChannels}
+          udhariPartyKeys={udhariPartyKeys}
           targetDate={onlineEntryTargetDate ?? undefined}
           pendingUdhariByCustomer={pendingUdhariBalances}
           onOpenUdhariDrawer={openCustomerUdhari}
@@ -2331,6 +2506,8 @@ export default function DailyCashTallyPage() {
         products={store.products}
         knownUdhariCustomers={store.knownUdhariCustomers}
         knownIncomeParties={store.knownIncomeParties}
+        partyChannels={store.partyChannels}
+        udhariPartyKeys={udhariPartyKeys}
         allUdhariOrders={store.udhariOrders}
         onAddOrder={handleAddUdhariOrder}
         onOrderSaved={(customer) => {
@@ -2372,6 +2549,7 @@ export default function DailyCashTallyPage() {
           }))
         }
       />
-    </div>
+      </div>
+    </PartyChannelContext.Provider>
   );
 }

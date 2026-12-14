@@ -11,6 +11,7 @@ import {
   getStoreFreshness,
   normalizeStore,
 } from "@/lib/storage";
+import { normalizePartyChannels } from "@/lib/party-channels";
 import {
   type DayRecord,
   type LedgerEntry,
@@ -241,6 +242,9 @@ export function storeToSyncRows(
     knownIncomeParties: [...store.knownIncomeParties],
     knownExpenseLabels: [...store.knownExpenseLabels],
     knownUdhariCustomers: [...store.knownUdhariCustomers],
+    ...(store.partyChannels && Object.keys(store.partyChannels).length > 0
+      ? { partyChannels: { ...store.partyChannels } }
+      : {}),
     updatedAt: nowIso,
     clientUpdatedAt,
   };
@@ -527,6 +531,11 @@ export function applySyncOperationToStore(
               ),
             }
           : {}),
+        // Older clients omit `partyChannels` entirely: never wipe the local
+        // map in that case (LWW only applies to the fields they do send).
+        ...(op.partyChannels
+          ? { partyChannels: normalizePartyChannels(op.partyChannels) }
+          : {}),
       };
     }
 
@@ -753,6 +762,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
   ];
 
   const settings = changes.settings;
+  const partyChannels = normalizePartyChannels(settings?.partyChannels);
   const maxClientTs = Math.max(
     settings?.clientUpdatedAt ?? 0,
     ...changes.ledgerEntries.map((r) => r.clientUpdatedAt),
@@ -789,6 +799,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
       ...(settings?.knownUdhariCustomers ?? []),
       ...derivedCustomers,
     ]),
+    ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
     days,
   };
 }
@@ -818,6 +829,9 @@ export function mergeSyncPullIntoStore(
       knownIncomeParties: [...currentStore.knownIncomeParties],
       knownExpenseLabels: [...currentStore.knownExpenseLabels],
       knownUdhariCustomers: [...currentStore.knownUdhariCustomers],
+      ...(currentStore.partyChannels
+        ? { partyChannels: { ...currentStore.partyChannels } }
+        : {}),
     };
 
     if (!pendingIndex.hasReplaceStore) {
@@ -1011,6 +1025,13 @@ export function mergeSyncPullIntoStore(
           ...pull.changes.settings.knownUdhariCustomers,
           ...next.knownUdhariCustomers,
         ]);
+        // Settings row is LWW as a whole; an absent map (pre-migration row or
+        // older client) must leave the local overrides intact.
+        if (pull.changes.settings.partyChannels !== undefined) {
+          next.partyChannels = normalizePartyChannels(
+            pull.changes.settings.partyChannels
+          );
+        }
       }
 
       if (maxTs > 0) {
@@ -1097,6 +1118,16 @@ export function coalesceOutbox(
           nextOp.knownExpenseLabels ?? last.knownExpenseLabels,
         knownUdhariCustomers:
           nextOp.knownUdhariCustomers ?? last.knownUdhariCustomers,
+        // Per-key union so rapid offline toggles never drop an earlier flip;
+        // `nextOp` wins wherever both touched the same party.
+        ...(last.partyChannels || nextOp.partyChannels
+          ? {
+              partyChannels: {
+                ...(last.partyChannels ?? {}),
+                ...(nextOp.partyChannels ?? {}),
+              },
+            }
+          : {}),
       },
     ];
   }

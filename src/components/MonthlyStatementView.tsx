@@ -24,6 +24,7 @@ import {
 } from "@/lib/format";
 import type {
   AvailableMonthSummary,
+  CustomerChannel,
   DayRecord,
   MonthlyStatement,
   UdhariOrder,
@@ -63,6 +64,12 @@ interface MonthlyStatementViewProps {
   onModalOpenChange?: (open: boolean) => void;
   /** Props the online register needs from the page. */
   registerProps: BankOnlineRegisterProps;
+  /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
+  partyChannels?: Record<string, CustomerChannel>;
+  /** Normalised Udhari customer keys — they resolve `Shop` by default. */
+  udhariPartyKeys?: Set<string>;
+  /** Persists one party's `Shop | Direct` channel (shared with Cashbook). */
+  onSetPartyChannel?: (party: string, channel: CustomerChannel) => void;
 }
 
 /**
@@ -104,6 +111,9 @@ export function MonthlyStatementView({
   onStatementTabChange,
   onModalOpenChange,
   registerProps,
+  partyChannels,
+  udhariPartyKeys,
+  onSetPartyChannel,
 }: MonthlyStatementViewProps) {
   // The register tab hides the scope switcher, so a scope carried in from the
   // statement tab would print a "· Cash" letterhead and cash-only KPIs over a
@@ -640,6 +650,9 @@ export function MonthlyStatementView({
           scope={scope}
           expanded={breakdownExpanded}
           onToggleExpanded={() => setBreakdownExpanded((prev) => !prev)}
+          partyChannels={partyChannels}
+          udhariPartyKeys={udhariPartyKeys}
+          onSetPartyChannel={onSetPartyChannel}
         />
       )}
 
