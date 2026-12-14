@@ -48,6 +48,19 @@ function modeSplitLabel(cash: number, upi: number, emptyLabel: string): string {
 }
 
 /**
+ * Two stacked channel lines, shared by the income/expense cards and the
+ * day-net card so all three carry the same two-line stack at `375px`.
+ */
+function SplitStack({ cash, upi }: { cash: string; upi: string }) {
+  return (
+    <span className="num-tabular flex flex-col gap-0.5 text-[10px] leading-tight text-muted-foreground">
+      <span className="tracking-[-0.01em] whitespace-nowrap">{cash}</span>
+      <span className="tracking-[-0.01em] whitespace-nowrap">{upi}</span>
+    </span>
+  );
+}
+
+/**
  * Phone version of the same breakdown.
  *
  * Three KPI cards share 375px, so a single `Cash ₹x · UPI ₹y` line was clipped
@@ -74,14 +87,59 @@ function ModeSplitLines({
     );
   }
   return (
-    <span className={className}>
-      <span className="tracking-[-0.01em] whitespace-nowrap">
-        Cash {formatINR(cash)}
+    <SplitStack
+      cash={`Cash ${formatINR(cash)}`}
+      upi={`UPI ${formatINR(upi)}`}
+    />
+  );
+}
+
+/**
+ * Day-net breakdown: the two channels' own NET figures, not a legend.
+ *
+ * `Day net` is `Total income − Total expenses`, so its sub-line has to answer
+ * the same question per channel — `Cash ₹300 · UPI ₹1,185` — otherwise the third
+ * card states where the money moved but never how much of the net each channel
+ * carried. Signs survive (`−₹1,185`), and a single-channel day keeps the short
+ * wording the rest of the strip uses.
+ */
+function dayNetSplitLabel(
+  cashNet: number,
+  upiNet: number,
+  hasCash: boolean,
+  hasUpi: boolean
+): string {
+  if (!hasCash && !hasUpi) return "No activity";
+  if (!hasUpi) return "All cash";
+  if (!hasCash) return "All UPI";
+  return `Cash ${formatINR(cashNet)} · UPI ${formatINR(upiNet)}`;
+}
+
+function ModeNetLines({
+  cashNet,
+  upiNet,
+  hasCash,
+  hasUpi,
+}: {
+  cashNet: number;
+  upiNet: number;
+  hasCash: boolean;
+  hasUpi: boolean;
+}) {
+  if (!hasCash || !hasUpi) {
+    const className =
+      "num-tabular flex flex-col gap-0.5 text-[10px] leading-tight text-muted-foreground";
+    return (
+      <span className={className}>
+        {dayNetSplitLabel(cashNet, upiNet, hasCash, hasUpi)}
       </span>
-      <span className="tracking-[-0.01em] whitespace-nowrap">
-        UPI {formatINR(upi)}
-      </span>
-    </span>
+    );
+  }
+  return (
+    <SplitStack
+      cash={`Cash ${formatINR(cashNet)}`}
+      upi={`UPI ${formatINR(upiNet)}`}
+    />
   );
 }
 
@@ -209,7 +267,23 @@ export function CashMetricStrip({
     .filter(Boolean)
     .join(" · ");
 
+  const hasCashActivity =
+    summary.cashIncome > 0 || summary.cashExpenses > 0;
   const hasUpiActivity = summary.upiIncome > 0 || summary.upiExpenses > 0;
+
+  // Channel nets for the `Day net` sub-line: the same two arithmetic channels
+  // that make up `Total income` and `Total expenses`, so the third card's
+  // sub-line can be read against its neighbours instead of restating a legend.
+  const cashNet =
+    Math.round((summary.cashIncome - summary.cashExpenses) * 100) / 100;
+  const upiNet =
+    Math.round((summary.upiIncome - summary.upiExpenses) * 100) / 100;
+  const dayNetSubline = dayNetSplitLabel(
+    cashNet,
+    upiNet,
+    hasCashActivity,
+    hasUpiActivity
+  );
 
   const incomeSplit = modeSplitLabel(
     summary.cashIncome,
@@ -405,9 +479,12 @@ export function CashMetricStrip({
               <FlowArrow value={summary.dayNet} className="size-3 shrink-0" />
               <CurrencyAmount value={summary.dayNet} signed />
             </span>
-            <span className={cn(metricHelpClass, "mt-auto text-[10px] leading-tight")}>
-              {hasUpiActivity ? "Cash + UPI" : "Cash only"}
-            </span>
+            <ModeNetLines
+              cashNet={cashNet}
+              upiNet={upiNet}
+              hasCash={hasCashActivity}
+              hasUpi={hasUpiActivity}
+            />
           </div>
         </div>
       </div>
@@ -545,7 +622,7 @@ export function CashMetricStrip({
           )}
         >
           <span className={metricLabelClass}>
-            {isViewingToday ? "Today's net" : "Day net"}
+            {isViewingToday ? "Today’s net" : "Day net"}
           </span>
           <span
             className={cn(
@@ -556,9 +633,7 @@ export function CashMetricStrip({
             <FlowArrow value={summary.dayNet} className="size-4 shrink-0" />
             <CurrencyAmount value={summary.dayNet} signed />
           </span>
-          <span className={metricHelpClass}>
-            {hasUpiActivity ? "Cash + UPI" : "Cash only"}
-          </span>
+          <span className={metricHelpClass}>{dayNetSubline}</span>
         </div>
       </div>
     </section>

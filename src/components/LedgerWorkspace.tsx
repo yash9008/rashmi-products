@@ -1318,10 +1318,12 @@ export function LedgerWorkspace({
             baseline instead of floating alone at the far right, so the expenses
             column never shows an orphaned `0 entries` label.
 
-            Right (income only): the `Shops ₹… · Direct ₹…` day split on a single
-            line. At `lg` (1024–1279) the column is only ~380px wide and the two
-            clusters cannot share that line, so the split is hidden below `xl`
-            rather than truncating an amount — the count always stays visible. */}
+            Right (income only): the `Shops ₹… · Direct ₹…` day split. From `xl`
+            up it is one line; at `lg` (1024–1279) the column is only ~380px
+            wide, too narrow for the two clusters plus a one-line split, so the
+            same figures stack into a compact two-line block (right-aligned,
+            separator folded away) instead of being dropped or truncating an
+            amount — the count always stays visible and the band stays 52px. */}
         <div
           className={cn(
             "h-[52px] items-center justify-between gap-3 border-t-2 border-b border-border bg-surface-warm px-4 sm:px-5",
@@ -1350,9 +1352,11 @@ export function LedgerWorkspace({
             </span>
           </div>
           {isIncome && columnEntries.length > 0 && (
-            <span className="num-tabular hidden shrink-0 items-baseline gap-1.5 text-[11px] leading-[1.3] whitespace-nowrap text-muted-foreground xl:flex">
+            <span className="num-tabular hidden shrink-0 flex-col items-end gap-0.5 text-[11px] leading-[1.3] whitespace-nowrap text-muted-foreground lg:flex xl:flex-row xl:items-end xl:gap-1.5">
               <span>Shops {formatINR(dayChannelSplit.wholesale)}</span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="hidden xl:inline">
+                ·
+              </span>
               <span>Direct {formatINR(dayChannelSplit.direct)}</span>
             </span>
           )}
@@ -2115,10 +2119,18 @@ export function LedgerWorkspace({
                         </TableHead>
                       )}
                       <TableHead className="w-36 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                        Income <span className="marathi-cue">{tableIncomeMarathi}</span>
+                        Income{" "}
+                        <span aria-hidden="true" className="font-normal">
+                          ·
+                        </span>{" "}
+                        <span className="marathi-cue">{tableIncomeMarathi}</span>
                       </TableHead>
                       <TableHead className="w-40 pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:pr-5">
-                        Expenses <span className="marathi-cue">{tableExpenseMarathi}</span>
+                        Expenses{" "}
+                        <span aria-hidden="true" className="font-normal">
+                          ·
+                        </span>{" "}
+                        <span className="marathi-cue">{tableExpenseMarathi}</span>
                       </TableHead>
                     </TableRow>
                   </TableHeader>

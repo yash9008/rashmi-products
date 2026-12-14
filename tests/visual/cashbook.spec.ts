@@ -367,23 +367,36 @@ test.describe("cashbook desktop", () => {
     const split = incomeBand.locator("xpath=./*[last()]");
     await expect(split).toContainText(/Shops ₹[\d,]+/);
     await expect(split).toContainText(/Direct ₹[\d,]+/);
-    const splitMetrics = await split.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
-      return {
-        height: rect.height,
-        fontSize: parseFloat(style.fontSize),
-        scrollWidth: element.scrollWidth,
-        clientWidth: element.clientWidth,
-      };
-    });
+
+    /**
+     * Geometry, not `scrollWidth`: the split cluster is `shrink-0`, so its
+     * scrollWidth always equals its clientWidth — the assertion passed even when
+     * the section's `overflow-hidden` clipped the cluster outright. The contract
+     * is that the cluster sits INSIDE the band and stays clear of the left one.
+     */
+    const measureBand = () =>
+      incomeBand.evaluate((band) => {
+        const cluster = band.lastElementChild as HTMLElement;
+        const leftCluster = band.firstElementChild as HTMLElement;
+        const bandRect = band.getBoundingClientRect();
+        const clusterRect = cluster.getBoundingClientRect();
+        const leftRect = leftCluster.getBoundingClientRect();
+        return {
+          /** ≥ 12px of the band's own padding must survive right of the split. */
+          insideBand: bandRect.right - clusterRect.right,
+          /** ≥ 12px clear air between the count on the left and the split. */
+          gapFromLeft: clusterRect.left - leftRect.right,
+          height: clusterRect.height,
+          fontSize: parseFloat(getComputedStyle(cluster).fontSize),
+        };
+      });
+
+    const splitMetrics = await measureBand();
     expect(splitMetrics.height).toBeLessThanOrEqual(
       splitMetrics.fontSize * 1.4
     );
-    // No amount is ever clipped to make it fit.
-    expect(splitMetrics.scrollWidth).toBeLessThanOrEqual(
-      splitMetrics.clientWidth + 1
-    );
+    expect(splitMetrics.insideBand).toBeGreaterThanOrEqual(12);
+    expect(splitMetrics.gapFromLeft).toBeGreaterThanOrEqual(12);
 
     // The count is never an orphan: in BOTH bands it lives in the left cluster,
     // beside the title/Marathi cue, and stays on a single line.
@@ -435,27 +448,32 @@ test.describe("cashbook desktop", () => {
     expect(composerTops).toHaveLength(2);
     expect(Math.abs(composerTops[0] - composerTops[1])).toBeLessThanOrEqual(1);
 
-    // At `xl` (1280) the split reappears: it must still hold one unclipped line.
+    // At `xl` (1280) the split is back on one line, still inside the band and
+    // still clear of the count.
     await page.setViewportSize({ width: 1280, height: 900 });
     await settle(page);
     await expect(split).toBeVisible();
-    const xlMetrics = await split.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return {
-        height: rect.height,
-        fontSize: parseFloat(getComputedStyle(element).fontSize),
-        scrollWidth: element.scrollWidth,
-        clientWidth: element.clientWidth,
-      };
-    });
+    const xlMetrics = await measureBand();
     expect(xlMetrics.height).toBeLessThanOrEqual(xlMetrics.fontSize * 1.4);
-    expect(xlMetrics.scrollWidth).toBeLessThanOrEqual(xlMetrics.clientWidth + 1);
+    expect(xlMetrics.insideBand).toBeGreaterThanOrEqual(12);
+    expect(xlMetrics.gapFromLeft).toBeGreaterThanOrEqual(12);
 
-    // At `lg` (1024–1279) the column is only ~380px wide: the split folds away
-    // instead of truncating an amount, and the count still shows on both bands.
+    // At `lg` (1024–1279) the column is only ~380px wide: the same two figures
+    // fold into a compact two-line block instead of dropping out of the page (and
+    // out of the a11y tree) or truncating an amount. Both amounts must still be
+    // real, both counts still show, and the band must stay 52px.
     await page.setViewportSize({ width: 1024, height: 900 });
     await settle(page);
-    await expect(split).toBeHidden();
+    await expect(split).toBeVisible();
+    await expect(split).toContainText(/Shops ₹[\d,]+/);
+    await expect(split).toContainText(/Direct ₹[\d,]+/);
+    const lgMetrics = await measureBand();
+    // Two lines, not one: a single 11px line cannot reach 1.6x its font size.
+    expect(lgMetrics.height).toBeGreaterThan(lgMetrics.fontSize * 1.6);
+    // The stack still fits the fixed band without clipping or collision.
+    expect(lgMetrics.height).toBeLessThanOrEqual(52);
+    expect(lgMetrics.insideBand).toBeGreaterThanOrEqual(12);
+    expect(lgMetrics.gapFromLeft).toBeGreaterThanOrEqual(12);
     await expect(incomeBand).toContainText(/6 entries/);
     await expect(expenseBand).toContainText(/4 entries/);
     const narrowRects = await Promise.all([
@@ -464,6 +482,20 @@ test.describe("cashbook desktop", () => {
     ]);
     expect(narrowRects[0]!.height).toBeCloseTo(52, 0);
     expect(narrowRects[1]!.height).toBeCloseTo(52, 0);
+    // Both composers still start on the same Y in the two-line state.
+    const narrowComposerTops = await page
+      .locator(
+        'input[aria-label="Income party name"], input[aria-label="Expense label"]'
+      )
+      .evaluateAll((elements) =>
+        elements
+          .filter((element) => element.getBoundingClientRect().height > 0)
+          .map((element) => element.getBoundingClientRect().top)
+      );
+    expect(narrowComposerTops).toHaveLength(2);
+    expect(
+      Math.abs(narrowComposerTops[0] - narrowComposerTops[1])
+    ).toBeLessThanOrEqual(1);
   });
 
   test("table view reserves the row action slot", async ({ page }) => {
