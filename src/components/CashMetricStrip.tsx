@@ -87,7 +87,19 @@ function ChannelSubline({
   if (!segments) return <>{fallback}</>;
   return (
     <>
-      <span className="whitespace-nowrap">{segments[0]} ·</span>{" "}
+      <span className="whitespace-nowrap">
+        {segments[0]}
+        {/*
+         * At 1024–1279 the pair wraps, and a painted separator left line 1
+         * ending on `Cash ₹5,240 ·` — a dot with nothing after it. Hiding it
+         * outright was worse: the two narrower cards then fit on one line and
+         * silently lost the separator, so the strip mixed two-line and
+         * one-line cards. `invisible` keeps the width the break was computed
+         * with — every card keeps its two lines — and only stops the dot being
+         * painted. 1440 never wraps, so it keeps `Cash ₹x · UPI ₹y` intact.
+         */}
+        <span className="lg:max-xl:invisible"> ·</span>
+      </span>{" "}
       <span className="whitespace-nowrap">{segments[1]}</span>
     </>
   );
