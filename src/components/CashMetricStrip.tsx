@@ -557,7 +557,7 @@ export function CashMetricStrip({
             <CurrencyAmount value={summary.dayNet} signed />
           </span>
           <span className={metricHelpClass}>
-            {hasUpiActivity ? "Cash + UPI P&L" : "Pure cash P&L"}
+            {hasUpiActivity ? "Cash + UPI" : "Cash only"}
           </span>
         </div>
       </div>

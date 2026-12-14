@@ -481,6 +481,14 @@ function QuickAddComposer({
                 setDropdownOpen(true);
               }}
               onKeyDown={(e) => {
+                // Escape dismisses the listbox in place: it must not submit,
+                // clear the typed name or move focus, so the 120ms blur timer
+                // is not the only way out of an open list covering quick-pick.
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setDropdownOpen(false);
+                  return;
+                }
                 if (dropdownOpen && filteredSuggestions.length > 0) {
                   if (e.key === "ArrowDown") {
                     e.preventDefault();
@@ -1662,11 +1670,12 @@ export function LedgerWorkspace({
 
         {!fixedMode && (
           <TableCell>
-            {entry.mode === "upi" ? (
-              <UpiBadge />
-            ) : (
-              <span className="text-xs text-muted-foreground">Cash</span>
-            )}
+            {/* One treatment for both modes in the table's Mode column: a
+                muted value, never the split view's `UPI` status chip, so a
+                chip and a plain word cannot share one column. */}
+            <span className="text-xs text-muted-foreground">
+              {entry.mode === "upi" ? "UPI" : "Cash"}
+            </span>
           </TableCell>
         )}
 
@@ -1683,10 +1692,12 @@ export function LedgerWorkspace({
         </TableCell>
 
         <TableCell className="pr-4 text-right sm:pr-5">
-          {/* Same reserved action slot as the split rows: the figure never
-              leaves its place on hover, so columns stay aligned row to row. */}
+          {/* Same reserved action slot as the split rows, and BEFORE the figure
+              at every width: the amount — not the action pair — holds the
+              cell's right edge, so at 375 the row figure shares one x with its
+              own column header above and the TOTAL footer below. */}
           <div className="flex items-center justify-end gap-1.5">
-            <div className="order-last flex items-center gap-1 sm:order-first sm:w-14 sm:justify-end sm:gap-0.5 sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
+            <div className="order-first flex items-center gap-1 sm:w-14 sm:justify-end sm:gap-0.5 sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
               <Button
                 type="button"
                 size="icon-xs"
@@ -1760,7 +1771,7 @@ export function LedgerWorkspace({
           </div>
           <CurrencyAmount
             value={dayUdhariTotal}
-            className="text-xs font-semibold text-udhari"
+            className="text-sm font-semibold text-udhari"
           />
         </div>
 
@@ -2169,13 +2180,9 @@ export function LedgerWorkspace({
 
                             {!fixedMode && (
                               <TableCell>
-                                {modeLabel === "UPI" ? (
-                                  <UpiBadge />
-                                ) : (
-                                  <span className="text-xs text-muted-foreground">
-                                    {modeLabel}
-                                  </span>
-                                )}
+                                <span className="text-xs text-muted-foreground">
+                                  {modeLabel}
+                                </span>
                               </TableCell>
                             )}
 

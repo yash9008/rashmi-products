@@ -6,9 +6,12 @@ import type { SyncPullResponse } from "@/types/sync";
  *
  * Read-only by construction:
  * - Every test only navigates, filters, expands a group and reads geometry.
- *   `/api/sync/push` is aborted for the whole file, and no test ever clicks
- *   `Add`, presses Enter in an amount field, or opens an edit form, so no row
- *   can be written.
+ *   `/api/sync/push` is aborted for the whole file, and no test clicks `Add`
+ *   or presses Enter in an amount field, so no row can be written.
+ * - `nested edit row keeps the read indent and Escape writes nothing` is the
+ *   one test that opens an edit form, and it cannot write: Escape is its only
+ *   exit (never `Save entry`, never Enter in the edit amount), and it asserts
+ *   `/api/sync/push` was never even called.
  *
  * Determinism:
  * - The repo's local `data/ledger.json` has no day carrying a same-party Cash
@@ -352,6 +355,36 @@ test.describe("cashbook desktop", () => {
     const slotBox = await slot.boundingBox();
     expect(slotBox?.width ?? 0).toBeCloseTo(56, 0);
     await expect(dalRow.locator("td").last()).toContainText("640");
+
+    // A collapsed group hides the nested rail entirely, so the baseline below
+    // has to be shot expanded: otherwise neither the read child's rail nor its
+    // edit cell appears in any screenshot and deleting the rail would leave
+    // the suite green.
+    const groupHeader = page
+      .locator("tbody tr button[aria-expanded]")
+      .filter({ hasText: "Suruchi Sweets" })
+      .first();
+    await groupHeader.click();
+    await expect(groupHeader).toHaveAttribute("aria-expanded", "true");
+
+    const groupLabel = groupHeader.getByText("Suruchi Sweets", { exact: true });
+    const nestedLabel = page
+      .getByRole("row")
+      .filter({ hasText: "evening" })
+      .getByText("Suruchi Sweets", { exact: true });
+
+    const [groupLabelBox, nestedLabelBox] = await Promise.all([
+      groupLabel.boundingBox(),
+      nestedLabel.boundingBox(),
+    ]);
+    expect(groupLabelBox).not.toBeNull();
+    expect(nestedLabelBox).not.toBeNull();
+
+    // The child sits exactly one text line inboard of its group: `ml-4`,
+    // `border-l-2`, `pl-4` against the group's own 14px chevron + 8px gap.
+    expect(
+      Math.abs(nestedLabelBox!.x - groupLabelBox!.x - 12)
+    ).toBeLessThanOrEqual(1);
 
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-table-dark.png");
@@ -707,6 +740,44 @@ test.describe("cashbook mobile", () => {
       () => document.documentElement.scrollWidth - window.innerWidth
     );
     expect(overflow).toBeLessThanOrEqual(0);
+
+    // One right edge at 375 for the expense column: the row figure, the
+    // `EXPENSES` header above it and the TOTAL footer below. The action pair
+    // is ordered before the figure at every width, so it cannot push the
+    // amount inboard of its own column.
+    const rightEdges = await page.evaluate(() => {
+      const table = document.querySelector("table")!;
+      const figureRight = (root: Element) => {
+        const figures = [...root.querySelectorAll("span.num-tabular")];
+        const figure = figures[figures.length - 1];
+        return figure ? figure.getBoundingClientRect().right : null;
+      };
+      const textRight = (root: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(root);
+        return range.getBoundingClientRect().right;
+      };
+      const row = [...table.querySelectorAll("tbody tr")].find((tr) =>
+        tr.textContent?.includes("Dal")
+      );
+      const headers = [...table.querySelectorAll("thead th")];
+      const footer = table.querySelector("tfoot td:last-child");
+      if (!row || !footer) return null;
+      return {
+        row: figureRight(row),
+        header: textRight(headers[headers.length - 1]),
+        footer: figureRight(footer),
+      };
+    });
+    expect(rightEdges).not.toBeNull();
+    expect(rightEdges!.row).not.toBeNull();
+    expect(rightEdges!.footer).not.toBeNull();
+    expect(
+      Math.abs(rightEdges!.row! - rightEdges!.header)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(rightEdges!.row! - rightEdges!.footer!)
+    ).toBeLessThanOrEqual(1);
   });
 
   test("mobile cash scope keeps its cue and never overflows", async ({
