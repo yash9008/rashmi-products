@@ -76,6 +76,17 @@ function formatSyncTime(ts: number | null): string {
 const sectionLabelClass =
   "px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]";
 
+/**
+ * The `Today` word on a rail day row. It sits outside the truncating date span
+ * and never shrinks, so the marker survives at 232px while the date ellipsizes
+ * — the reverse of the old ` · Today` suffix, which the UPI chip and the net
+ * figure used to eat whole. Title case at 10px keeps the word whole in the
+ * ~100px a row leaves beside `UPI +₹300`; uppercase with wide tracking cost
+ * the date its last character.
+ */
+const todayMarkerClass =
+  "shrink-0 text-[10px] font-semibold text-[#94A3B8]";
+
 const railUtilityClass =
   "flex w-full shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-normal text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75 [&_svg:not([class*='size-'])]:size-3.5";
 
@@ -295,6 +306,7 @@ function SidebarBody({
               {todayISO && !hasTodayRecorded && (
                 <button
                   type="button"
+                  aria-current="date"
                   onClick={() => {
                     onSelectDate(todayISO);
                     onChangeView("daily");
@@ -307,8 +319,11 @@ function SidebarBody({
                       : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                   )}
                 >
-                  <span className="truncate">
-                    {formatWeekdayShort(todayISO)} · Today
+                  <span className="flex min-w-0 items-center gap-1">
+                    <span className="truncate">
+                      {formatWeekdayShort(todayISO)}
+                    </span>
+                    <span className={todayMarkerClass}>Today</span>
                   </span>
                   <span className="num-tabular shrink-0 text-slate-300">
                     ₹0
@@ -320,10 +335,20 @@ function SidebarBody({
                 const isSelected = day.date === selectedDate;
                 const isToday = Boolean(todayISO) && day.date === todayISO;
                 const daySidebarNet = day.cashDayNet;
+                // The rail is ~200px wide and the net figure plus the UPI chip
+                // already claim most of it: `Sun, 13 Dec · Today` truncated to
+                // `Sun, 13 Dec · To…` on any day that carries the UPI marker.
+                // The date now yields to the markers instead of absorbing
+                // `Today`: the marker is `shrink-0` and only the date span may
+                // ellipsize, so today stays named on every row that carries a
+                // chip and in the button's accessible name.
+                const hasUpiMarker =
+                  day.upiIncome > 0 || day.upiExpenses > 0;
                 return (
                   <button
                     key={day.date}
                     type="button"
+                    aria-current={isToday ? "date" : undefined}
                     onClick={() => {
                       onSelectDate(day.date);
                       onChangeView("daily");
@@ -336,18 +361,22 @@ function SidebarBody({
                         : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                     )}
                   >
-                    <span className="truncate">
-                      {formatWeekdayShort(day.date)}
-                      {isToday ? " · Today" : ""}
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate">
+                        {formatWeekdayShort(day.date)}
+                      </span>
+                      {isToday && (
+                        <span className={todayMarkerClass}>Today</span>
+                      )}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       {/* A day can carry a large online payment and still net
                           ₹0 cash (5 Dec: a ₹42,784 UPI supplier payment). The
                           cash figure stays the row's number, but the marker
                           stops that day reading as empty. */}
-                      {(day.upiIncome > 0 || day.upiExpenses > 0) && (
+                      {hasUpiMarker && (
                         <span
-                          className="rounded-sm border border-sidebar-border px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
+                          className="rounded-sm border border-[#94A3B8]/35 px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
                           title={`UPI net ${formatINR(day.upiNet, { signed: true })}`}
                         >
                           UPI
