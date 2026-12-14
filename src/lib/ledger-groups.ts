@@ -17,6 +17,18 @@ export function normalizeLedgerParty(entry: LedgerEntry): string {
 }
 
 /**
+ * Party + payment-mode key for a mixed Cash/UPI ledger.
+ *
+ * A shop that pays ₹500 cash and ₹375 by UPI must stay two rows: a single
+ * `Suruchi Sweets (2) +₹875` would hide which part goes into the cash pouch.
+ * Blank parties keep returning `""` so unnamed/walk-in rows never merge.
+ */
+export function normalizeLedgerPartyAndMode(entry: LedgerEntry): string {
+  const party = entry.party.trim().toLowerCase();
+  return party ? `${party}::${entry.mode}` : "";
+}
+
+/**
  * Groups ledger entries by normalized party name while preserving the order of
  * first occurrence and the existing order inside each group.
  *

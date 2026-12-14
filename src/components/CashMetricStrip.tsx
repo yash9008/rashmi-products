@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDownRight, ArrowUpRight, Plus } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
@@ -14,10 +14,7 @@ interface CashMetricStripProps {
   onOpenReconcile: (
     focusField?: "opening" | "added" | "deposited"
   ) => void;
-  onOpenOnlineEntry: () => void;
   viewModeSlot?: React.ReactNode;
-  /** Opens the online / bank register. When absent the rail shows no link. */
-  onOpenRegister?: () => void;
 }
 
 const metricLabelClass = "metric-label";
@@ -28,6 +25,20 @@ const metricCardClass = "metric-card";
 
 const metricLinkClass =
   "whitespace-nowrap font-medium text-primary hover:underline hover:underline-offset-2";
+
+/**
+ * Compact Cash-vs-UPI breakdown for a KPI sub-line.
+ *
+ * The daily ledger now carries both channels, so every income/expense figure
+ * says where the money actually came from: a pure-cash day reads `All cash`
+ * instead of `Cash ₹x · UPI ₹0`, keeping the pouch arithmetic obvious.
+ */
+function modeSplitLabel(cash: number, upi: number, emptyLabel: string): string {
+  if (cash <= 0 && upi <= 0) return emptyLabel;
+  if (upi <= 0) return "All cash";
+  if (cash <= 0) return "All UPI";
+  return `Cash ${formatINR(cash)} · UPI ${formatINR(upi)}`;
+}
 
 /**
  * Accent edge for a KPI card, drawn as an inner strip clipped by the card's own
@@ -55,14 +66,36 @@ function AccentBar({
   );
 }
 
+/** Signed arrow that tracks the direction of a cash-flow figure. */
+function FlowArrow({
+  value,
+  className,
+}: {
+  value: number;
+  className?: string;
+}) {
+  if (value === 0) return null;
+  return value > 0 ? (
+    <ArrowUpRight
+      className={cn("text-income", className)}
+      strokeWidth={2}
+      aria-hidden="true"
+    />
+  ) : (
+    <ArrowDownRight
+      className={cn("text-expense", className)}
+      strokeWidth={2}
+      aria-hidden="true"
+    />
+  );
+}
+
 export function CashMetricStrip({
   summary,
   todayISO,
   cashBoxMode,
   onOpenReconcile,
-  onOpenOnlineEntry,
   viewModeSlot,
-  onOpenRegister,
 }: CashMetricStripProps) {
   const openingOrigin =
     summary.openingSource === "manual"
@@ -84,14 +117,6 @@ export function CashMetricStrip({
     ? `Today · ${formatShortDate(summary.date)}`
     : formatDisplayDate(summary.date);
 
-  // The rail names the day it actually shows — "today" only when it is today.
-  const onlineRailLabel = isViewingToday
-    ? "Online today"
-    : `Online on ${formatShortDate(summary.date)}`;
-
-  const onlineInflow = summary.upiIncome;
-  const onlineOutflow = summary.upiExpenses;
-
   const adjustmentSummary = [
     summary.cashAdded > 0 ? `Float +${formatINR(summary.cashAdded)}` : null,
     summary.cashDeposited > 0
@@ -100,6 +125,19 @@ export function CashMetricStrip({
   ]
     .filter(Boolean)
     .join(" · ");
+
+  const hasUpiActivity = summary.upiIncome > 0 || summary.upiExpenses > 0;
+
+  const incomeSplit = modeSplitLabel(
+    summary.cashIncome,
+    summary.upiIncome,
+    "No income yet"
+  );
+  const expenseSplit = modeSplitLabel(
+    summary.cashExpenses,
+    summary.upiExpenses,
+    "No expenses yet"
+  );
 
   return (
     <section
@@ -124,6 +162,7 @@ export function CashMetricStrip({
 
       {/* Compact two-tier KPI cards below lg (640–1023px tablets stay readable) */}
       <div className="mt-3 flex flex-col gap-2.5 lg:hidden">
+        {/* Hero: the physical pouch — closing cash and exactly what to add. */}
         <div
           className={cn(
             metricCardClass,
@@ -167,9 +206,23 @@ export function CashMetricStrip({
                 </div>
               ) : (
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                  <span className={metricHelpClass}>
-                    {adjustmentSummary || "In box"}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReconcile("opening")}
+                    className={cn(
+                      metricLinkClass,
+                      "num-tabular inline-flex items-baseline gap-1"
+                    )}
+                  >
+                    <span>Opening</span>
+                    <CurrencyAmount value={summary.openingCash} />
+                  </button>
+                  {adjustmentSummary && (
+                    <>
+                      <span className="text-muted-foreground/60">·</span>
+                      <span className={metricHelpClass}>{adjustmentSummary}</span>
+                    </>
+                  )}
                   <span className="text-muted-foreground/60">·</span>
                   <button
                     type="button"
@@ -183,24 +236,17 @@ export function CashMetricStrip({
             </div>
 
             <div className="flex shrink-0 flex-col items-end gap-1 text-right">
-              <span className={metricLabelClass}>
-                {isViewingToday ? "Today's net" : "Day net"}
-              </span>
-              <span className="inline-flex items-center gap-1 text-[18px] leading-tight font-semibold tracking-[-0.015em] text-foreground">
-                {summary.cashDayNet !== 0 &&
-                  (summary.cashDayNet > 0 ? (
-                    <ArrowUpRight
-                      className="size-3.5 text-income"
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <ArrowDownRight
-                      className="size-3.5 text-expense"
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
-                  ))}
+              <span className={metricLabelClass}>Cash for box</span>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 text-[18px] leading-tight font-semibold tracking-[-0.015em]",
+                  summary.cashDayNet < 0 ? "text-expense" : "text-foreground"
+                )}
+              >
+                <FlowArrow
+                  value={summary.cashDayNet}
+                  className="size-3.5 shrink-0"
+                />
                 <CurrencyAmount value={summary.cashDayNet} signed />
               </span>
             </div>
@@ -208,22 +254,6 @@ export function CashMetricStrip({
         </div>
 
         <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenReconcile("opening")}
-            className={cn(
-              metricCardClass,
-              "relative flex min-w-0 flex-col gap-1 overflow-hidden p-2.5 text-left transition-colors hover:bg-surface-warm"
-            )}
-          >
-            <AccentBar tone="muted" />
-            <span className={metricLabelClass}>Opening</span>
-            <CurrencyAmount
-              value={summary.openingCash}
-              className="min-w-0 truncate text-[14px] font-semibold text-foreground"
-            />
-          </button>
-
           <div
             className={cn(
               metricCardClass,
@@ -231,14 +261,17 @@ export function CashMetricStrip({
             )}
           >
             <AccentBar tone="income" />
-            <span className={metricLabelClass}>Cash in</span>
+            <span className={metricLabelClass}>Income</span>
             <CurrencyAmount
-              value={summary.cashIncome}
+              value={summary.totalIncome}
               className={cn(
                 "min-w-0 truncate text-[14px] font-semibold",
-                summary.cashIncome > 0 ? "text-income" : "text-muted-foreground"
+                summary.totalIncome > 0 ? "text-income" : "text-muted-foreground"
               )}
             />
+            <span className="num-tabular truncate text-[11px] text-muted-foreground">
+              {incomeSplit}
+            </span>
           </div>
 
           <div
@@ -248,21 +281,53 @@ export function CashMetricStrip({
             )}
           >
             <AccentBar tone="expense" />
-            <span className={metricLabelClass}>Cash out</span>
+            <span className={metricLabelClass}>Expenses</span>
             <CurrencyAmount
-              value={summary.cashExpenses}
+              value={summary.totalExpenses}
               className={cn(
                 "min-w-0 truncate text-[14px] font-semibold",
-                summary.cashExpenses > 0 ? "text-expense" : "text-muted-foreground"
+                summary.totalExpenses > 0
+                  ? "text-expense"
+                  : "text-muted-foreground"
               )}
             />
+            <span className="num-tabular truncate text-[11px] text-muted-foreground">
+              {expenseSplit}
+            </span>
+          </div>
+
+          <div
+            className={cn(
+              metricCardClass,
+              "relative flex min-w-0 flex-col gap-1 overflow-hidden p-2.5"
+            )}
+          >
+            <AccentBar tone="primary" />
+            <span className={metricLabelClass}>Day net</span>
+            <span
+              className={cn(
+                "inline-flex min-w-0 items-center gap-0.5 text-[14px] font-semibold",
+                summary.dayNet < 0 ? "text-expense" : "text-foreground"
+              )}
+            >
+              <FlowArrow value={summary.dayNet} className="size-3 shrink-0" />
+              <CurrencyAmount
+                value={summary.dayNet}
+                signed
+                className="min-w-0 truncate"
+              />
+            </span>
+            <span className="num-tabular truncate text-[11px] text-muted-foreground">
+              {hasUpiActivity ? "Cash + UPI" : "Cash only"}
+            </span>
           </div>
         </div>
       </div>
 
       {/* Desktop KPI Summary Cards */}
       <div className="mt-4 hidden gap-3 lg:grid lg:grid-cols-[1.45fr_repeat(4,1fr)]">
-        {/* Hero: Closing cash */}
+        {/* Hero: Closing cash — the pouch delta rides inside this card so the
+            cash-box arithmetic can never be read apart from the cash box. */}
         <div
           className={cn(
             metricCardClass,
@@ -270,7 +335,24 @@ export function CashMetricStrip({
           )}
         >
           <AccentBar tone="primary" />
-          <span className={metricLabelClass}>Closing cash</span>
+          <div className="flex items-start justify-between gap-2">
+            <span className={metricLabelClass}>Closing cash</span>
+            <span className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+              <span className={metricLabelClass}>Cash for box</span>
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 text-[13px] leading-none font-semibold tracking-[-0.01em]",
+                  summary.cashDayNet < 0 ? "text-expense" : "text-foreground"
+                )}
+              >
+                <FlowArrow
+                  value={summary.cashDayNet}
+                  className="size-3.5 shrink-0"
+                />
+                <CurrencyAmount value={summary.cashDayNet} signed />
+              </span>
+            </span>
+          </div>
           <CurrencyAmount
             value={summary.closingCash}
             variant="hero"
@@ -338,7 +420,7 @@ export function CashMetricStrip({
           </span>
         </button>
 
-        {/* Cash Income */}
+        {/* Total income — cash + UPI */}
         <div
           className={cn(
             metricCardClass,
@@ -346,21 +428,28 @@ export function CashMetricStrip({
           )}
         >
           <AccentBar tone="income" />
-          <span className={metricLabelClass}>Cash income</span>
+          <span className={metricLabelClass}>Total income</span>
           <CurrencyAmount
-            value={summary.cashIncome}
+            value={summary.totalIncome}
             className={cn(
               "text-[19px] leading-none font-semibold tracking-[-0.015em]",
-              summary.cashIncome > 0 ? "text-income" : "text-muted-foreground"
+              summary.totalIncome > 0 ? "text-income" : "text-muted-foreground"
             )}
           />
-          <span className={metricHelpClass}>
-            {summary.cashIncomeCount}{" "}
-            {summary.cashIncomeCount === 1 ? "entry" : "entries"}
+          <span className={cn(metricHelpClass, "truncate")}>
+            {summary.upiIncome === 0 && summary.incomeCount > 0
+              ? `${summary.incomeCount} ${
+                  summary.incomeCount === 1 ? "entry" : "entries"
+                } · All cash`
+              : modeSplitLabel(
+                  summary.cashIncome,
+                  summary.upiIncome,
+                  "No income yet"
+                )}
           </span>
         </div>
 
-        {/* Cash Expenses */}
+        {/* Total expenses — cash + UPI */}
         <div
           className={cn(
             metricCardClass,
@@ -368,21 +457,30 @@ export function CashMetricStrip({
           )}
         >
           <AccentBar tone="expense" />
-          <span className={metricLabelClass}>Cash expenses</span>
+          <span className={metricLabelClass}>Total expenses</span>
           <CurrencyAmount
-            value={summary.cashExpenses}
+            value={summary.totalExpenses}
             className={cn(
               "text-[19px] leading-none font-semibold tracking-[-0.015em]",
-              summary.cashExpenses > 0 ? "text-expense" : "text-muted-foreground"
+              summary.totalExpenses > 0
+                ? "text-expense"
+                : "text-muted-foreground"
             )}
           />
-          <span className={metricHelpClass}>
-            {summary.cashExpenseCount}{" "}
-            {summary.cashExpenseCount === 1 ? "entry" : "entries"}
+          <span className={cn(metricHelpClass, "truncate")}>
+            {summary.upiExpenses === 0 && summary.expenseCount > 0
+              ? `${summary.expenseCount} ${
+                  summary.expenseCount === 1 ? "entry" : "entries"
+                } · All cash`
+              : modeSplitLabel(
+                  summary.cashExpenses,
+                  summary.upiExpenses,
+                  "No expenses yet"
+                )}
           </span>
         </div>
 
-        {/* Day Net */}
+        {/* Day Net — full business flow, both channels */}
         <div
           className={cn(
             metricCardClass,
@@ -396,88 +494,15 @@ export function CashMetricStrip({
           <span
             className={cn(
               "inline-flex items-center gap-1 text-[19px] leading-none font-semibold tracking-[-0.015em]",
-              summary.cashDayNet < 0 ? "text-expense" : "text-foreground"
+              summary.dayNet < 0 ? "text-expense" : "text-foreground"
             )}
           >
-            {summary.cashDayNet !== 0 &&
-              (summary.cashDayNet > 0 ? (
-                <ArrowUpRight
-                  className="size-4 text-income"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              ) : (
-                <ArrowDownRight
-                  className="size-4 text-expense"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
-              ))}
-            <CurrencyAmount value={summary.cashDayNet} signed />
+            <FlowArrow value={summary.dayNet} className="size-4 shrink-0" />
+            <CurrencyAmount value={summary.dayNet} signed />
           </span>
-          <span className={metricHelpClass}>Pure cash P&amp;L</span>
-        </div>
-      </div>
-
-      {/* Quiet online rail — a single hairline-divided line on the page canvas,
-          not a third bordered band. It names the day it shows, reports both
-          directions of flow, and only offers the register link when the owner
-          can actually open it. The whole line is the add-entry action, so it
-          carries a visible "+" and an action-bearing aria-label instead of
-          doubling as a dead status label. Below sm the register link drops to
-          its own line so a six-digit inflow cannot spill out of the button. */}
-      <div className="mt-3 border-t border-border pt-2">
-        <div className="flex flex-col gap-1.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-          <button
-            type="button"
-            onClick={onOpenOnlineEntry}
-            aria-label="Add online / bank entry"
-            className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-          >
-            <span className="inline-flex min-w-0 items-center gap-1 font-medium text-body-ink">
-              <Plus
-                aria-hidden="true"
-                className="size-3.5 shrink-0 text-primary"
-                strokeWidth={2}
-              />
-              {onlineRailLabel}
-            </span>
-            <span aria-hidden="true" className="text-muted-foreground">
-              ·
-            </span>
-            {onlineInflow > 0 || onlineOutflow > 0 ? (
-              <>
-                <span className="num-tabular shrink-0 font-medium text-income">
-                  In {formatINR(onlineInflow)}
-                </span>
-                <span aria-hidden="true" className="text-muted-foreground">
-                  ·
-                </span>
-                <span
-                  className={cn(
-                    "num-tabular shrink-0 font-medium",
-                    onlineOutflow > 0 ? "text-expense" : "text-muted-foreground"
-                  )}
-                >
-                  Out {formatINR(onlineOutflow)}
-                </span>
-              </>
-            ) : (
-              <span className="font-medium text-muted-foreground">
-                No online entries yet — add one
-              </span>
-            )}
-          </button>
-
-          {onOpenRegister && (
-            <button
-              type="button"
-              onClick={onOpenRegister}
-              className="self-start whitespace-nowrap font-medium text-primary hover:underline hover:underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:self-auto sm:shrink-0"
-            >
-              View register →
-            </button>
-          )}
+          <span className={cn(metricHelpClass, "truncate")}>
+            {hasUpiActivity ? "Cash + UPI P&L" : "Pure cash P&L"}
+          </span>
         </div>
       </div>
     </section>

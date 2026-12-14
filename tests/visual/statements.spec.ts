@@ -223,25 +223,6 @@ test.describe("statements dark", () => {
     await expect(page).toHaveScreenshot("statement-empty-dark.png");
   });
 
-  test("desktop Bank / Online register", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await gotoStatements(page, "dark");
-
-    await page
-      .getByRole("group", { name: "Statement view" })
-      .getByRole("button", { name: "Bank / Online" })
-      .click();
-
-    await expect(
-      page.getByLabel("Search online register entries")
-    ).toBeVisible();
-    await scrollToTop(page);
-    await settle(page);
-    await parkMouse(page);
-
-    await expect(page).toHaveScreenshot("register-desktop-dark.png");
-  });
-
   test("desktop income channel split", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await gotoStatements(page, "dark");

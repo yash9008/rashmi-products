@@ -4,12 +4,7 @@ import * as React from "react";
 import { AlertCircle, ArrowRight } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
-import {
-  BankOnlineStatementView,
-  type BankOnlineHandlers,
-} from "@/components/BankOnlineStatementView";
 import { DayAuditSheet } from "@/components/DayAuditSheet";
-import { type LedgerViewMode } from "@/components/LedgerWorkspace";
 import { Button } from "@/components/ui/button";
 import {
   formatCompactRangeLabel,
@@ -19,7 +14,6 @@ import {
   formatMonthYear,
   formatShortDate,
   getDefaultEntryLabel,
-  getYearMonth,
   shiftYearMonth,
 } from "@/lib/format";
 import type {
@@ -46,8 +40,6 @@ import {
   type TableFilter,
 } from "@/components/statements/helpers";
 
-export type StatementTab = "statement" | "bank";
-
 interface MonthlyStatementViewProps {
   statement: MonthlyStatement;
   availableMonths: AvailableMonthSummary[];
@@ -57,39 +49,14 @@ interface MonthlyStatementViewProps {
   onOpenUdhari: () => void;
   daysByDate: Record<string, DayRecord>;
   udhariOrders: UdhariOrder[];
-  /** Controlled sub-tab so a caller can jump straight to the register. */
-  statementTab: StatementTab;
-  onStatementTabChange: (tab: StatementTab) => void;
   /** Mirrors the day-audit sheet's open state, so the page can guard its modals. */
   onModalOpenChange?: (open: boolean) => void;
-  /** Props the online register needs from the page. */
-  registerProps: BankOnlineRegisterProps;
   /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
   partyChannels?: Record<string, CustomerChannel>;
   /** Normalised Udhari customer keys — they resolve `Shop` by default. */
   udhariPartyKeys?: Set<string>;
   /** Persists one party's `Shop | Direct` channel (shared with Cashbook). */
   onSetPartyChannel?: (party: string, channel: CustomerChannel) => void;
-}
-
-/**
- * Everything the online register needs from the page: its store-backed data,
- * the day it is showing, and the shared ledger handlers.
- */
-export interface BankOnlineRegisterProps {
-  knownIncomeParties: string[];
-  knownExpenseLabels: string[];
-  incomeQuickPick: string[];
-  expenseQuickPick: string[];
-  pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
-  viewMode: LedgerViewMode;
-  onViewModeChange: (mode: LedgerViewMode) => void;
-  selectedDay: string | null;
-  onSelectDay: (date: string) => void;
-  onAddOnlineEntry: (targetDate?: string) => void;
-  /** The day the register resolves to — lets the page's day chip stay in sync. */
-  onResolveDay?: (date: string) => void;
-  handlers: BankOnlineHandlers;
 }
 
 const SCOPE_OPTIONS: Array<{ value: ChannelScope; label: string }> = [
@@ -107,23 +74,12 @@ export function MonthlyStatementView({
   onOpenUdhari,
   daysByDate,
   udhariOrders,
-  statementTab,
-  onStatementTabChange,
   onModalOpenChange,
-  registerProps,
   partyChannels,
   udhariPartyKeys,
   onSetPartyChannel,
 }: MonthlyStatementViewProps) {
-  // The register tab hides the scope switcher, so a scope carried in from the
-  // statement tab would print a "· Cash" letterhead and cash-only KPIs over a
-  // page that also carries the full Online / UPI appendix. The bank tab always
-  // reads as "all" — derived rather than reset in an effect, so the first
-  // painted frame is already right and no cascading render is needed. The
-  // appendix itself stays: this tab is where the UPI rows are printed.
-  const [statementTabScope, setScope] = React.useState<ChannelScope>("all");
-  const scope: ChannelScope =
-    statementTab === "bank" ? "all" : statementTabScope;
+  const [scope, setScope] = React.useState<ChannelScope>("all");
   // A filter only means something inside the period it was picked in: carried
   // across a month switch, an "Exceptions" chip can leave a table showing its
   // header and Month Total with no rows under them. The period is stored with
@@ -163,11 +119,6 @@ export function MonthlyStatementView({
   }, [statement.mode, statement.yearMonth, statement.startDate, statement.endDate]);
 
   const subtitle = React.useMemo(() => {
-    // Screen only (the print letterhead below keeps its own text): on the
-    // Bank / Online sub-tab this eyebrow names the register, not the statement.
-    if (statementTab === "bank") {
-      return `Online / UPI Register \u00b7 As of ${formatShortDate(statement.asOfDate)}`;
-    }
     if (statement.status === "custom") {
       const rangeDays = statement.days.length;
       return rangeDays === 1
@@ -179,7 +130,7 @@ export function MonthlyStatementView({
     }
     if (statement.status === "upcoming") return "Monthly Statement \u00b7 Upcoming";
     return "Monthly Statement \u00b7 Closed Month";
-  }, [statementTab, statement.status, statement.asOfDate, statement.days.length]);
+  }, [statement.status, statement.asOfDate, statement.days.length]);
 
   const fallbackMonth = React.useMemo(() => {
     const activeMonths = availableMonths.filter((m) => m.activeDaysCount > 0);
@@ -247,16 +198,6 @@ export function MonthlyStatementView({
   }, [statement]);
 
   const showAttentionStrip = attentionItems.length > 0;
-
-  // Jump to the month that owns the audited day and open the online register.
-  const handleOpenOnline = (date: string) => {
-    const yearMonth = getYearMonth(date);
-    if (statement.yearMonth !== yearMonth) {
-      onSelectMonth(yearMonth);
-    }
-    registerProps.onSelectDay(date);
-    onStatementTabChange("bank");
-  };
 
   const handleFilterExceptions = () => {
     setTableFilter("exceptions");
@@ -328,9 +269,9 @@ export function MonthlyStatementView({
   }, [auditDate, onModalOpenChange]);
 
   /* ---------------- Print-only online register appendix ---------------- */
-  // Every `mode: "upi"` entry inside the printed period, oldest first. The
-  // screen register is no-print, so this table is the only paper record of
-  // the individual online payments behind the aggregate net.
+  // Every `mode: "upi"` entry inside the printed period, oldest first. This
+  // table is the only paper record of the individual online payments behind
+  // the aggregate net.
   const printUpiRows = React.useMemo(() => {
     const rows: Array<{
       id: string;
@@ -366,8 +307,8 @@ export function MonthlyStatementView({
 
   return (
     <div className="flex flex-col gap-5 bg-background px-4 pt-4 pb-24 sm:px-6 sm:pt-5 sm:pb-6 print:bg-white print:px-0 print:py-0">
-      {/* Print-Only A4 Letterhead — always present so printing from the Bank
-          tab still yields the full statement, never a blank page. */}
+      {/* Print-Only A4 Letterhead — always present so a print always yields the
+          full statement. */}
       <div className="hidden border-b border-border pb-3 print:block">
         <div className="flex items-baseline justify-between gap-4">
           <div className="flex flex-col gap-0.5">
@@ -394,12 +335,11 @@ export function MonthlyStatementView({
         </div>
       </div>
 
-      {/* Title Row + Channel Scope Switcher + Statement sub-tab.
-          On a phone the month is already named above and inside the register
-          header, so below `sm` this drops the duplicate `h1` AND the card
-          chrome: a bordered 52px box whose only occupant was a pill pair read
-          as a band between the stepper and the net card. The pills stay grouped
-          on their own row. */}
+      {/* Title Row + Channel Scope Switcher.
+          On a phone the month is already named above, so below `sm` this drops
+          the duplicate `h1` AND the card chrome: a bordered 52px box whose only
+          occupant was a pill pair read as a band between the stepper and the net
+          card. The pills stay grouped on their own row. */}
       <div className="no-print flex flex-wrap items-center justify-between gap-2 sm:items-end sm:gap-3 sm:rounded-lg sm:border sm:border-border sm:bg-card sm:px-5 sm:py-4 sm:shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         {/* Below `sm` the visible h1 is dropped, so keep a real top-level
             heading for assistive tech rather than leaving the page h2-first. */}
@@ -419,113 +359,34 @@ export function MonthlyStatementView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
-          {/* Channel scope — only meaningful for the statement itself */}
-          {statementTab === "statement" && (
-            <div
-              role="group"
-              aria-label="Channel scope"
-              className="no-print inline-flex shrink-0 items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px] max-sm:flex max-sm:flex-1 max-sm:justify-center"
-            >
-              {SCOPE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => setScope(option.value)}
-                  aria-pressed={scope === option.value}
-                  className={cn(
-                    "rounded-md px-2 py-1 font-medium transition-colors max-sm:flex-1 max-sm:whitespace-nowrap",
-                    scope === option.value
-                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Statement | Bank / Online — one pill idiom, same as the scope chips */}
+          {/* Channel scope — All / Cash / Online / UPI for the statement itself */}
           <div
             role="group"
-            aria-label="Statement view"
+            aria-label="Channel scope"
             className="no-print inline-flex shrink-0 items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px] max-sm:flex max-sm:flex-1 max-sm:justify-center"
           >
-            {(
-              [
-                { value: "statement", label: "Statement" },
-                { value: "bank", label: "Bank / Online" },
-              ] as const
-            ).map((tab) => (
+            {SCOPE_OPTIONS.map((option) => (
               <button
-                key={tab.value}
+                key={option.value}
                 type="button"
-                onClick={() => onStatementTabChange(tab.value)}
-                aria-pressed={statementTab === tab.value}
+                onClick={() => setScope(option.value)}
+                aria-pressed={scope === option.value}
                 className={cn(
                   "rounded-md px-2 py-1 font-medium transition-colors max-sm:flex-1 max-sm:whitespace-nowrap",
-                  statementTab === tab.value
+                  scope === option.value
                     ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                {tab.label}
+                {option.label}
               </button>
             ))}
           </div>
         </div>
       </div>
 
-      {/* A custom range spans days, not months — the register would silently
-          under-count, so say so plainly instead of showing partial numbers. */}
-      {statementTab === "bank" && statement.mode === "custom" && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <span className="text-body-ink">
-            The Bank / Online register covers whole months. Switch to a monthly
-            period to review online entries.
-          </span>
-          <button
-            type="button"
-            onClick={() => onStatementTabChange("statement")}
-            className="shrink-0 rounded-md px-2 py-1 font-medium text-primary transition-colors hover:text-primary/80"
-          >
-            Show statement →
-          </button>
-        </div>
-      )}
-
-      {statementTab === "bank" && statement.mode === "monthly" && statement.yearMonth && (
-        <BankOnlineStatementView
-          yearMonth={statement.yearMonth}
-          asOfDate={statement.asOfDate}
-          todayISO={todayISO}
-          daysByDate={daysByDate}
-          knownIncomeParties={registerProps.knownIncomeParties}
-          knownExpenseLabels={registerProps.knownExpenseLabels}
-          incomeQuickPick={registerProps.incomeQuickPick}
-          expenseQuickPick={registerProps.expenseQuickPick}
-          udhariOrders={udhariOrders}
-          pendingUdhariByCustomer={registerProps.pendingUdhariByCustomer}
-          viewMode={registerProps.viewMode}
-          onViewModeChange={registerProps.onViewModeChange}
-          selectedDay={registerProps.selectedDay}
-          onSelectDay={registerProps.onSelectDay}
-          onAddOnlineEntry={registerProps.onAddOnlineEntry}
-          onResolveDay={registerProps.onResolveDay}
-          monthEarnedProfit={statement.earnedProfit}
-          monthCashNet={statement.cashNet}
-          handlers={registerProps.handlers}
-        />
-      )}
-
-      {/* The statement subtree stays mounted so printing always produces the
-          full letterhead and body — it is only hidden on screen. */}
-      <div
-        className={cn(
-          "flex flex-col gap-5",
-          statementTab === "bank" && "hidden print:flex"
-        )}
-      >
+      {/* Vertical stack of the statement body — the same subtree prints. */}
+      <div className="flex flex-col gap-5">
       <StatementKpiStrip
         statement={statement}
         scope={scope}
@@ -673,14 +534,12 @@ export function MonthlyStatementView({
         onAuditDate={setAuditDate}
       />
 
-      {/* Print-only online register appendix — the screen register is no-print,
-          so on paper the owner would otherwise get only the aggregate
-          "Bank / UPI net" and could not reconstruct a specific supplier
-          payment. The Bank tab always prints it: the scope switcher is
-          screen-only, so a leftover "Cash" scope must not strip the very rows
-          the owner came to this tab to print. On the Statement tab a
-          Cash-scoped sheet stays cash-only by design. */}
-      {(scope !== "cash" || statementTab === "bank") && (
+      {/* Print-only online register appendix — on paper the owner would
+          otherwise get only the aggregate "Bank / UPI net" and could not
+          reconstruct a specific supplier payment. It prints whenever the sheet
+          carries online figures (All or Online / UPI scope); a Cash-scoped sheet
+          stays cash-only by design. */}
+      {scope !== "cash" && (
         <div className="hidden border-t border-border pt-4 print:block">
           <div className="print-avoid-break">
             <div className="flex items-baseline justify-between gap-3 pb-1">
@@ -855,7 +714,6 @@ export function MonthlyStatementView({
         dayRecord={auditDate ? daysByDate[auditDate] ?? null : null}
         dayUdhariOrders={auditOrders}
         onOpenInCashbook={onInspectDate}
-        onOpenInOnline={handleOpenOnline}
       />
     </div>
   );
