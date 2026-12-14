@@ -11,10 +11,7 @@ import {
   type LedgerViewMode,
 } from "@/components/LedgerWorkspace";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  MonthlyStatementView,
-  type StatementTab,
-} from "@/components/MonthlyStatementView";
+import { MonthlyStatementView } from "@/components/MonthlyStatementView";
 import { OnlineEntrySheet } from "@/components/OnlineEntrySheet";
 import { PinGate } from "@/components/PinGate";
 import { ReconcileSheet } from "@/components/ReconcileSheet";
@@ -175,8 +172,6 @@ export default function DailyCashTallyPage() {
   const [onlineEntryTargetDate, setOnlineEntryTargetDate] = React.useState<
     string | null
   >(null);
-  const [statementTab, setStatementTab] =
-    React.useState<StatementTab>("statement");
   // Sheets rendered inside a view own their own open state; they report it up
   // so a global Alt shortcut cannot switch the view behind them.
   const [statementModalOpen, setStatementModalOpen] = React.useState(false);
@@ -1271,12 +1266,9 @@ export default function DailyCashTallyPage() {
       ]
     );
 
-    // Name the screen that actually shows the row: a UPI entry lives in the
-    // Bank / Online register, so "cashbook" would send the operator to an empty
-    // cash ledger.
-    const removedDestination =
-      removed.mode === "upi" ? "Bank / Online" : "cashbook";
-    toast(linkedPayment ? `Udhari payment & ${removedDestination} entry removed` : "Entry removed", {
+    // The unified Cashbook shows both Cash and UPI rows, so every linked
+    // entry — whatever its mode — is found in the same ledger.
+    toast(linkedPayment ? "Udhari payment & Cashbook entry removed" : "Entry removed", {
       description:
         removed.party || getDefaultEntryLabel(removed.type, removed.mode),
       action: {
@@ -1703,14 +1695,11 @@ export default function DailyCashTallyPage() {
       ]
     );
 
-    // Name the screen that actually shows the entry: a UPI settlement files to
-    // the Bank / Online register, and the Cashbook filters cash rows only — so
-    // claiming "Cashbook" would send the operator looking at nothing and
-    // re-entering the receipt.
-    const destination =
-      mode === "upi" ? "Statements → Bank / Online" : "Cashbook";
+    // The unified Cashbook files both Cash and UPI settlements, so the toast
+    // names the one ledger that always shows the row (UPI rows carry their
+    // own badge there).
     toast.success(
-      `Payment recorded & added to ${formatShortDate(date)} ${destination}`
+      `Payment recorded & added to ${formatShortDate(date)} Cashbook`
     );
   };
 
@@ -1771,11 +1760,9 @@ export default function DailyCashTallyPage() {
       ]
     );
 
-    // Name the screen that actually shows the row, exactly as the settlement
-    // toast does: a UPI payment files to Bank / Online, not the cashbook.
-    const removedDestination =
-      removedPayment.mode === "upi" ? "Bank / Online" : "Cashbook";
-    toast(`Udhari payment removed from Khata & ${removedDestination}`, {
+    // The unified Cashbook shows both Cash and UPI rows, exactly as the
+    // settlement toast claims — no mode-based destination needed.
+    toast(`Udhari payment removed from Khata & Cashbook`, {
       description: removedPayment.customer,
       action: {
         label: "Undo",
@@ -2302,7 +2289,6 @@ export default function DailyCashTallyPage() {
       <div className="flex min-w-0 flex-1 flex-col pb-24 md:pb-0 lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible print:pb-0">
         <TopBar
           activeView={activeView}
-          statementIsRegister={activeView === "statements" && statementTab === "bank"}
           statementIsEmpty={activeStatement.activeDaysCount === 0}
           selectedDate={selectedDate}
           todayISO={todayISO}
@@ -2336,8 +2322,6 @@ export default function DailyCashTallyPage() {
           onSelectCustomRange={handleSelectCustomRange}
           onExportStatementCSV={handleExportStatementCSV}
           onOpenOnlineEntry={() => openOnlineEntry()}
-          canPrint={statementTab !== "bank"}
-          canExportCSV={statementTab !== "bank"}
         />
 
         {!hydrated ? (
@@ -2355,28 +2339,18 @@ export default function DailyCashTallyPage() {
               todayISO={todayISO}
               cashBoxMode={store.cashBoxMode}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
-              onOpenOnlineEntry={() => openOnlineEntry()}
-              onOpenRegister={() => {
-                // "View register" must land on the month the Cashbook is
-                // showing, with the register's day set to that same day.
-                setStatementTab("bank");
-                setStatementMode("monthly");
-                setStatementMonth(getYearMonth(selectedDate));
-                setOnlineEntryTargetDate(selectedDate);
-                setActiveView("statements");
-              }}
               viewModeSlot={ledgerViewToggle}
             />
             <LedgerWorkspace
               key="daily-cash"
-              fixedMode="cash"
+              selectedDate={selectedDate}
               viewMode={ledgerViewMode}
               onViewModeChange={setLedgerViewMode}
               entries={currentDay.entries}
               search={search}
               onClearSearch={() => setSearch("")}
-              totalIncome={currentSummary.cashIncome}
-              totalExpenses={currentSummary.cashExpenses}
+              totalIncome={currentSummary.totalIncome}
+              totalExpenses={currentSummary.totalExpenses}
               incomeSuggestions={store.knownIncomeParties}
               expenseSuggestions={store.knownExpenseLabels}
               incomeQuickPick={DEFAULT_INCOME_PARTIES.slice(0, 4)}
@@ -2441,33 +2415,6 @@ export default function DailyCashTallyPage() {
               onSetPartyChannel={handleSetPartyChannel}
               daysByDate={store.days}
               udhariOrders={store.udhariOrders}
-              statementTab={statementTab}
-              onStatementTabChange={setStatementTab}
-              registerProps={{
-                knownIncomeParties: store.knownIncomeParties,
-                knownExpenseLabels: store.knownExpenseLabels,
-                // The register's income composer stays unnamed on purpose —
-                // walk-in UPI income has no shop behind it, and the recurring
-                // shops (Anand Sweets, Suruchi, Hanuman Corner) pay in cash.
-                incomeQuickPick: [],
-                expenseQuickPick: DEFAULT_EXPENSE_LABELS.slice(0, 4),
-                pendingUdhariByCustomer,
-                viewMode: ledgerViewMode,
-                onViewModeChange: setLedgerViewMode,
-                selectedDay: onlineEntryTargetDate,
-                onSelectDay: handleSelectOnlineDay,
-                onResolveDay: handleSelectOnlineDay,
-                onAddOnlineEntry: openOnlineEntry,
-                handlers: {
-                  onAddEntry: handleAddEntry,
-                  onUpdateEntry: handleUpdateEntry,
-                  onDeleteEntry: handleDeleteEntry,
-                  onOpenUdhariDrawer: (cust) =>
-                    openUdhariDrawer(cust, onlineEntryTargetDate ?? undefined),
-                  onDeleteUdhariOrder: handleDeleteUdhariOrder,
-                  onOpenCustomerUdhari: openCustomerUdhari,
-                },
-              }}
             />
           </main>
         )}

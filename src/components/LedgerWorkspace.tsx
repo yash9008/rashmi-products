@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatINR, getDefaultEntryLabel } from "@/lib/format";
-import { groupLedgerEntries } from "@/lib/ledger-groups";
+import { groupLedgerEntries, normalizeLedgerPartyAndMode } from "@/lib/ledger-groups";
 import {
   CHANNEL_LABELS,
   isSyntheticWalkInParty,
@@ -87,10 +87,10 @@ export interface PartyChannelControls {
 /**
  * One channel map for every ledger on screen.
  *
- * Channel state travels through context rather than props because the
- * Bank / Online register mounts this workspace from a module that does not own
- * the store; a single provider in the page keeps the Cashbook, the register,
- * Udhari and Statements reading the same overrides.
+ * Channel state travels through context rather than props because other
+ * modules (Udhari sheets, Statements surfaces) mount this workspace without
+ * owning the store; a single provider in the page keeps the Cashbook, Udhari
+ * and Statements reading the same overrides.
  */
 export const PartyChannelContext = React.createContext<PartyChannelControls>(
   {}
@@ -142,6 +142,69 @@ export function ChannelToggle({
         {CHANNEL_LABELS.direct}
       </ToggleGroupItem>
     </ToggleGroup>
+  );
+}
+
+/**
+ * Compact `Cash | UPI` segmented control, matching `ChannelToggle`'s visual
+ * spec exactly (`--muted` track, `p-0.5`, `--radius-sm` items, `h-6`,
+ * `text-[11px]`) so a mixed ledger's two toggles read as one control family.
+ */
+export function PaymentModeToggle({
+  mode,
+  onChange,
+  ariaLabel = "Payment mode",
+  className,
+}: {
+  mode: PaymentMode;
+  onChange: (next: PaymentMode) => void;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  return (
+    <ToggleGroup
+      value={[mode]}
+      onValueChange={(vals) => {
+        const next = vals[vals.length - 1];
+        if (next === "cash" || next === "upi") onChange(next);
+      }}
+      spacing={0}
+      className={cn(
+        "shrink-0 rounded-md bg-muted p-0.5 dark:bg-background",
+        className
+      )}
+      aria-label={ariaLabel}
+    >
+      <ToggleGroupItem
+        value="cash"
+        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+      >
+        Cash
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="upi"
+        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+      >
+        UPI
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
+/**
+ * The one `UPI` marker in a mixed ledger. Cash rows stay clean, so this badge
+ * is meaningful: it says the row moved no notes in or out of the pouch.
+ */
+function UpiBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full border border-primary-soft-border bg-primary-soft px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-primary",
+        className
+      )}
+    >
+      UPI
+    </span>
   );
 }
 
@@ -503,36 +566,6 @@ function QuickAddComposer({
             )}
           </div>
 
-          {!fixedMode && (
-            <div className="flex shrink-0 items-center border-l border-border px-1.5">
-              <ToggleGroup
-                value={[mode]}
-                onValueChange={(vals) => {
-                  const next = vals[vals.length - 1];
-                  if (next === "cash" || next === "upi") {
-                    setMode(next);
-                  }
-                }}
-                spacing={0}
-                className="rounded-md bg-muted p-0.5 dark:bg-background"
-                aria-label="Payment mode"
-              >
-                <ToggleGroupItem
-                  value="cash"
-                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-                >
-                  Cash
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="upi"
-                  className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-                >
-                  UPI
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </div>
-          )}
-
           {/* Amount input with hairline left divider. The `₹` rides inside a
               right-aligned group with the digits (same treatment as the online
               sheet): pinned at `left-2.5` it stranded the symbol ~100px from the
@@ -599,22 +632,37 @@ function QuickAddComposer({
           </button>
         </div>
 
-        {/* Channel — income only. It follows the typed party (so a repeat shop
-            needs zero clicks) and a tap saves an override with the entry. */}
-        {isIncome && (
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
-              Channel
-            </span>
-            <ChannelToggle
-              channel={effectiveChannel}
-              onChange={setChannelOverride}
-              ariaLabel="Income channel"
-            />
-            {channelOverride && channelOverride !== resolvedChannel && (
-              <span className="truncate text-[10px] text-muted-foreground">
-                Saved on Add
-              </span>
+        {/* Secondary action row — payment mode and (income only) channel. Both
+            segmented controls share one wrapping row, so at 375px they drop
+            under each other instead of squeezing the Party / Amount inputs in
+            the bar above. A mixed ledger therefore never crams `Cash | UPI`
+            into the compound bar itself. */}
+        {(!fixedMode || isIncome) && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            {!fixedMode && (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
+                  Mode
+                </span>
+                <PaymentModeToggle mode={mode} onChange={setMode} />
+              </div>
+            )}
+            {isIncome && (
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
+                  Channel
+                </span>
+                <ChannelToggle
+                  channel={effectiveChannel}
+                  onChange={setChannelOverride}
+                  ariaLabel="Income channel"
+                />
+                {channelOverride && channelOverride !== resolvedChannel && (
+                  <span className="truncate text-[10px] text-muted-foreground">
+                    Saved on Add
+                  </span>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -693,6 +741,11 @@ interface LedgerWorkspaceProps {
   entries: LedgerEntry[];
   fixedMode?: PaymentMode;
   /**
+   * The day this ledger is showing. Switching dates resets the `All | Cash | UPI`
+   * filter, so a stale channel filter never silently hides the new day's rows.
+   */
+  selectedDate?: string;
+  /**
    * Adds the page gutter (`px-4 sm:px-6`) around the sheet. A host that already
    * owns that gutter — the online register's page — opts out, so its caption,
    * chips and the ledger all share one left edge.
@@ -737,6 +790,7 @@ interface LedgerWorkspaceProps {
 export function LedgerWorkspace({
   entries,
   fixedMode,
+  selectedDate,
   inset = true,
   viewMode,
   onViewModeChange,
@@ -761,7 +815,29 @@ export function LedgerWorkspace({
   onOpenCustomerUdhari,
 }: LedgerWorkspaceProps) {
   const [mobileColumn, setMobileColumn] = React.useState<MobileColumnTab>("income");
-  const [modeFilter, setModeFilter] = React.useState<ModeFilter>("all");
+  // The channel filter belongs to the day it was chosen on: switching dates
+  // derives back to `all` instead of leaving a stale `Cash` filter hiding the
+  // new day's UPI rows. Derived rather than synced through an effect, so a
+  // date change never paints a frame with the previous day's filter.
+  const [modeFilterByDay, setModeFilterByDay] = React.useState<{
+    date?: string;
+    filter: ModeFilter;
+  }>(() => ({ date: selectedDate, filter: "all" }));
+  const modeFilter: ModeFilter =
+    modeFilterByDay.date === selectedDate ? modeFilterByDay.filter : "all";
+  if (modeFilterByDay.date !== selectedDate && modeFilterByDay.filter !== "all") {
+    // Round-trip guard: landing on any other day discards the stored filter
+    // during render (React's adjust-state pattern — no effect, no painted
+    // frame), so returning to the filter's original day can never resurrect
+    // a stale `Cash` scope that silently hides that day's UPI rows.
+    setModeFilterByDay({ date: selectedDate, filter: "all" });
+  }
+  const setModeFilter = React.useCallback(
+    (next: ModeFilter) => {
+      setModeFilterByDay({ date: selectedDate, filter: next });
+    },
+    [selectedDate]
+  );
   const [typeFilter, setTypeFilter] = React.useState<TypeFilter>("all");
   const [tableAddType, setTableAddType] = React.useState<EntryType>("income");
 
@@ -999,34 +1075,56 @@ export function LedgerWorkspace({
     hideHeaderOnMobile = false
   ) => {
     const isIncome = type === "income";
-    const columnHeading =
-      fixedMode === "cash"
+    // The heading names the channel only when the ledger is scoped to one: in
+    // `All` mode the row badge and the footer breakdown carry that job, so the
+    // column title stays the plain rojmel word.
+    const cashScoped =
+      fixedMode === "cash" || (!fixedMode && modeFilter === "cash");
+    const upiScoped =
+      fixedMode === "upi" || (!fixedMode && modeFilter === "upi");
+    const columnHeading = cashScoped
+      ? isIncome
+        ? "Cash Income"
+        : "Cash Expenses"
+      : upiScoped
         ? isIncome
-          ? "Cash Income"
-          : "Cash Expenses"
-        : fixedMode === "upi"
-          ? isIncome
-            ? "UPI Income"
-            : "UPI Expenses"
-          : isIncome
-            ? "Income"
-            : "Expenses";
-    const columnMarathi =
-      fixedMode === "cash"
+          ? "UPI Income"
+          : "UPI Expenses"
+        : isIncome
+          ? "Income"
+          : "Expenses";
+    const columnMarathi = cashScoped
+      ? isIncome
+        ? "रोख जमा"
+        : "रोख खर्च"
+      : upiScoped
         ? isIncome
-          ? "रोख जमा"
-          : "रोख खर्च"
-        : fixedMode === "upi"
-          ? isIncome
-            ? "UPI जमा"
-            : "UPI खर्च"
-          : isIncome
-            ? "जमा"
-            : "नावे";
+          ? "UPI जमा"
+          : "UPI खर्च"
+        : isIncome
+          ? "जमा"
+          : "नावे";
     const hasFilter =
       search.trim().length > 0 || (!fixedMode && modeFilter !== "all");
 
-    const columnGroups = groupLedgerEntries(columnEntries);
+    // Same-party Cash and UPI rows stay apart: ₹500 cash and ₹375 UPI from one
+    // shop are two pouches' worth of arithmetic, never one ₹875 row.
+    const columnGroups = fixedMode
+      ? groupLedgerEntries(columnEntries)
+      : groupLedgerEntries(columnEntries, normalizeLedgerPartyAndMode);
+
+    // In `All` mode the footer still spells out how much of the column moved
+    // through the pouch versus the phone.
+    const columnModeSplit = (() => {
+      let cashPaise = 0;
+      let upiPaise = 0;
+      for (const entry of columnEntries) {
+        const paise = toPaise(entry.amount);
+        if (entry.mode === "upi") upiPaise += paise;
+        else cashPaise += paise;
+      }
+      return { cash: cashPaise / 100, upi: upiPaise / 100 };
+    })();
 
     // Presentation-only day split for the income column: exact paise, derived
     // from each row's party, never written back to accounting.
@@ -1182,14 +1280,7 @@ export function LedgerWorkspace({
                   Udhari
                 </Badge>
               )}
-              {!fixedMode && entry.mode === "upi" && (
-                <Badge
-                  variant="outline"
-                  className="text-[11px] font-normal text-muted-foreground"
-                >
-                  UPI
-                </Badge>
-              )}
+              {!fixedMode && entry.mode === "upi" && <UpiBadge />}
             </div>
             {entry.note && (
               <span className="truncate text-xs text-muted-foreground">
@@ -1371,6 +1462,9 @@ export function LedgerWorkspace({
                         <span className="truncate font-normal text-foreground">
                           {group.displayName}
                         </span>
+                        {!fixedMode && group.entries[0].mode === "upi" && (
+                          <UpiBadge />
+                        )}
                         <Badge
                           variant="secondary"
                           className="num-tabular border-transparent bg-muted text-[11px] font-normal text-muted-foreground"
@@ -1402,23 +1496,35 @@ export function LedgerWorkspace({
         </div>
 
         {/* Rojmel column totals footer (matching Devanagari label + exact pr-5 right edge) */}
-        <div className="mt-auto flex items-baseline justify-between border-t border-border bg-surface-warm px-4 py-2.5 sm:px-5">
+        <div className="mt-auto flex items-baseline justify-between gap-3 border-t border-border bg-surface-warm px-4 py-2.5 sm:px-5">
           <span className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
             Total <span className="marathi-cue">{columnMarathi}</span>
           </span>
-          <CurrencyAmount
-            value={columnTotal}
-            className={cn(
-              "text-sm font-semibold",
-              isIncome
-                ? columnTotal > 0
-                  ? "text-income"
-                  : "text-muted-foreground"
-                : columnTotal > 0
-                  ? "text-expense"
-                  : "text-muted-foreground"
-            )}
-          />
+          <span className="flex flex-col items-end gap-0.5">
+            <CurrencyAmount
+              value={columnTotal}
+              className={cn(
+                "text-sm font-semibold",
+                isIncome
+                  ? columnTotal > 0
+                    ? "text-income"
+                    : "text-muted-foreground"
+                  : columnTotal > 0
+                    ? "text-expense"
+                    : "text-muted-foreground"
+              )}
+            />
+            {/* `All` mode mixes both channels in one column, so the footer says
+                which part of the total the pouch actually held. */}
+            {!fixedMode &&
+              modeFilter === "all" &&
+              columnModeSplit.upi > 0 && (
+                <span className="num-tabular text-[10px] text-muted-foreground">
+                  Cash {formatINR(columnModeSplit.cash)} · UPI{" "}
+                  {formatINR(columnModeSplit.upi)}
+                </span>
+              )}
+          </span>
         </div>
       </section>
     );
@@ -1432,15 +1538,17 @@ export function LedgerWorkspace({
   };
 
   // Table rows roll up per entry type so an income "Ramesh" never merges with
-  // an expense "Ramesh" in the same dual-column sheet.
+  // an expense "Ramesh" in the same dual-column sheet; a mixed ledger adds the
+  // payment mode to the key for the same reason (Cash vs UPI stay separate).
   const tableGroups = React.useMemo(
     () =>
-      groupLedgerEntries(visibleEntries, (entry) =>
-        entry.party.trim()
+      groupLedgerEntries(visibleEntries, (entry) => {
+        if (!entry.party.trim()) return "";
+        return fixedMode
           ? `${entry.type}:${entry.party.trim().toLowerCase()}`
-          : ""
-      ),
-    [visibleEntries]
+          : `${entry.type}:${normalizeLedgerPartyAndMode(entry)}`;
+      }),
+    [visibleEntries, fixedMode]
   );
 
   const renderTableEntryRow = (entry: LedgerEntry, nested = false) => {
@@ -1578,9 +1686,11 @@ export function LedgerWorkspace({
 
         {!fixedMode && (
           <TableCell>
-            <span className="text-xs text-muted-foreground">
-              {entry.mode === "upi" ? "UPI" : "Cash"}
-            </span>
+            {entry.mode === "upi" ? (
+              <UpiBadge />
+            ) : (
+              <span className="text-xs text-muted-foreground">Cash</span>
+            )}
           </TableCell>
         )}
 
@@ -1787,6 +1897,55 @@ export function LedgerWorkspace({
             </button>
           </div>
         </div>
+
+        {/* Channel scope for the mixed ledger. `Cash` is the reconciliation
+            view: it shows exactly the rows that moved notes in or out of the
+            pouch, so the day's cash rows can be ticked off one by one. */}
+        {!fixedMode && viewMode === "split" && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2 sm:px-5">
+            <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
+              Show
+            </span>
+            <ToggleGroup
+              value={[modeFilter]}
+              onValueChange={(vals) => {
+                const next = vals[vals.length - 1];
+                if (next === "all" || next === "cash" || next === "upi") {
+                  setModeFilter(next);
+                }
+              }}
+              spacing={0}
+              className="rounded-md bg-muted p-0.5 dark:bg-background"
+              aria-label="Filter by payment mode"
+            >
+              <ToggleGroupItem
+                value="all"
+                className="h-6 rounded-sm border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+              >
+                All
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="cash"
+                className="h-6 rounded-sm border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+              >
+                Cash
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="upi"
+                className="h-6 rounded-sm border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+              >
+                UPI
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <span className="num-tabular text-[10px] text-muted-foreground">
+              {modeFilter === "cash"
+                ? "Physical cash rows = the pouch"
+                : modeFilter === "upi"
+                  ? "Online / UPI rows only"
+                  : "Cash + UPI together"}
+            </span>
+          </div>
+        )}
 
         {/* Search clear banner (when searching in Split mode) */}
         {viewMode === "split" && search && (
@@ -2076,9 +2235,13 @@ export function LedgerWorkspace({
 
                             {!fixedMode && (
                               <TableCell>
-                                <span className="text-xs text-muted-foreground">
-                                  {modeLabel}
-                                </span>
+                                {modeLabel === "UPI" ? (
+                                  <UpiBadge />
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">
+                                    {modeLabel}
+                                  </span>
+                                )}
                               </TableCell>
                             )}
 

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowRight, Landmark, Receipt } from "lucide-react";
+import { ArrowRight, Receipt } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Button } from "@/components/ui/button";
@@ -27,7 +27,6 @@ interface DayAuditSheetProps {
   dayRecord: DayRecord | null;
   dayUdhariOrders: UdhariOrder[];
   onOpenInCashbook: (date: string) => void;
-  onOpenInOnline: (date: string) => void;
 }
 function depositTargetLabel(summary: DaySummary): string {
   switch (summary.cashDepositedTarget) {
@@ -100,7 +99,6 @@ export function DayAuditSheet({
   dayRecord,
   dayUdhariOrders,
   onOpenInCashbook,
-  onOpenInOnline,
 }: DayAuditSheetProps) {
   const summary = daySummary;
   const entries = React.useMemo(() => dayRecord?.entries ?? [], [dayRecord]);
@@ -116,8 +114,6 @@ export function DayAuditSheet({
 
   if (!summary) return null;
 
-  const hasUpiEntries =
-    summary.upiIncomeCount > 0 || summary.upiExpenseCount > 0;
   const hasCashAdded = summary.cashAdded > 0;
   const hasCashDeposited = summary.cashDeposited > 0;
   const hasVariance =
@@ -127,11 +123,6 @@ export function DayAuditSheet({
   const handleOpenCashbook = () => {
     onOpenChange(false);
     onOpenInCashbook(summary.date);
-  };
-
-  const handleOpenOnline = () => {
-    onOpenChange(false);
-    onOpenInOnline(summary.date);
   };
 
   return (
@@ -380,34 +371,15 @@ export function DayAuditSheet({
         </div>
 
         <div className="flex flex-col gap-2 border-t border-border bg-surface-warm px-5 py-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-              className="h-8 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
-            >
-              Close
-            </Button>
-
-            {hasUpiEntries && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleOpenOnline}
-                className="h-8 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
-              >
-                <Landmark
-                  data-icon="inline-start"
-                  strokeWidth={1.6}
-                  className="text-muted-foreground"
-                />
-                <span>Open Bank / Online</span>
-              </Button>
-            )}
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            className="h-8 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
+          >
+            Close
+          </Button>
 
           <Button
             type="button"

@@ -73,9 +73,6 @@ interface TopBarProps {
   onSelectCustomRange: (startDate: string, endDate: string) => void;
   onExportStatementCSV?: () => void;
   onOpenOnlineEntry: () => void;
-  /** True when the Statements view shows the Bank / Online register sub-tab
-   * (screen subtitle only — the print letterhead is unaffected). */
-  statementIsRegister?: boolean;
   /** True when the statement period has zero recorded days — Print/CSV stay
    *  rendered (no layout shift) but muted and inert. */
   statementIsEmpty?: boolean;
@@ -116,7 +113,6 @@ export function TopBar({
   onExportStatementCSV,
   onOpenOnlineEntry,
   canPrint = true,
-  statementIsRegister = false,
   statementIsEmpty = false,
   canExportCSV = true,
 }: TopBarProps) {
@@ -522,9 +518,7 @@ export function TopBar({
               </span>
               <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
                 <span className="sm:hidden">Statements</span>
-                <span className="hidden sm:inline">
-                  {statementIsRegister ? "Online / UPI Register" : "Financial Statements"}
-                </span>
+                <span className="hidden sm:inline">Financial Statements</span>
               </span>
               {/* The pill is the first thing to give way on a phone: with three
                   shrink-0 neighbours the 13px title had ~50px and truncated to
@@ -742,13 +736,11 @@ export function TopBar({
             </button>
           )}
 
-        {/* Online entry — one tap from any screen. The only content-creating
-            action in the bar, so it wears the primary tint (never another grey
-            outline glyph) and keeps a 40px hit box. On Daily below 380px it
-            steps aside so the date stepper keeps its room — the Cashbook rail
-            still carries the entry there. On Statements / Udhari there is no
-            such rail, so the chip stays (icon-only) all the way down to 320px:
-            `Alt+2` cannot be the only way in on a phone. */}
+        {/* Online entry — one tap from Udhari / Statements. The Daily Cashbook
+            now logs Cash and UPI inline in its own composer, so this chip is
+            hidden there (it would be a second, competing entry point) and stays
+            a primary-tinted, 40px target on the two views that have no
+            composer. `Alt+2` still opens the sheet everywhere. */}
         <Button
           type="button"
           variant="outline"
@@ -759,9 +751,7 @@ export function TopBar({
           className={cn(
             "h-10 shrink-0 items-center justify-center gap-1 rounded-lg border-primary-soft-border bg-primary-soft px-1.5 text-xs font-semibold text-primary hover:bg-primary-soft hover:text-primary",
             "sm:gap-1.5 sm:px-2.5",
-            activeView === "daily"
-              ? "hidden min-[380px]:inline-flex"
-              : "inline-flex"
+            activeView === "daily" ? "hidden" : "inline-flex"
           )}
         >
           {/* An inline "+" at every width. A landmark glyph alone reads as the
