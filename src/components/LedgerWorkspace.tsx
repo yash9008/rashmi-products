@@ -452,7 +452,7 @@ function QuickAddComposer({
   return (
     <>
       <div className="border-b border-border bg-surface-warm px-4 py-3 sm:px-5">
-      <div className="flex flex-col gap-2">
+      <div className="@container flex flex-col gap-2">
         {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | Zoho Blue Add) */}
         <div
           className={cn(
@@ -629,15 +629,19 @@ function QuickAddComposer({
             need ~345px, so the pills still take a second line; that is honest
             geometry, not a regression this row can fix on its own.)
 
-            At `lg` (1024–1279) the column is ~330px wide: the income cluster
-            needs ~345px and wraps `+ Note` / `+ Udhari` onto a second line
-            (28 + 6 gap + 22.5 pill = 56.5px), while the expense row stays on
-            one 28px line. Both rows therefore reserve the wrapped height and
+            The income meta row needs ~351px of content width for both clusters
+            (`PaymentModeToggle` + divider + `ChannelToggle` + `+ Note` /
+            `+ Udhari`). Below that it wraps `+ Note` / `+ Udhari` onto a second
+            line (28 + 6 gap + 22.5 pill = 56.5px), while the expense row stays
+            on one 28px line. A composer container query reserves the wrapped
+            height only while the composer's content box is under 356px (real
+            margin over the measured 351px wrap threshold): both rows then
             top-align their first line, so the quick picks and the first entry
             rule sit on one Y across the two 50/50 columns instead of the income
-            list starting ~28px lower. From `xl` up both fit on one line and
-            the reservation is dropped. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:max-xl:min-h-[56.5px] lg:max-xl:items-start">
+            list starting ~28px lower. At 1080+ (and `xl+`) the composer is wider
+            than the threshold, both rows fit on one line, and no dead band is
+            reserved. Scoped to `lg` so the stacked mobile composer is untouched. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:@max-[356px]:min-h-[56.5px] lg:@max-[356px]:items-start">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
             {!fixedMode && <PaymentModeToggle mode={mode} onChange={setMode} />}
             {!fixedMode && isIncome && (

@@ -673,12 +673,13 @@ test.describe("cashbook desktop", () => {
       Math.abs(narrowComposerTops[0] - narrowComposerTops[1])
     ).toBeLessThanOrEqual(1);
 
-    // The composers' meta rows do NOT share a natural height at `lg`: the
-    // income row needs ~345px for both control clusters and wraps
+    // The composers' meta rows do NOT share a natural height at 1024: the
+    // income row needs ~351px for both control clusters and wraps
     // `+ Note` / `+ Udhari` onto a second line, while the expense row stays on
     // one. Without a reservation the income list starts ~28px lower and the two
-    // 50/50 columns' row rules never align. Assert the reservation holds and
-    // that both first-row rules sit on one Y.
+    // 50/50 columns' row rules never align. The composer container query
+    // reserves the wrapped height at 1024 and drops it once the composer is
+    // wide enough (checked across widths in the dedicated test below).
     const metaRows = await page.evaluate(() => {
       const visible = (label: string) =>
         [
@@ -725,6 +726,148 @@ test.describe("cashbook desktop", () => {
     await expect(page).toHaveScreenshot("cashbook-desktop-lg-dark.png", {
       maxDiffPixelRatio: 0,
     });
+  });
+
+  // The meta-row reservation is container-scoped: only while the composer box
+  // is under the measured wrap threshold (~351px, reserved under 356px). At
+  // 1024 both rows reserve the wrapped 56.5px; from 1080 up the income row fits
+  // on one line and the reservation (and its dead band) is gone. Both columns'
+  // first entry rule must share one Y at every width.
+  test("composer meta row reserves wrapped height only when the column is narrow", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    const readMetaRows = () =>
+      page.evaluate(() => {
+        const visible = (label: string) =>
+          [
+            ...document.querySelectorAll<HTMLElement>(
+              `section[aria-label="${label}"]`
+            ),
+          ].find((element) => element.getBoundingClientRect().height > 0)!;
+        const read = (section: HTMLElement) => {
+          const notePill = [...section.querySelectorAll("button")].find(
+            (button) => (button.textContent ?? "").trim() === "+ Note"
+          )!;
+          const row = notePill.parentElement!.parentElement as HTMLElement;
+          const firstRow = section.querySelector("ul > li") as HTMLElement | null;
+          return {
+            metaHeight: row.getBoundingClientRect().height,
+            metaTop: row.getBoundingClientRect().top,
+            firstRule: firstRow ? firstRow.getBoundingClientRect().top : null,
+          };
+        };
+        return {
+          income: read(visible("Income ledger column")),
+          expense: read(visible("Expenses ledger column")),
+        };
+      });
+
+    for (const width of [1024, 1120, 1200, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settle(page);
+      const rows = await readMetaRows();
+      expect(rows.income.firstRule).not.toBeNull();
+      expect(rows.expense.firstRule).not.toBeNull();
+      expect(
+        Math.abs(rows.income.firstRule! - rows.expense.firstRule!)
+      ).toBeLessThanOrEqual(0.5);
+      // At 1024 the income row wraps, so both reserve the 56.5px height.
+      if (width === 1024) {
+        expect(rows.income.metaHeight).toBeGreaterThan(50);
+      } else {
+        // 1120 / 1200 / 1440 all fit the meta row on one ~28px line.
+        expect(rows.income.metaHeight).toBeGreaterThan(20);
+        expect(rows.income.metaHeight).toBeLessThan(40);
+      }
+      expect(
+        Math.abs(rows.income.metaHeight - rows.expense.metaHeight)
+      ).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  // Hero footer geometry: at `lg` (1024–1279) the opening line spans both
+  // columns so `From 12 Dec` stays on it, and `Deposit →` rides row 2 beside
+  // the adjustment text — exactly two rows, never three. At `xl+` the opening
+  // and deposit link share one line with the adjustment below, unchanged.
+  test("hero footer stays two rows at lg and one line at xl", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    const readFooter = () =>
+      page.evaluate(() => {
+        const cards = [
+          ...document.querySelectorAll<HTMLElement>(".metric-card"),
+        ].filter((card) => card.getBoundingClientRect().height > 0);
+        const hero = cards.find((card) =>
+          (card.textContent ?? "").includes("Closing cash")
+        )!;
+        const footer = hero.lastElementChild as HTMLElement;
+        const grid = footer.querySelector(".grid") as HTMLElement;
+        const opening = grid.children[0] as HTMLElement;
+        const deposit = [...grid.children].find(
+          (child) => (child.textContent ?? "").trim() === "Deposit →"
+        ) as HTMLElement;
+        const adjustment = [...grid.children].find(
+          (child) => child !== opening && child !== deposit
+        ) as HTMLElement | undefined;
+        const rect = (element: HTMLElement) => element.getBoundingClientRect();
+        const gridStyle = getComputedStyle(grid);
+        const lineHeight =
+          parseFloat(gridStyle.lineHeight) ||
+          parseFloat(gridStyle.fontSize) * 1.33;
+        return {
+          gridHeight: rect(grid).height,
+          gridWidth: rect(grid).width,
+          lineHeight,
+          openingTop: rect(opening).top,
+          openingBottom: rect(opening).bottom,
+          openingLeft: rect(opening).left,
+          openingRight: rect(opening).right,
+          depositTop: rect(deposit).top,
+          depositBottom: rect(deposit).bottom,
+          depositLeft: rect(deposit).left,
+          depositRight: rect(deposit).right,
+          adjustmentTop: adjustment ? rect(adjustment).top : null,
+          adjustmentBottom: adjustment ? rect(adjustment).bottom : null,
+          adjustmentLeft: adjustment ? rect(adjustment).left : null,
+          adjustmentRight: adjustment ? rect(adjustment).right : null,
+          adjustmentText: adjustment?.textContent?.trim() ?? null,
+        };
+      });
+
+    const lg = await readFooter();
+    expect(lg.adjustmentTop).not.toBeNull();
+    expect(lg.adjustmentText).toMatch(/^Float \+₹[\d,]+ · Dep −₹[\d,]+$/);
+    // Opening line spans the full footer width and stays on ONE line.
+    expect(Math.abs(lg.openingLeft - lg.adjustmentLeft!)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lg.openingRight - lg.depositRight)).toBeLessThanOrEqual(1);
+    expect(lg.openingBottom - lg.openingTop).toBeLessThanOrEqual(
+      lg.lineHeight * 1.5
+    );
+    // Exactly two rows: opening on row 1, float/deposit side by side on row 2.
+    expect(lg.depositTop - lg.openingTop).toBeGreaterThan(8);
+    const depositCenter = (lg.depositTop + lg.depositBottom) / 2;
+    const adjustmentCenter = (lg.adjustmentTop! + lg.adjustmentBottom!) / 2;
+    expect(Math.abs(depositCenter - adjustmentCenter)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lg.depositTop - lg.adjustmentTop!)).toBeLessThanOrEqual(2);
+    expect(lg.depositLeft - lg.adjustmentRight!).toBeGreaterThanOrEqual(0);
+    // Two ~16px rows + 4px gap, well under 2.6 line-heights.
+    expect(lg.gridHeight).toBeLessThan(lg.lineHeight * 2.6);
+
+    // At 1440 the opening and deposit link share row 1, adjustment below.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settle(page);
+    const xl = await readFooter();
+    expect(xl.adjustmentTop).not.toBeNull();
+    expect(Math.abs(xl.openingTop - xl.depositTop)).toBeLessThanOrEqual(1);
+    expect(xl.adjustmentTop! - xl.openingTop).toBeGreaterThan(8);
+    expect(xl.openingRight).toBeLessThanOrEqual(xl.depositLeft);
+    expect(xl.gridHeight).toBeLessThan(xl.lineHeight * 2.6);
   });
 
   test("table view reserves the row action slot", async ({ page }) => {

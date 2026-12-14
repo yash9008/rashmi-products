@@ -609,11 +609,14 @@ export function CashMetricStrip({
             ) : (
               /* At `lg` the opening row is too narrow for the deposit link
                  beside it; a plain flex row wrapped it onto a line of its own.
-                 The footer is a two-column grid so the link rides the
-                 adjustment row at `lg` (float left, link right) and returns
-                 to the opening row at `xl+`, keeping the footer two rows. */
+                 The footer is a two-column grid: at `lg` the opening line spans
+                 both columns so `From 12 Dec` never wraps alone, and the link
+                 is pinned to column 2 of row 2 beside the adjustment text
+                 (float left, link right). At `xl+` the opening span returns to
+                 column 1 and the link returns to row 1 beside it, so the footer
+                 stays exactly two rows at every width. */
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 lg:max-xl:col-span-2">
                   <button
                     type="button"
                     onClick={() => onOpenReconcile("opening")}
@@ -634,7 +637,7 @@ export function CashMetricStrip({
                   onClick={() => onOpenReconcile("deposited")}
                   className={cn(
                     metricLinkClass,
-                    "justify-self-end lg:max-xl:row-start-2"
+                    "justify-self-end lg:max-xl:col-start-2 lg:max-xl:row-start-2"
                   )}
                 >
                   Deposit →
