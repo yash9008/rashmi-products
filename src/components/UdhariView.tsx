@@ -99,7 +99,9 @@ interface UdhariViewProps {
 function getCustomerInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  // One-word names read as a clean single-letter monogram; multi-word names
+  // keep the familiar two-initial mark.
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
   return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
@@ -761,12 +763,14 @@ export function UdhariView({
                     <li key={cust.key} className="snap-start">
                       <div
                         className={cn(
-                          "flex w-[142px] flex-col rounded-lg border transition-colors",
+                          "relative flex w-[152px] flex-col rounded-lg border transition-colors",
                           isSelected
                             ? "border-primary-soft-border bg-primary-soft"
                             : "border-border bg-card hover:border-muted-foreground/40 hover:bg-surface-warm"
                         )}
                       >
+                        {/* Full-card selection target; the channel tag below
+                            sits above it so it stays independently tappable. */}
                         <button
                           type="button"
                           onClick={() => {
@@ -775,11 +779,14 @@ export function UdhariView({
                             onSelectCustomer(cust.customer);
                           }}
                           aria-current={isSelected ? "true" : undefined}
-                          className="flex flex-col gap-1.5 px-2 pt-2 pb-1 text-left"
-                        >
+                          aria-label={`View ${cust.customer} khata`}
+                          className="absolute inset-0 z-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                        />
+                        <div className="pointer-events-none relative z-[1] flex flex-1 flex-col gap-1.5 px-2.5 pt-2.5 pb-2">
                           <span
+                            title={cust.customer}
                             className={cn(
-                              "block truncate text-[11px] leading-4",
+                              "block truncate text-xs leading-4",
                               isSelected
                                 ? "font-semibold text-foreground"
                                 : "font-medium text-body-ink"
@@ -787,11 +794,18 @@ export function UdhariView({
                           >
                             {cust.customer}
                           </span>
-                          <span className="flex items-baseline justify-between gap-2">
-                            <span className="text-[10px] leading-4 text-muted-foreground">
+                          <span className="num-tabular flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] leading-4 text-muted-foreground">
+                            <span className="whitespace-nowrap">
                               {cust.orderCount}{" "}
-                              {cust.orderCount === 1 ? "order" : "orders"}
+                              {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
+                              {formatShortDate(cust.lastActivityDate)}
                             </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="pointer-events-auto relative z-10 inline-flex">
+                              {renderCustomerChannel(cust.customer)}
+                            </span>
+                          </span>
+                          <span className="mt-auto flex items-baseline justify-end">
                             {cust.status === "pending" ? (
                               <CurrencyAmount
                                 value={cust.balance}
@@ -807,9 +821,6 @@ export function UdhariView({
                               </span>
                             )}
                           </span>
-                        </button>
-                        <div className="flex justify-end px-2 pb-1.5">
-                          {renderCustomerChannel(cust.customer)}
                         </div>
                       </div>
                     </li>
@@ -847,79 +858,92 @@ export function UdhariView({
                   </p>
                 </div>
               ) : (
-                <ul className="flex flex-col gap-0.5">
+                <ul className="flex flex-col divide-y divide-border/50">
                   {filteredSummaries.map((cust) => {
                     const isSelected = activeSummary?.key === cust.key;
                     return (
-                      <li
-                        key={cust.key}
-                        className="flex items-center gap-1 pr-1.5"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOverpaymentConfirm(null);
-                            setPaymentScope(null);
-                            onSelectCustomer(cust.customer);
-                          }}
-                          aria-current={isSelected ? "true" : undefined}
+                      <li key={cust.key} className="relative py-0.5">
+                        <div
                           className={cn(
-                            "flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors",
+                            "relative flex items-center rounded-md transition-colors",
                             isSelected
                               ? "bg-primary-soft"
                               : "hover:bg-surface-warm"
                           )}
                         >
-                          <span
-                            className={cn(
-                              "flex size-8 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
-                              isSelected
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-muted text-muted-foreground"
-                            )}
-                          >
-                            {getCustomerInitials(cust.customer)}
-                          </span>
-
-                          <span className="min-w-0 flex-1">
+                          {/* Stretched selection target: the whole row selects
+                              the khata, while the channel tag in the metadata
+                              row sits above it as its own button. */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverpaymentConfirm(null);
+                              setPaymentScope(null);
+                              onSelectCustomer(cust.customer);
+                            }}
+                            aria-current={isSelected ? "true" : undefined}
+                            aria-label={`View ${cust.customer} khata`}
+                            className="absolute inset-0 z-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                          />
+                          <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 items-center gap-3 px-2.5 py-2.5">
                             <span
+                              aria-hidden="true"
                               className={cn(
-                                "block truncate text-[13px] leading-5",
+                                "flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tracking-wide transition-colors",
                                 isSelected
-                                  ? "font-semibold text-foreground"
-                                  : "font-medium text-body-ink"
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-muted text-muted-foreground ring-1 ring-border/70"
                               )}
                             >
-                              {cust.customer}
+                              {getCustomerInitials(cust.customer)}
                             </span>
-                            <span className="num-tabular mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground">
-                              {cust.orderCount}{" "}
-                              {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
-                              {formatShortDate(cust.lastActivityDate)}
-                            </span>
-                          </span>
 
-                          <span className="shrink-0 text-right">
-                            {cust.status === "pending" ? (
-                              <CurrencyAmount
-                                value={cust.balance}
-                                className="text-[13px] font-semibold text-udhari"
-                              />
-                            ) : cust.status === "advance" ? (
-                              <span className="num-tabular text-[11px] font-medium text-income">
-                                {formatINR(Math.abs(cust.balance))} adv
-                              </span>
-                            ) : (
-                              <Badge
-                                variant="secondary"
-                                className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+                            <span className="min-w-0 flex-1">
+                              <span
+                                title={cust.customer}
+                                className={cn(
+                                  "block truncate text-[13px] leading-5",
+                                  isSelected
+                                    ? "font-semibold text-foreground"
+                                    : "font-medium text-body-ink"
+                                )}
                               >
-                                Paid
-                              </Badge>
-                            )}
-                          </span>
-                        </button>
-                        {renderCustomerChannel(cust.customer)}
+                                {cust.customer}
+                              </span>
+                              <span className="num-tabular mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
+                                <span className="whitespace-nowrap">
+                                  {cust.orderCount}{" "}
+                                  {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
+                                  {formatShortDate(cust.lastActivityDate)}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="pointer-events-auto relative z-10 inline-flex">
+                                  {renderCustomerChannel(cust.customer)}
+                                </span>
+                              </span>
+                            </span>
+
+                            <span className="min-w-[64px] shrink-0 text-right">
+                              {cust.status === "pending" ? (
+                                <CurrencyAmount
+                                  value={cust.balance}
+                                  className="text-[13px] font-semibold text-udhari"
+                                />
+                              ) : cust.status === "advance" ? (
+                                <span className="num-tabular text-[11px] font-medium text-income">
+                                  {formatINR(Math.abs(cust.balance))} adv
+                                </span>
+                              ) : (
+                                <Badge
+                                  variant="secondary"
+                                  className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+                                >
+                                  Paid
+                                </Badge>
+                              )}
+                            </span>
+                          </div>
+                        </div>
                       </li>
                     );
                   })}

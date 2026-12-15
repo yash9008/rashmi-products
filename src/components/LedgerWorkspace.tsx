@@ -230,8 +230,10 @@ export function ChannelBadge({
   // One quiet neutral pill for both channels: the badge is a fixable label,
   // not a status. Tinting one channel and not the other made `Shop` read as a
   // state worth noticing beside the `UPI` and `Udhari` badges, which are.
+  // The lighter fill and regular weight keep it in the background on ledger
+  // rows while the hover/focus state still reads as a control.
   const badgeClass = cn(
-    "inline-flex shrink-0 items-center rounded-full border border-border bg-muted px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-muted-foreground transition-colors",
+    "inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/60 px-1.5 py-px text-[10px] font-normal whitespace-nowrap text-muted-foreground transition-colors",
     className
   );
   // A read-only badge stays a span: a button that does nothing is a trap for
@@ -245,7 +247,12 @@ export function ChannelBadge({
       onClick={onToggle}
       title={`${label} · tap to mark ${nextLabel}`}
       aria-label={`Channel: ${label}. Switch to ${nextLabel}`}
-      className={cn(badgeClass, "hover:border-primary/40 hover:text-foreground")}
+      // The visual pill stays compact, while the pseudo-element extends the
+      // click/tap target so the toggle never becomes a pixel hunt.
+      className={cn(
+        badgeClass,
+        "relative after:absolute after:-inset-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10"
+      )}
     >
       {label}
     </button>
@@ -472,8 +479,8 @@ function QuickAddComposer({
 
   return (
     <>
-      <div className="border-b border-border bg-surface-warm px-4 py-3 sm:px-5">
-      <div className="@container flex flex-col gap-2">
+      <div className="border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
+      <div className="@container flex flex-col gap-1.5">
         {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | Zoho Blue Add) */}
         <div
           className={cn(
@@ -1983,7 +1990,7 @@ export function LedgerWorkspace({
     <div className={cn("flex flex-col pb-6", inset && "px-4 sm:px-6")}>
       <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
         {/* Mobile 1-Tap Column / Table Switcher (<1024px) — 40px touch-friendly height */}
-        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-2 lg:hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-1.5 lg:hidden">
           <div
             role="tablist"
             aria-label="Mobile ledger view"

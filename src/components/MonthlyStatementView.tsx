@@ -122,15 +122,13 @@ export function MonthlyStatementView({
     if (statement.status === "custom") {
       const rangeDays = statement.days.length;
       return rangeDays === 1
-        ? "1-Day Statement \u00b7 Custom Range"
-        : `${rangeDays}-Day Handoff Statement \u00b7 Custom Range`;
+        ? "1-Day Handoff \u00b7 Custom Range"
+        : `${rangeDays}-Day Handoff \u00b7 Custom Range`;
     }
-    if (statement.status === "mtd") {
-      return `Monthly Statement \u00b7 As of ${formatShortDate(statement.asOfDate)}`;
-    }
-    if (statement.status === "upcoming") return "Monthly Statement \u00b7 Upcoming";
-    return "Monthly Statement \u00b7 Closed Month";
-  }, [statement.status, statement.asOfDate, statement.days.length]);
+    if (statement.status === "mtd") return "Monthly Statement";
+    if (statement.status === "upcoming") return "Upcoming Period";
+    return "Closed Month";
+  }, [statement.status, statement.days.length]);
 
   const fallbackMonth = React.useMemo(() => {
     const activeMonths = availableMonths.filter((m) => m.activeDaysCount > 0);
@@ -306,7 +304,7 @@ export function MonthlyStatementView({
   const scopeLabel = scope === "cash" ? "Cash" : scope === "upi" ? "Online / UPI" : "All Business";
 
   return (
-    <div className="flex flex-col gap-5 bg-background px-4 pt-4 pb-24 sm:px-6 sm:pt-5 sm:pb-6 print:bg-white print:px-0 print:py-0">
+    <div className="flex flex-col gap-4 bg-background px-4 pt-3 pb-24 sm:px-6 sm:pt-4 sm:pb-6 print:bg-white print:px-0 print:py-0">
       {/* Print-Only A4 Letterhead — always present so a print always yields the
           full statement. */}
       <div className="hidden border-b border-border pb-3 print:block">
@@ -335,25 +333,26 @@ export function MonthlyStatementView({
         </div>
       </div>
 
-      {/* Title Row + Channel Scope Switcher.
+      {/* Title Row + Channel Scope Switcher — page-header rhythm (same
+          unboxed title row as the Cashbook) instead of a second card band.
           On a phone the month is already named above, so below `sm` this drops
-          the duplicate `h1` AND the card chrome: a bordered 52px box whose only
-          occupant was a pill pair read as a band between the stepper and the net
-          card. The pills stay grouped on their own row. */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2 sm:items-end sm:gap-3 sm:rounded-lg sm:border sm:border-border sm:bg-card sm:px-5 sm:py-4 sm:shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          the duplicate `h1`; the pills stay grouped on their own row. */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 sm:items-center sm:gap-3">
         {/* Below `sm` the visible h1 is dropped, so keep a real top-level
             heading for assistive tech rather than leaving the page h2-first. */}
         <h1 className="sr-only sm:hidden">{periodLabel} statement</h1>
         <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase sm:hidden">
           {statement.status === "mtd"
-            ? `MTD \u00b7 As of ${formatShortDate(statement.asOfDate)}`
-            : subtitle}
+            ? "MTD"
+            : statement.status === "closed"
+              ? "Closed"
+              : subtitle}
         </span>
         <div className="hidden flex-wrap items-baseline gap-2.5 sm:flex">
-          <h1 className="text-[20px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
+          <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[24px]">
             {periodLabel}
           </h1>
-          <span className="hidden text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase sm:inline">
+          <span className="text-[11px] font-medium text-muted-foreground sm:inline">
             {subtitle}
           </span>
         </div>

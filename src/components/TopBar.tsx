@@ -202,14 +202,14 @@ export function TopBar({
     },
   ];
 
-  const statusMeta =
+  const statusLabel =
     statementStatus === "mtd"
-      ? { label: "Month to Date", className: "bg-income-soft text-income" }
+      ? "MTD"
       : statementStatus === "custom"
-        ? { label: "Custom Range", className: "bg-muted text-muted-foreground" }
+        ? "Custom"
         : statementStatus === "upcoming"
-          ? { label: "Upcoming", className: "bg-muted text-muted-foreground" }
-          : { label: "Closed Month", className: "bg-muted text-muted-foreground" };
+          ? "Upcoming"
+          : "Closed";
 
   const showMobileSyncDot =
     syncBackend !== "local" &&
@@ -521,16 +521,12 @@ export function TopBar({
                 <span className="sm:hidden">Statements</span>
                 <span className="hidden sm:inline">Financial Statements</span>
               </span>
-              {/* The pill is the first thing to give way on a phone: with three
-                  shrink-0 neighbours the 13px title had ~50px and truncated to
-                  "State…". It returns at sm, where the row has room. */}
-              <span
-                className={cn(
-                  "hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline",
-                  statusMeta.className
-                )}
-              >
-                {statusMeta.label}
+              {/* Quiet inline status: the tinted pill competed with the
+                  period stepper and actions. It returns at sm, where the row
+                  has room; below sm the page header carries the status. */}
+              <span className="hidden shrink-0 items-baseline gap-1 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+                <span aria-hidden="true">·</span>
+                <span>{statusLabel}</span>
               </span>
             </div>
           )}
@@ -676,12 +672,13 @@ export function TopBar({
             {canPrint && (
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 onClick={() => {
                   if (!statementIsEmpty) window.print();
                 }}
                 aria-label="Print statement"
+                title="Print or save as PDF (A4)"
                 aria-disabled={statementIsEmpty || undefined}
                 className={cn(
                   "h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5",
@@ -694,14 +691,14 @@ export function TopBar({
                   className="text-muted-foreground"
                 />
                 {/* Icon-only below sm, so "Statements" keeps a whole word. */}
-                <span className="hidden sm:inline">Print</span>
+                <span className="hidden sm:inline">PDF</span>
               </Button>
             )}
 
             {canExportCSV && onExportStatementCSV && (
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 onClick={() => {
                   if (!statementIsEmpty) onExportStatementCSV();
@@ -719,8 +716,8 @@ export function TopBar({
                   strokeWidth={1.6}
                   className="text-muted-foreground"
                 />
-                {/* Icon-only below sm, like Print: at 320px the header has to
-                    hold the title, the period stepper and the Online chip. */}
+                {/* Icon-only below sm, like PDF: at 320px the header has to
+                    hold the title, the period stepper and the UPI chip. */}
                 <span className="hidden sm:inline">CSV</span>
               </Button>
             )}
@@ -739,27 +736,27 @@ export function TopBar({
             </button>
           )}
 
-        {/* Online entry — one tap from Udhari / Statements. The Daily Cashbook
+        {/* UPI entry — one tap from Udhari / Statements. The Daily Cashbook
             now logs Cash and UPI inline in its own composer, so this chip is
             hidden there (it would be a second, competing entry point) and stays
-            a primary-tinted, 40px target on the two views that have no
+            a quiet primary-tinted, 40px target on the two views that have no
             composer. `Alt+2` still opens the sheet everywhere. */}
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="sm"
           onClick={onOpenOnlineEntry}
           aria-label="Add online / bank entry"
           title="Add online / bank entry"
           className={cn(
-            "h-10 shrink-0 items-center justify-center gap-1 rounded-lg border-primary-soft-border bg-primary-soft px-1.5 text-xs font-semibold text-primary hover:bg-primary-soft hover:text-primary",
+            "h-10 shrink-0 items-center justify-center gap-1 rounded-lg bg-primary-soft px-1.5 text-xs font-semibold text-primary hover:bg-primary-soft/75 hover:text-primary",
             "sm:gap-1.5 sm:px-2.5",
             activeView === "daily" ? "hidden" : "inline-flex"
           )}
         >
           {/* An inline "+" at every width. A landmark glyph alone reads as the
               "bank view" noun, and a corner dot read as a notification; the
-              leading plus names the action, and "Online" joins it at sm where
+              leading plus names the action, and "UPI" joins it at sm where
               there is room for the word. */}
           <span
             aria-hidden="true"
@@ -768,7 +765,7 @@ export function TopBar({
             +
           </span>
           <Landmark strokeWidth={1.6} className="text-primary" />
-          <span className="hidden sm:inline">Online</span>
+          <span className="hidden sm:inline">UPI</span>
         </Button>
 
         <Button

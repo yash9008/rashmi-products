@@ -404,7 +404,7 @@ export function CashMetricStrip({
   return (
     <section
       aria-label="Daily cash overview"
-      className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4"
+      className="px-4 pt-3 pb-2.5 sm:px-6 sm:pt-4 sm:pb-3"
     >
       {/* Title row — the day, then the page's own ledger controls on one line.
           Below `lg` the view switcher drops out (the card carries its own
@@ -429,9 +429,9 @@ export function CashMetricStrip({
       </div>
 
       {/* Compact two-tier KPI cards below lg (640–1023px tablets stay readable) */}
-      <div className="mt-3 flex flex-col gap-2.5 lg:hidden">
+      <div className="mt-2.5 flex flex-col gap-2 lg:hidden">
         {/* Hero: the physical pouch — closing cash and exactly what to add. */}
-        <div className={cn(metricCardClass, "relative overflow-hidden p-3.5")}>
+        <div className={cn(metricCardClass, "relative overflow-hidden px-3.5 py-3")}>
           <AccentBar tone="primary" />
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <span className={metricLabelClass}>Closing cash</span>
@@ -452,7 +452,7 @@ export function CashMetricStrip({
           />
 
           {summary.hasCashShortfall ? (
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border pt-2 text-xs">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border pt-1.5 text-xs">
               <span className="font-medium whitespace-nowrap text-expense">
                 Drawer shortfall
               </span>
@@ -474,7 +474,7 @@ export function CashMetricStrip({
               </button>
             </div>
           ) : (
-            <div className="mt-1.5 flex flex-col gap-1 border-t border-border pt-2 text-xs">
+            <div className="mt-1 flex flex-col gap-1 border-t border-border pt-1.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                   <button
@@ -583,13 +583,13 @@ export function CashMetricStrip({
       </div>
 
       {/* Desktop KPI Summary Cards — one hero cash box + three P&L cards. */}
-      <div className="mt-4 hidden gap-3 lg:grid lg:grid-cols-[1.55fr_1fr_1fr_1fr]">
+      <div className="mt-3 hidden gap-3 lg:grid lg:grid-cols-[1.55fr_1fr_1fr_1fr]">
         {/* Hero: Closing cash — the pouch delta rides inside this card so the
             cash-box arithmetic can never be read apart from the cash box. */}
         <div
           className={cn(
             metricCardClass,
-            "relative flex flex-col gap-1.5 overflow-hidden p-4"
+            "relative flex flex-col gap-1.5 overflow-hidden px-4 py-3.5"
           )}
         >
           <AccentBar tone="primary" />
@@ -689,7 +689,7 @@ export function CashMetricStrip({
         <div
           className={cn(
             metricCardClass,
-            "flex flex-col justify-between gap-2 p-4"
+            "flex flex-col justify-between gap-1.5 px-4 py-3.5"
           )}
         >
           <span className={metricLabelClass}>Total income</span>
@@ -709,7 +709,7 @@ export function CashMetricStrip({
         <div
           className={cn(
             metricCardClass,
-            "flex flex-col justify-between gap-2 p-4"
+            "flex flex-col justify-between gap-1.5 px-4 py-3.5"
           )}
         >
           <span className={metricLabelClass}>Total expenses</span>
@@ -731,7 +731,7 @@ export function CashMetricStrip({
         <div
           className={cn(
             metricCardClass,
-            "flex flex-col justify-between gap-2 p-4"
+            "flex flex-col justify-between gap-1.5 px-4 py-3.5"
           )}
         >
           <span className={metricLabelClass}>
