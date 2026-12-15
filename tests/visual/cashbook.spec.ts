@@ -34,6 +34,92 @@ const CURSOR = "2026-12-13T06:30:00.000Z";
 
 type Theme = "dark" | "light";
 
+/** Visible table header labels, normalized for exact text assertions. */
+async function visibleTableHeadings(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("thead th")]
+      .filter((cell) => cell.getBoundingClientRect().width > 0)
+      .map((cell) => (cell.textContent ?? "").replace(/\s+/g, " ").trim())
+  );
+}
+
+/**
+ * Geometry contract for the 375px table: every scroll container around the
+ * table must fit, every visible header/figure/footer cell must sit inside the
+ * viewport, and the footer's Income/Expenses cells must stay under their own
+ * headers (a footer colSpan bug moves them sideways without widening the page).
+ */
+async function readTableFit(page: Page) {
+  return page.evaluate(() => {
+    const table = document.querySelector("table");
+    if (!table) return null;
+
+    const containers: { tag: string; overflow: number }[] = [];
+    let node: Element | null = table;
+    while (node) {
+      const style = getComputedStyle(node);
+      if (
+        node.matches('[data-slot="table-container"]') ||
+        style.overflowX === "auto" ||
+        style.overflowX === "scroll"
+      ) {
+        containers.push({
+          tag: node.getAttribute("data-slot") ?? node.tagName.toLowerCase(),
+          overflow: node.scrollWidth - node.clientWidth,
+        });
+      }
+      node = node.parentElement;
+    }
+
+    const visible = (element: Element) => {
+      const style = getComputedStyle(element);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        element.getBoundingClientRect().width > 0
+      );
+    };
+    const inside = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left >= -0.5 && rect.right <= window.innerWidth + 0.5;
+    };
+
+    const headerCells = [...table.querySelectorAll("thead th")].filter(visible);
+    const figures = [...table.querySelectorAll("tbody span.num-tabular")].filter(
+      visible
+    );
+    const footerCells = [...table.querySelectorAll("tfoot td")].filter(visible);
+
+    const headerIndex = (needle: string) =>
+      headerCells.findIndex((cell) =>
+        (cell.textContent ?? "").replace(/\s+/g, " ").includes(needle)
+      );
+    const incomeIndex = headerIndex("Income");
+    const expenseIndex = headerIndex("Expenses");
+    const right = (element: Element | undefined) =>
+      element ? element.getBoundingClientRect().right : null;
+
+    return {
+      documentOverflow:
+        document.documentElement.scrollWidth - window.innerWidth,
+      tableOverflow: table.scrollWidth - table.clientWidth,
+      containers,
+      headersInside: headerCells.every(inside),
+      figuresInside: figures.every(inside),
+      footersInside: footerCells.every(inside),
+      headerTexts: headerCells.map((cell) =>
+        (cell.textContent ?? "").replace(/\s+/g, " ").trim()
+      ),
+      visibleHeaderCount: headerCells.length,
+      visibleFooterCount: footerCells.length,
+      incomeHeaderRight: right(headerCells[incomeIndex]),
+      incomeFooterRight: right(footerCells[incomeIndex]),
+      expenseHeaderRight: right(headerCells[expenseIndex]),
+      expenseFooterRight: right(footerCells[expenseIndex]),
+    };
+  });
+}
+
 /* ------------------------------- fixture -------------------------------- */
 
 let clock = 0;
@@ -1402,6 +1488,305 @@ test.describe("cashbook mobile", () => {
 
     await parkMouse(page);
     await expect(page).toHaveScreenshot("cashbook-mobile-light.png");
+  });
+
+  test.describe("cashbook table leftovers", () => {
+    test("UPI scope heads the table and records its baseline", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await gotoCashbook(page, "dark", buildPull());
+
+      const filter = modeFilter(page);
+      await filter.getByRole("button", { name: "UPI" }).click();
+      await expect(
+        filter.getByRole("button", { name: "UPI" })
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByText("UPI only · Online rows")).toBeVisible();
+
+      const income = incomeColumn(page);
+      const expense = page.locator(
+        'section[aria-label="Expenses ledger column"]:visible'
+      );
+      await expect(income.locator("h2")).toHaveText("UPI Income");
+      await expect(expense.locator("h2")).toHaveText("UPI Expenses");
+      await expect(income.locator(".marathi-cue").first()).toHaveText("जमा");
+      await expect(expense.locator(".marathi-cue").first()).toHaveText("खर्च");
+
+      // Cash-only rows leave the scoped day entirely.
+      await expect(
+        income.locator("li").filter({ hasText: "Anand Sweets" })
+      ).toHaveCount(1);
+      await expect(
+        income.locator("li").filter({ hasText: "Suruchi Sweets" })
+      ).toHaveCount(0);
+      await expect(
+        income.locator("li").filter({ hasText: "Khedekar Caterers" })
+      ).toHaveCount(0);
+      await expect(
+        income.locator("li").filter({ hasText: "Hanuman Corner" })
+      ).toHaveCount(1);
+      await expect(
+        expense.locator("li").filter({ hasText: "Tempo rent" })
+      ).toHaveCount(1);
+      await expect(
+        expense.locator("li").filter({ hasText: "Dal" })
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("group", { name: "Credit given today" })
+      ).toHaveCount(0);
+
+      await page
+        .getByRole("group", { name: "Ledger layout view" })
+        .getByRole("button", { name: "Table" })
+        .click();
+      await expect(page.getByRole("table")).toBeVisible();
+
+      expect(await visibleTableHeadings(page)).toEqual([
+        "Party / Particulars",
+        "UPI Income · जमा",
+        "UPI Expenses · खर्च",
+      ]);
+      await expect(
+        page.getByRole("columnheader", { name: "Mode" })
+      ).toHaveCount(0);
+      const fit = await readTableFit(page);
+      expect(fit).not.toBeNull();
+      expect(fit!.documentOverflow).toBeLessThanOrEqual(0);
+      for (const container of fit!.containers) {
+        expect(container.overflow).toBeLessThanOrEqual(0);
+      }
+
+      await parkMouse(page);
+      await expect(page).toHaveScreenshot("cashbook-filter-upi-dark.png");
+    });
+
+    test("titles cover group headers, credit band and table leaf rows", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await gotoCashbook(page, "dark", buildPull());
+
+      const splitGroupHeader = incomeColumn(page)
+        .locator("button[aria-expanded]")
+        .filter({ hasText: "Suruchi Sweets" })
+        .first();
+      await expect(
+        splitGroupHeader.locator('span[title="Suruchi Sweets"]')
+      ).toHaveCount(1);
+
+      await page
+        .getByRole("group", { name: "Ledger layout view" })
+        .getByRole("button", { name: "Table" })
+        .click();
+      await expect(page.getByRole("table")).toBeVisible();
+
+      const tableGroupHeader = page
+        .locator("tbody button[aria-expanded]")
+        .filter({ hasText: "Suruchi Sweets" })
+        .first();
+      await expect(
+        tableGroupHeader.locator('span[title="Suruchi Sweets"]')
+      ).toHaveCount(1);
+
+      const leafName = page
+        .getByRole("row")
+        .filter({ hasText: "Khedekar Caterers (Gokhale Nagar)" })
+        .first()
+        .locator('span[title="Khedekar Caterers (Gokhale Nagar)"]');
+      await expect(leafName).toHaveCount(1);
+
+      const band = page.getByRole("group", { name: "Credit given today" });
+      const bandCustomer = band.locator(
+        'span[title="Khedekar Caterers (Gokhale Nagar)"]'
+      );
+      await expect(bandCustomer).toHaveCount(1);
+
+      // The title has to do real work: measure where the name actually clips.
+      const measure = (locator: typeof bandCustomer) =>
+        locator.evaluate((element) => ({
+          clientWidth: (element as HTMLElement).clientWidth,
+          scrollWidth: (element as HTMLElement).scrollWidth,
+        }));
+
+      await page.setViewportSize({ width: 375, height: 812 });
+      await settle(page);
+      let creditMetrics = await measure(bandCustomer);
+      if (creditMetrics.scrollWidth <= creditMetrics.clientWidth) {
+        await page.setViewportSize({ width: 320, height: 812 });
+        await settle(page);
+        creditMetrics = await measure(bandCustomer);
+      }
+      expect(creditMetrics.scrollWidth).toBeGreaterThan(
+        creditMetrics.clientWidth
+      );
+
+      const leafMetrics = await measure(leafName);
+      expect(leafMetrics.scrollWidth).toBeGreaterThan(leafMetrics.clientWidth);
+    });
+
+    test("375px table fits its scroll containers in All and Cash scopes", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await gotoCashbook(page, "dark", buildPull());
+
+      await page.getByRole("tab", { name: "Table" }).click();
+      await expect(page.getByRole("table")).toBeVisible();
+
+      const assertFits = async (scope: string) => {
+        const fit = await readTableFit(page);
+        expect(fit).not.toBeNull();
+        expect(fit!.documentOverflow).toBeLessThanOrEqual(0);
+        expect(fit!.containers.length).toBeGreaterThan(0);
+                  expect(fit!.tableOverflow).toBeLessThanOrEqual(0);
+        for (const container of fit!.containers) {
+          expect(container.overflow).toBeLessThanOrEqual(0);
+        }
+        expect(fit!.headersInside).toBe(true);
+        expect(fit!.figuresInside).toBe(true);
+        expect(fit!.footersInside).toBe(true);
+
+        // At 375 the Mode column is hidden, so th and tfoot share one visible
+        // column order and their right edges must line up column for column.
+        expect(fit!.visibleHeaderCount).toBe(3);
+        expect(fit!.visibleFooterCount).toBe(3);
+        expect(fit!.headerTexts.some((text) => text.includes("Mode"))).toBe(
+          false
+        );
+        expect(fit!.headerTexts[1]).toContain("Income");
+        expect(fit!.headerTexts[2]).toContain("Expenses");
+        if (scope === "cash") {
+          expect(fit!.headerTexts[1]).toContain("Cash");
+          expect(fit!.headerTexts[2]).toContain("Cash");
+        }
+        expect(
+          Math.abs(fit!.incomeHeaderRight! - fit!.incomeFooterRight!)
+        ).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(fit!.expenseHeaderRight! - fit!.expenseFooterRight!)
+        ).toBeLessThanOrEqual(1);
+      };
+
+      await assertFits("all");
+
+      // The phone keeps a quiet channel cue even though the Mode column is
+      // gone: UPI rows carry the badge, cash rows stay clean.
+      const tempo = page.getByRole("row").filter({ hasText: "Tempo rent" }).first();
+      await expect(
+        tempo.getByText("UPI", { exact: true }).filter({ visible: true })
+      ).toHaveCount(1);
+      const dal = page.getByRole("row").filter({ hasText: "Dal" }).first();
+      await expect(
+        dal.getByText("UPI", { exact: true }).filter({ visible: true })
+      ).toHaveCount(0);
+
+      await modeFilter(page).getByRole("button", { name: "Cash" }).click();
+      await expect(page.getByText("Pouch only · Cash rows")).toBeVisible();
+      await settle(page);
+      await assertFits("cash");
+    });
+
+    test("table headings mirror Split in Cash and UPI scopes", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await gotoCashbook(page, "dark", buildPull());
+
+      const filter = modeFilter(page);
+      await filter.getByRole("button", { name: "Cash", exact: true }).click();
+
+      const income = incomeColumn(page);
+      const expense = page.locator(
+        'section[aria-label="Expenses ledger column"]:visible'
+      );
+      await expect(income.locator("h2")).toHaveText("Cash Income");
+      await expect(expense.locator("h2")).toHaveText("Cash Expenses");
+      await expect(income.locator(".marathi-cue").first()).toHaveText("रोख जमा");
+      await expect(expense.locator(".marathi-cue").first()).toHaveText("रोख खर्च");
+
+      await page
+        .getByRole("group", { name: "Ledger layout view" })
+        .getByRole("button", { name: "Table" })
+        .click();
+      await expect(page.getByRole("table")).toBeVisible();
+      expect(await visibleTableHeadings(page)).toEqual([
+        "Party / Particulars",
+        "Cash Income · रोख जमा",
+        "Cash Expenses · रोख खर्च",
+      ]);
+      await expect(
+        page.getByRole("columnheader", { name: "Mode" })
+      ).toHaveCount(0);
+
+      await filter.getByRole("button", { name: "UPI", exact: true }).click();
+      await settle(page);
+      expect(await visibleTableHeadings(page)).toEqual([
+        "Party / Particulars",
+        "UPI Income · जमा",
+        "UPI Expenses · खर्च",
+      ]);
+      await expect(
+        page.getByRole("columnheader", { name: "Mode" })
+      ).toHaveCount(0);
+
+      await page
+        .getByRole("group", { name: "Ledger layout view" })
+        .getByRole("button", { name: "Split" })
+        .click();
+      await settle(page);
+      await expect(income.locator("h2")).toHaveText("UPI Income");
+      await expect(expense.locator("h2")).toHaveText("UPI Expenses");
+      await expect(income.locator(".marathi-cue").first()).toHaveText("जमा");
+      await expect(expense.locator(".marathi-cue").first()).toHaveText("खर्च");
+    });
+
+    test("table counts follow search and the filtered empty state asks to clear", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await gotoCashbook(page, "dark", buildPull());
+
+      await page
+        .getByRole("group", { name: "Ledger layout view" })
+        .getByRole("button", { name: "Table" })
+        .click();
+      await expect(page.getByRole("table")).toBeVisible();
+
+      const filters = page.getByRole("group", { name: "Filter entries" });
+      const search = page.locator(
+        'input[aria-label="Search ledger entries"]:visible'
+      );
+
+      await search.fill("Anand");
+      await settle(page);
+      await expect(filters.getByRole("button", { name: "All (2)" })).toBeVisible();
+      await expect(
+        filters.getByRole("button", { name: "Income (2)" })
+      ).toBeVisible();
+      await expect(
+        filters.getByRole("button", { name: "Expenses (0)" })
+      ).toBeVisible();
+
+      await search.fill("zzz-no-such-party");
+      await settle(page);
+      await expect(filters.getByRole("button", { name: "All (0)" })).toBeVisible();
+      await expect(
+        filters.getByRole("button", { name: "Income (0)" })
+      ).toBeVisible();
+      await expect(
+        filters.getByRole("button", { name: "Expenses (0)" })
+      ).toBeVisible();
+      await expect(
+        page.getByText("No ledger entries match the current filters")
+      ).toBeVisible();
+      await expect(
+        page.getByText("Clear the active search or filters to see all entries.")
+      ).toBeVisible();
+      await expect(
+        page.getByText("Use the quick-add bar above to log a new transaction.")
+      ).toHaveCount(0);
+    });
   });
 
   // The phone keeps the table's inline 32px touch targets: the actions may
