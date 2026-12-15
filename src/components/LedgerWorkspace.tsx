@@ -852,23 +852,7 @@ export function LedgerWorkspace({
 
   const effectiveModeFilter: ModeFilter = fixedMode ?? modeFilter;
 
-  const modeScopedEntries = React.useMemo(
-    () =>
-      effectiveModeFilter === "all"
-        ? entries
-        : entries.filter((e) => e.mode === effectiveModeFilter),
-    [entries, effectiveModeFilter]
-  );
 
-  const modeScopedCount = modeScopedEntries.length;
-  const modeScopedIncomeCount = React.useMemo(
-    () => modeScopedEntries.filter((e) => e.type === "income").length,
-    [modeScopedEntries]
-  );
-  const modeScopedExpenseCount = React.useMemo(
-    () => modeScopedEntries.filter((e) => e.type === "expense").length,
-    [modeScopedEntries]
-  );
 
   const filteredEntries = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -886,6 +870,20 @@ export function LedgerWorkspace({
       );
     });
   }, [entries, effectiveModeFilter, search]);
+
+  // Toolbar counts follow the same mode + search scope as the rows, before the
+  // table's own type filter narrows them further.
+  const filteredCount = filteredEntries.length;
+  const filteredIncomeCount = React.useMemo(
+      () => filteredEntries.filter((e) => e.type === "income").length,
+      [filteredEntries]
+    );
+  const filteredExpenseCount = React.useMemo(
+      () => filteredEntries.filter((e) => e.type === "expense").length,
+      [filteredEntries]
+    );
+
+
 
   // The table's type filter narrows the ROWS and the footer together: a footer
   // that printed the whole day's Expense total under an `Income` filter made
@@ -1558,7 +1556,7 @@ export function LedgerWorkspace({
           key={entry.id}
           className={cn("bg-surface-warm", nested && "bg-muted")}
         >
-          <TableCell className="px-4 sm:px-5">
+          <TableCell className="px-3 sm:px-5">
             {/* Same inset rail as the read cell, so opening an edit row never
                 shifts its own indentation and the rail never touches the sheet
                 edge. */}
@@ -1585,8 +1583,8 @@ export function LedgerWorkspace({
               />
             </div>
           </TableCell>
-          {!fixedMode && (
-            <TableCell>
+          {showModeColumn && (
+            <TableCell className="hidden sm:table-cell">
               <ToggleGroup
                 value={[editMode]}
                 onValueChange={(vals) => {
@@ -1611,7 +1609,7 @@ export function LedgerWorkspace({
               </ToggleGroup>
             </TableCell>
           )}
-          <TableCell colSpan={2} className="pr-4 text-right sm:pr-5">
+          <TableCell colSpan={2} className="pr-2 text-right sm:pr-5">
             <div className="flex items-center justify-end gap-1.5">
               <Input
                 type="number"
@@ -1656,19 +1654,21 @@ export function LedgerWorkspace({
           nested && "bg-surface-warm"
         )}
       >
-        <TableCell className="px-4 py-3 sm:px-5">
+        <TableCell className="min-w-0 px-3 py-3 whitespace-normal sm:px-5">
           {/* The nested rail rides an inner wrapper inset by `ml-4`: on the
               cell's own edge it merged into the sheet border and read as a
               second frame instead of a child of the group above it. */}
           <div
             className={cn(
-              "flex flex-col",
+              "flex min-w-0 flex-col",
               nested && "ml-4 border-l-2 border-border pl-4"
             )}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <span
+                title={entry.party || fallback}
                 className={cn(
+                  "min-w-0 truncate",
                   entry.party
                     ? "font-normal text-foreground"
                     : "italic font-normal text-muted-foreground"
@@ -1685,17 +1685,22 @@ export function LedgerWorkspace({
                   Udhari
                 </Badge>
               )}
+              {/* Below `sm` the Mode column is gone, so the phone keeps the
+                  one marker that says this row moved no notes in or out. */}
+              {showModeColumn && entry.mode === "upi" && (
+                <UpiBadge className="sm:hidden" />
+              )}
             </div>
             {entry.note && (
-              <span className="text-xs text-muted-foreground">
+              <span className="truncate text-xs text-muted-foreground">
                 {entry.note}
               </span>
             )}
           </div>
         </TableCell>
 
-        {!fixedMode && (
-          <TableCell>
+        {showModeColumn && (
+          <TableCell className="hidden sm:table-cell">
             {/* One treatment for both modes in the table's Mode column: a
                 muted value, never the split view's `UPI` status chip, so a
                 chip and a plain word cannot share one column. */}
@@ -1717,7 +1722,7 @@ export function LedgerWorkspace({
           )}
         </TableCell>
 
-        <TableCell className="pr-4 text-right sm:pr-5">
+        <TableCell className="pr-2 text-right sm:pr-5">
           {/* Same reserved action slot as the split rows, and BEFORE the figure
               at every width: the amount — not the action pair — holds the
               cell's right edge, so at 375 the row figure shares one x with its
@@ -1759,6 +1764,33 @@ export function LedgerWorkspace({
     );
   };
 
+  const tableCashScoped =
+    fixedMode === "cash" || (!fixedMode && modeFilter === "cash");
+  const tableUpiScoped =
+    fixedMode === "upi" || (!fixedMode && modeFilter === "upi");
+  const tableHeadingIncome = tableCashScoped
+    ? "Cash Income"
+    : tableUpiScoped
+      ? "UPI Income"
+      : "Income";
+  const tableHeadingExpense = tableCashScoped
+    ? "Cash Expenses"
+    : tableUpiScoped
+      ? "UPI Expenses"
+      : "Expenses";
+  const tableHeadingIncomeMarathi = tableCashScoped
+    ? "रोख जमा"
+    : tableUpiScoped
+      ? "जमा"
+      : "जमा";
+  const tableHeadingExpenseMarathi = tableCashScoped
+    ? "रोख खर्च"
+    : tableUpiScoped
+      ? "खर्च"
+      : "नावे";
+  // The Mode column only earns its width when both channels are on screen.
+  const showModeColumn = effectiveModeFilter === "all";
+
   const tableIncomeMarathi =
     fixedMode === "cash"
       ? "रोख जमा"
@@ -1773,7 +1805,7 @@ export function LedgerWorkspace({
         : "नावे";
 
   const renderCreditGivenBand = () => {
-    if (fixedMode === "upi" || filteredDayUdhariOrders.length === 0) {
+    if (effectiveModeFilter === "upi" || filteredDayUdhariOrders.length === 0) {
       return null;
     }
     return (
@@ -2019,19 +2051,19 @@ export function LedgerWorkspace({
                     value="all"
                     className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                   >
-                    All ({modeScopedCount})
+                    All ({filteredCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="income"
                     className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                   >
-                    Income ({modeScopedIncomeCount})
+                    Income ({filteredIncomeCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="expense"
                     className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                   >
-                    Expenses ({modeScopedExpenseCount})
+                    Expenses ({filteredExpenseCount})
                   </ToggleGroupItem>
                 </ToggleGroup>
 
@@ -2121,34 +2153,36 @@ export function LedgerWorkspace({
                       : "No entries logged for this day yet"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Use the quick-add bar above to log a new transaction.
+                    {isFiltered || isTypeFiltered
+                      ? "Clear the active search or filters to see all entries."
+                      : "Use the quick-add bar above to log a new transaction."}
                   </p>
                 </div>
               ) : (
-                <Table>
+                <Table className="max-sm:table-fixed">
                   <TableHeader>
                     <TableRow className="bg-surface-warm hover:bg-surface-warm">
-                      <TableHead className="px-4 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:px-5">
+                      <TableHead className="px-3 text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:px-5 sm:whitespace-nowrap">
                         Party / Particulars
                       </TableHead>
-                      {!fixedMode && (
-                        <TableHead className="w-20 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                      {showModeColumn && (
+                        <TableHead className="hidden text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:table-cell sm:w-20 sm:whitespace-nowrap">
                           Mode
                         </TableHead>
                       )}
-                      <TableHead className="w-36 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                        Income{" "}
+                      <TableHead className="max-sm:w-20 text-right text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:w-36 sm:whitespace-nowrap">
+                        {tableHeadingIncome}{" "}
                         <span aria-hidden="true" className="font-normal">
                           ·
                         </span>{" "}
-                        <span className="marathi-cue">{tableIncomeMarathi}</span>
+                        <span className="marathi-cue">{tableHeadingIncomeMarathi}</span>
                       </TableHead>
-                      <TableHead className="w-40 pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:pr-5">
-                        Expenses{" "}
+                      <TableHead className="max-sm:w-36 pr-2 text-right text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:w-40 sm:pr-5 sm:whitespace-nowrap">
+                        {tableHeadingExpense}{" "}
                         <span aria-hidden="true" className="font-normal">
                           ·
                         </span>{" "}
-                        <span className="marathi-cue">{tableExpenseMarathi}</span>
+                        <span className="marathi-cue">{tableHeadingExpenseMarathi}</span>
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -2187,7 +2221,7 @@ export function LedgerWorkspace({
                             className="cursor-pointer bg-surface-warm text-sm hover:bg-primary-soft"
                             onClick={() => toggleExpandedGroup(groupKey)}
                           >
-                            <TableCell className="px-4 py-3 sm:px-5">
+                            <TableCell className="min-w-0 px-3 py-3 whitespace-normal sm:px-5">
                               <button
                                 type="button"
                                 aria-expanded={isExpanded}
@@ -2217,14 +2251,17 @@ export function LedgerWorkspace({
                                 >
                                   {group.entries.length}
                                 </Badge>
+                                {/* Same phone-only marker as a leaf row: the Mode column is gone
+                                    below `sm`, the UPI cue is not. */}
+                                {showModeColumn && firstEntry.mode === "upi" && (
+                                  <UpiBadge className="sm:hidden" />
+                                )}
                               </button>
                             </TableCell>
 
-                            {!fixedMode && (
-                              <TableCell>
-                                <span className="text-xs text-muted-foreground">
-                                  {modeLabel}
-                                </span>
+                            {showModeColumn && (
+                              <TableCell className="hidden sm:table-cell">
+                                <span className="text-xs text-muted-foreground">{modeLabel}</span>
                               </TableCell>
                             )}
 
@@ -2236,42 +2273,34 @@ export function LedgerWorkspace({
                                   className="font-medium text-income"
                                 />
                               ) : (
-                                <span className="text-muted-foreground">
-                                  —
-                                </span>
+                                <span className="text-muted-foreground">—</span>
                               )}
                             </TableCell>
 
-                            <TableCell className="pr-4 text-right sm:pr-5">
+                            <TableCell className="pr-2 text-right sm:pr-5">
                               {!isIncome ? (
                                 <CurrencyAmount
                                   value={group.totalAmount}
                                   className="font-medium text-foreground"
                                 />
                               ) : (
-                                <span className="text-muted-foreground">
-                                  —
-                                </span>
+                                <span className="text-muted-foreground">—</span>
                               )}
                             </TableCell>
                           </TableRow>
 
                           {isExpanded &&
-                            group.entries.map((entry) =>
-                              renderTableEntryRow(entry, true)
-                            )}
+                            group.entries.map((entry) => renderTableEntryRow(entry, true))}
                         </React.Fragment>
                       );
                     })}
                   </TableBody>
                   <TableFooter className="border-t border-border bg-surface-warm">
                     <TableRow className="text-sm hover:bg-surface-warm">
-                      <TableCell
-                        colSpan={fixedMode ? 1 : 2}
-                        className="px-4 py-2.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:px-5"
-                      >
+                      <TableCell className="px-3 py-2.5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase sm:px-5">
                         Total
                       </TableCell>
+                      {showModeColumn && <TableCell className="hidden sm:table-cell" />}
                       <TableCell className="py-2.5 text-right">
                         {isTypeFiltered && typeFilter === "expense" ? (
                           <span className="text-muted-foreground">—</span>
@@ -2280,14 +2309,12 @@ export function LedgerWorkspace({
                             value={tableIncomeTotal}
                             className={cn(
                               "text-sm font-semibold",
-                              tableIncomeTotal > 0
-                                ? "text-income"
-                                : "text-muted-foreground"
+                              tableIncomeTotal > 0 ? "text-income" : "text-muted-foreground"
                             )}
                           />
                         )}
                       </TableCell>
-                      <TableCell className="py-2.5 pr-4 text-right sm:pr-5">
+                      <TableCell className="py-2.5 pr-2 text-right sm:pr-5">
                         {isTypeFiltered && typeFilter === "income" ? (
                           <span className="text-muted-foreground">—</span>
                         ) : (
@@ -2295,9 +2322,7 @@ export function LedgerWorkspace({
                             value={tableExpenseTotal}
                             className={cn(
                               "text-sm font-semibold",
-                              tableExpenseTotal > 0
-                                ? "text-expense"
-                                : "text-muted-foreground"
+                              tableExpenseTotal > 0 ? "text-expense" : "text-muted-foreground"
                             )}
                           />
                         )}
