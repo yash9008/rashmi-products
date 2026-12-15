@@ -2,21 +2,20 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (15 Dec) — Cashbook Revamp Leftovers (merged `a19d567`)
-- **Shipped:** `feature/cashbook-leftovers` (`0cc26e3`) merged to `main` (`a19d567`) and pushed to `origin/main`; Vercel deploys from this head.
-- **Table scope parity:** Table headings now mirror Split — `Cash Income · रोख जमा` / `Cash Expenses · रोख खर्च`, `UPI Income · जमा` / `UPI Expenses · खर्च`, and plain `Income · जमा` / `Expenses · नावे` in All. `Mode` column is hidden whenever the header scope is not `All`; `Credit given today` also hides in UPI scope. `Log as:` labels unchanged.
-- **375px Table fit:** below `sm` the table uses fixed columns (Party auto, Income `w-20`, Expenses `w-36`), `Mode` is `hidden sm:table-cell`, Party names truncate with `title`, and UPI rows carry a quiet inline UPI badge (cash stays clean). Scoped headings wrap inside their columns; footer uses a conditional hidden-SM `Mode` filler cell instead of `colSpan`, so Total / Income / Expenses stay aligned. Zero horizontal overflow in All and Cash scopes.
-- **Toolbar + empty state:** `All (N) / Income (N) / Expenses (N)` counts now follow the active search; filtered empty table says “Clear the active search or filters to see all entries.” while a blank day keeps the quick-add hint.
-- **Tests:** added 5 Playwright specs (UPI scope + new dark baseline `cashbook-filter-upi-dark.png`, title/truncation coverage, 375px All/Cash overflow + footer alignment, heading parity, search counts/empty state) — visual suite now 37 specs. Gates on main: tsc, lint, 61 unit tests, 37 visual tests, production build all green.
-- **Locked (unchanged):** `src/lib/accounting.ts`, `src/lib/sync-*`, `src/types/*`, `data/ledger.json`, and Supabase schema untouched.
+## Done This Session (15 Dec) — Web UI Craft Polish (merged `aa972a8`)
+- **Shipped:** `feature/ui-craft-polish` (`6a4682d` → `03302ef` → `aa972a8`) fast-forwarded to `main`, pushed to `origin/main`; Vercel deployment completed and live bundle verified (`Print or save as PDF`, `Add online / bank entry (UPI)`, `Flow split: Inflow`).
+- **Statements:** Trimmed Earned Profit hero (label + as-of, MoM, single `Cash Profit (Received)` line, concise margin/active-days/avg, inflow-vs-outflow flow bar); All-Business KPI strip now 3 cards with bottom-anchored footers; scoped Cash/UPI Inflow/Outflow aligned; removed duplicate Treasury Snapshot/closing sub-line; `MTD`/`Closed` now quiet inline muted text; ghost `PDF`/`CSV` + soft `+ UPI`; unboxed period title row; print KPI spans fixed (`print:col-span-1`, 3-up All / 4-up scoped).
+- **Udhari:** Roster polish with monogram avatars, hairline dividers, refined spacing; `Shop`/`Direct` moved into metadata row on both rail and desktop with strictly right-aligned balances; stretched row button keeps full accessible name (orders + balance/status) and hover title; metadata wraps cleanly on narrow cards with zero overflow.
+- **Cashbook:** Tightened above-the-fold vertical rhythm across section/KPI/composer/mobile switcher; quieter neutral `ChannelBadge` with expanded vertical tap target; preserved 375px Table fit, scope headings, and 48px-ish row targets.
+- **A11y + docs:** Label-in-name fixes (`Print or save as PDF`, `Add online / bank entry (UPI)`); pending-Udhari link 24px tap target; `DESIGN.md` synced with hero/TopBar/roster.
+- **Council + gates:** ds-council UI preset on DeepSeek V4.1 Flash (high) — Round 1 7/7/7 (`CHANGES`) → Round 2 8/8/8 (`CHANGES`), 2-round cap reached (not approval); every Round 1 + Round 2 blocker/should/nit fixed after Round 2. Final gates green: `npx tsc --noEmit`, `npm run lint`, `npm test` (76), `npm run test:visual` (45), `npm run build`. Refreshed 24 visual baselines intentionally (13 cashbook, 11 statements). Locked `accounting.ts`, `udhari.ts`, `sync-*`, `types/*`, `ledger.json`, schema untouched.
 
 ## Current State & Bugs
-- **Live:** `main` = `origin/main` (merge `a19d567`, feature `0cc26e3`; this handover is the next docs commit). Vercel deploys from `main`.
-- **Open:** none from the round-10 leftovers; all six items closed with tests + baseline.
-- **Mobile Table layout note:** `<sm` uses `max-sm:table-fixed` with Income 80px / Expenses 144px and wrapping scoped headings; desktop Table unchanged (existing `cashbook-table-dark.png` baseline still passes).
-- **Design docs:** `DESIGN.md` updated for table scope parity, hidden Mode + inline UPI cue, and credit-band UPI hiding.
+- **Live:** `origin/main` = `aa972a8`; Vercel deployment verified live. Local `main` adds this docs/update commit (not pushed yet).
+- **Open:** no open findings from UI craft polish; no Round 3 was run due the hard 2-round cap, though all Round 2 fixes passed all gates.
+- **Mobile note:** Udhari rail metadata wraps with right-aligned channel badge; simulated `128 orders · 12 Dec` had zero card/document overflow. Cashbook 375px Table fit and header band alignment preserved.
 
 ## Exact Next Step
-1. Verify the Vercel deploy of current `main` (merge `a19d567` + handover docs) renders the Cashbook Table scope headings, 375px fit, and UPI scope on desktop + mobile.
+1. Push this docs update commit on `main` when ready (e.g. with the next merge), then confirm Vercel reflects it.
 2. Android parity: port the header scope filter + 4-card cash-box strip (`rashmi-products-android`), matching Web table scope rules where applicable.
 3. Continue roadmap: Port 3-tab nav + Online entry action to Android, then ship signed release APK.

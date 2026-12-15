@@ -17,7 +17,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Never commit `.env` files, secrets, `node_modules/`, or `/data/ledger.json`.
 - For any new feature or risky refactor: switch to `main`, create a new branch (`feature/<short-name>`), and work there.
 - Never merge into `main` or push to GitHub without user confirmation.
-- When the user says **"merge"**, that is confirmation for **both**: merge into `main` **and push `main` to `origin`** — local-only merges don't count, because the live Vercel site must reflect the change and be accessible anywhere. After pushing, verify the remote head matches local `main`.
+- When the user says **"merge"**, first run the `"update"` doc-sync step (unless the user says `"just merge"` / `"merge without docs"`, or the docs were already updated for the current work: verify build/tests if not already verified on the latest code, check off `PLAN.md`, refresh `HANDOVER.md`, touch `AGENTS.md`/`DESIGN.md`/`PRODUCT.md` only if decisions changed, and commit on the branch). Then merge into `main` **and push `main` to `origin`** — local-only merges don't count, because the live Vercel site must reflect the change and be accessible anywhere. After pushing, verify the remote head matches local `main`.
 - When the user says `"update"`:
   - Run build/tests to verify nothing is broken.
   - Check off completed milestones in `PLAN.md`.
