@@ -306,10 +306,17 @@ export function applySyncOperationToStore(
 ): LedgerStore {
   switch (op.kind) {
     case "replace_store": {
+      const hasIncomingProfiles =
+        Array.isArray(op.store.profiles) && op.store.profiles.length > 0;
       const normalized = normalizeStore(op.store);
       if (!normalized) return store;
       return {
         ...normalized,
+        // Older backups/snapshots omit `profiles`; never replace the stored
+        // custom/renamed list with the seeded defaults.
+        ...(!hasIncomingProfiles && store.profiles
+          ? { profiles: normalizeProfiles(store.profiles) }
+          : {}),
         updatedAt: Math.max(normalized.updatedAt ?? 0, op.clientTs),
       };
     }

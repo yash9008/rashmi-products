@@ -10,6 +10,7 @@ import {
   normalizeProfiles,
 } from "@/lib/cash-profiles";
 import { createEmptyStore, normalizeStore } from "@/lib/storage";
+import { dbToDayRow } from "@/lib/server/supabase";
 import {
   applySyncOperationToStore,
   coalesceOutbox,
@@ -326,6 +327,105 @@ test("Udhari payment linked entry keeps handledBy through sync + full pull", () 
     []
   );
   assert.equal(remote.days["2026-12-13"].entries[0].handledBy, "rashmi");
+});
+
+test("delta pull clears pouchHandedOver when Supabase row holds explicit {} but preserves absent column", () => {
+  const baseRow = {
+    date: "2026-12-13",
+    opening_cash_override: null,
+    cash_added: 0,
+    cash_added_source: null,
+    cash_deposited: 0,
+    cash_deposited_target: null,
+    pouch_saved: null,
+    actual_cash_count: null,
+    note: null,
+    updated_at: "2026-12-13T10:00:00.000Z",
+    client_updated_at: 9000,
+    deleted_at: null,
+  };
+
+  const clearedRow = dbToDayRow({ ...baseRow, pouch_handed_over: {} });
+  assert.deepEqual(clearedRow.pouchHandedOver, {});
+
+  const legacyRow = dbToDayRow(baseRow);
+  assert.equal("pouchHandedOver" in legacyRow, false);
+
+  const existing: LedgerStore = {
+    ...createEmptyStore(),
+    days: {
+      "2026-12-13": {
+        ...makeDay("2026-12-13", [
+          makeEntry("e1", "income", 500, { handledBy: "yash", mode: "cash" }),
+        ]),
+        pouchHandedOver: { yash: true },
+      },
+    },
+  };
+
+  const makeDeltaPull = (row: ReturnType<typeof dbToDayRow>): SyncPullResponse => ({
+    backend: "supabase",
+    mode: "delta",
+    cursor: "2026-12-13T10:00:00.000Z",
+    changes: {
+      ledgerEntries: [],
+      dayReconciliations: [row],
+      products: [],
+      udhariOrders: [],
+      udhariPayments: [],
+      settings: null,
+    },
+  });
+
+  // Explicit `{}` from Supabase clears the local checklist.
+  const cleared = mergeSyncPullIntoStore(existing, makeDeltaPull(clearedRow), []);
+  assert.equal(cleared.days["2026-12-13"].pouchHandedOver, undefined);
+
+  // A pre-migration row (column absent) keeps whatever the device had.
+  const preserved = mergeSyncPullIntoStore(existing, makeDeltaPull(legacyRow), []);
+  assert.deepEqual(preserved.days["2026-12-13"].pouchHandedOver, {
+    yash: true,
+  });
+});
+
+test("older replace_store without profiles preserves the stored custom profiles", () => {
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    profiles: [
+      { id: "yash", name: "Yash" },
+      { id: "rashmi", name: "Rashmi" },
+      { id: "vinod", name: "Vinod" },
+      { id: "mama", name: "Mama Patil" },
+    ],
+  };
+  const legacyStore: LedgerStore = { ...createEmptyStore() };
+  delete legacyStore.profiles;
+
+  const next = applySyncOperationToStore(store, {
+    kind: "replace_store",
+    opId: "op-replace-legacy",
+    clientTs: 12000,
+    store: legacyStore,
+  });
+  assert.deepEqual(
+    next.profiles?.map((profile) => profile.name),
+    ["Yash", "Rashmi", "Vinod", "Mama Patil"]
+  );
+
+  // A replace_store carrying an explicit list still replaces it.
+  const replaced = applySyncOperationToStore(store, {
+    kind: "replace_store",
+    opId: "op-replace-new",
+    clientTs: 13000,
+    store: {
+      ...legacyStore,
+      profiles: [{ id: "yash", name: "Yash" }],
+    },
+  });
+  assert.deepEqual(
+    replaced.profiles?.map((profile) => profile.name),
+    ["Yash"]
+  );
 });
 
 test("profile list syncs through settings without wiping on older clients", () => {

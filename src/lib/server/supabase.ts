@@ -214,6 +214,10 @@ export function dbToDayRow(
       : undefined;
   const note = toOptionalString(row.note);
   const pouchSaved = toNullableNumber(row.pouch_saved);
+  // Distinguish a pre-migration column (undefined/null — preserve client state)
+  // from an explicitly empty `{}` map (the last handoff was cleared).
+  const hasPouchHandedOver =
+    row.pouch_handed_over !== undefined && row.pouch_handed_over !== null;
   const pouchHandedOver = normalizePouchHandedOver(row.pouch_handed_over);
 
   return {
@@ -224,7 +228,7 @@ export function dbToDayRow(
     cashDeposited: toFiniteNumber(row.cash_deposited, 0),
     ...(cashDepositedTarget !== undefined ? { cashDepositedTarget } : {}),
     pouchSaved: pouchSaved !== null && pouchSaved >= 0 ? pouchSaved : null,
-    ...(Object.keys(pouchHandedOver).length > 0 ? { pouchHandedOver } : {}),
+    ...(hasPouchHandedOver ? { pouchHandedOver } : {}),
     actualCashCount: toNullableNumber(row.actual_cash_count),
     ...(note !== undefined ? { note } : {}),
     updatedAt: row.updated_at,

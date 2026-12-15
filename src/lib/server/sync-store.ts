@@ -1013,6 +1013,8 @@ async function replaceStoreInSupabase(
   deviceId: string,
   serverNowIso: string
 ): Promise<void> {
+  const hasIncomingProfiles =
+    Array.isArray(rawStore.profiles) && rawStore.profiles.length > 0;
   const normalized = normalizeStore(rawStore);
   if (!normalized) {
     throw new InvalidSyncOperationError("Invalid store payload");
@@ -1359,8 +1361,11 @@ async function replaceStoreInSupabase(
       rows.settings.partyChannels !== undefined
         ? normalizePartyChannels(rows.settings.partyChannels)
         : preservedPartyChannels;
+    // `normalizeStore` seeds default profiles when the client omitted them;
+    // only write profiles back when the incoming store actually carried a list
+    // (older clients/backups omit it and must preserve the stored column).
     const incomingProfiles =
-      rows.settings.profiles !== undefined
+      hasIncomingProfiles && rows.settings.profiles !== undefined
         ? normalizeProfiles(rows.settings.profiles)
         : undefined;
     const { error } = await supabase.from("ledger_settings").upsert(
