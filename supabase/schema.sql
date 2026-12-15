@@ -11,6 +11,7 @@ create table if not exists public.ledger_entries (
   amount numeric(12,2) not null check (amount > 0),
   mode text not null default 'cash' check (mode in ('cash', 'upi')),
   udhari_payment_id text,
+  handled_by text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
@@ -37,6 +38,7 @@ create table if not exists public.day_reconciliations (
   cash_deposited numeric(12,2) not null default 0 check (cash_deposited >= 0),
   cash_deposited_target text check (cash_deposited_target is null or cash_deposited_target in ('owner', 'bank', 'reimburse')),
   pouch_saved numeric(12,2) check (pouch_saved is null or pouch_saved >= 0),
+  pouch_handed_over jsonb not null default '{}'::jsonb,
   actual_cash_count numeric(12,2) check (actual_cash_count is null or actual_cash_count >= 0),
   note text,
   updated_at timestamptz not null default now(),
@@ -135,6 +137,7 @@ create table if not exists public.ledger_settings (
   known_expense_labels text[] not null default '{}'::text[],
   known_udhari_customers text[] not null default '{}'::text[],
   party_channels jsonb not null default '{}'::jsonb,
+  profiles jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
   updated_by_device text
@@ -176,6 +179,15 @@ alter table public.ledger_settings
 
 alter table public.ledger_settings
   add column if not exists party_channels jsonb not null default '{}'::jsonb;
+
+alter table public.ledger_entries
+  add column if not exists handled_by text;
+
+alter table public.day_reconciliations
+  add column if not exists pouch_handed_over jsonb not null default '{}'::jsonb;
+
+alter table public.ledger_settings
+  add column if not exists profiles jsonb not null default '[]'::jsonb;
 
 -- Enable Row Level Security with no anon/authenticated policies:
 -- Only the Next.js server using SUPABASE_SERVICE_ROLE_KEY may access these tables.

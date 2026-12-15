@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { ProfileMenu } from "@/components/Profiles";
 import { useTheme } from "@/components/ThemeProvider";
 import { Button } from "@/components/ui/button";
 import {
@@ -405,6 +406,9 @@ function SidebarBody({
 
       {/* Bottom Sync & Backup Utility */}
       <div className="flex flex-col gap-0.5 border-t border-sidebar-border px-2.5 py-2.5">
+        <div className="pb-1.5">
+          <ProfileMenu variant="sidebar" />
+        </div>
         <Popover open={syncOpen} onOpenChange={setSyncOpen}>
           <PopoverTrigger
             render={

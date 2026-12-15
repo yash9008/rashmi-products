@@ -7,6 +7,7 @@ import {
   type PouchShortfallSource,
   type ProductUnit,
 } from "@/types/ledger";
+import { normalizePouchHandedOver } from "@/lib/cash-profiles";
 import {
   type SyncDayReconciliationRow,
   type SyncLedgerEntryRow,
@@ -72,6 +73,7 @@ export interface DbLedgerEntry {
   amount: number | string;
   mode: "cash" | "upi";
   udhari_payment_id: string | null;
+  handled_by?: string | null;
   created_at: string;
   updated_at: string;
   client_updated_at: number | string;
@@ -87,6 +89,7 @@ export interface DbDayReconciliation {
   cash_deposited: number | string;
   cash_deposited_target: string | null;
   pouch_saved?: number | string | null;
+  pouch_handed_over?: unknown;
   actual_cash_count: number | string | null;
   note: string | null;
   updated_at: string;
@@ -153,6 +156,7 @@ export interface DbLedgerSettings {
   known_income_parties: string[] | null;
   known_expense_labels: string[] | null;
   known_udhari_customers: string[] | null;
+  profiles?: unknown;
   updated_at: string;
   client_updated_at: number | string;
   updated_by_device?: string | null;
@@ -177,6 +181,7 @@ export interface DbPouchSettlement {
 export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
   const note = toOptionalString(row.note);
   const udhariPaymentId = toOptionalString(row.udhari_payment_id);
+  const handledBy = toOptionalString(row.handled_by);
   return {
     id: row.id,
     date: row.date,
@@ -186,6 +191,7 @@ export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
     amount: toFiniteNumber(row.amount, 0),
     mode: row.mode === "upi" ? "upi" : "cash",
     ...(udhariPaymentId !== undefined ? { udhariPaymentId } : {}),
+    ...(handledBy !== undefined ? { handledBy } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
@@ -208,6 +214,7 @@ export function dbToDayRow(
       : undefined;
   const note = toOptionalString(row.note);
   const pouchSaved = toNullableNumber(row.pouch_saved);
+  const pouchHandedOver = normalizePouchHandedOver(row.pouch_handed_over);
 
   return {
     date: row.date,
@@ -217,6 +224,7 @@ export function dbToDayRow(
     cashDeposited: toFiniteNumber(row.cash_deposited, 0),
     ...(cashDepositedTarget !== undefined ? { cashDepositedTarget } : {}),
     pouchSaved: pouchSaved !== null && pouchSaved >= 0 ? pouchSaved : null,
+    ...(Object.keys(pouchHandedOver).length > 0 ? { pouchHandedOver } : {}),
     actualCashCount: toNullableNumber(row.actual_cash_count),
     ...(note !== undefined ? { note } : {}),
     updatedAt: row.updated_at,

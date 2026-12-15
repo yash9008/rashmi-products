@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChannelToggle } from "@/components/LedgerWorkspace";
+import { ByProfilePill, useProfileControls } from "@/components/Profiles";
 import {
   Popover,
   PopoverContent,
@@ -72,6 +73,8 @@ interface OnlineEntrySheetProps {
     amount: number;
     /** Income only: the `Shop | Direct` channel chosen in the sheet. */
     channel?: CustomerChannel;
+    /** Profile id this entry is attributed to. */
+    handledBy?: string;
     /** Day the entry files to — passed through, never resolved by the sheet. */
     targetDate: string;
   }) => void;
@@ -134,6 +137,11 @@ export function OnlineEntrySheet({
   // `null` follows the party's resolved channel; a value is an explicit tap.
   const [channelOverride, setChannelOverride] =
     React.useState<CustomerChannel | null>(null);
+  const { activeProfileId } = useProfileControls();
+  const [handledByOverride, setHandledByOverride] = React.useState<
+    string | null
+  >(null);
+  const effectiveHandledBy = handledByOverride ?? activeProfileId;
   // Nothing may be filed into the future: the register clamps its own target
   // day to today, and this picker is the only other way into `targetDate`.
   const todayISO = getTodayISO();
@@ -236,6 +244,7 @@ export function OnlineEntrySheet({
     setDatePopoverOpen(false);
     setPickedDate(null);
     setChannelOverride(null);
+    setHandledByOverride(null);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -295,6 +304,7 @@ export function OnlineEntrySheet({
       note: note.trim() || undefined,
       amount: roundedAmount,
       ...(entryType === "income" ? { channel: effectiveChannel } : {}),
+      ...(effectiveHandledBy ? { handledBy: effectiveHandledBy } : {}),
       targetDate: effectiveTargetDate,
     });
     handleOpenChange(false);
@@ -409,6 +419,18 @@ export function OnlineEntrySheet({
               Out
             </ToggleGroupItem>
           </ToggleGroup>
+
+          {/* Attribution — auto-tagged with this device's active profile; one
+              tap overrides when entering on someone else's behalf. */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Handled by
+            </span>
+            <ByProfilePill
+              valueId={effectiveHandledBy}
+              onChange={setHandledByOverride}
+            />
+          </div>
 
           {/* Party + Amount share ONE positioning context so the suggestion
               list opens BELOW the amount field instead of covering it. */}

@@ -36,6 +36,8 @@ test.beforeEach(async ({ page }) => {
 async function gotoStatements(page: Page, theme: Theme) {
   await page.addInitScript((value: string) => {
     window.localStorage.setItem("rashmi-theme", value);
+    // Statements baselines do not exercise the first-visit profile picker.
+    window.localStorage.setItem("rojmel.activeProfile.v1", "yash");
   }, theme);
 
   // The workspace pulls once on hydration. Waiting for that read guarantees the

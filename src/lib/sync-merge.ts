@@ -12,6 +12,7 @@ import {
   normalizeStore,
 } from "@/lib/storage";
 import { normalizePartyChannels } from "@/lib/party-channels";
+import { normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
 import {
   type DayRecord,
   type LedgerEntry,
@@ -47,6 +48,7 @@ function dayHasMeaningfulReconciliation(day: DayRecord): boolean {
     day.cashDepositedTarget !== undefined ||
     isManualPouchValue(day.pouchSaved) ||
     day.actualCashCount !== null ||
+    Object.keys(normalizePouchHandedOver(day.pouchHandedOver)).length > 0 ||
     (typeof day.note === "string" && day.note.trim().length > 0)
   );
 }
@@ -74,6 +76,7 @@ function stripEntryMeta(row: SyncLedgerEntryRow): LedgerEntry {
     amount: row.amount,
     mode: row.mode,
     ...(row.udhariPaymentId ? { udhariPaymentId: row.udhariPaymentId } : {}),
+    ...(row.handledBy ? { handledBy: row.handledBy } : {}),
     createdAt: row.createdAt,
   };
 }
@@ -192,6 +195,9 @@ export function storeToSyncRows(
         pouchSaved: isManualPouchValue(day.pouchSaved)
           ? Math.round(day.pouchSaved * 100) / 100
           : null,
+        ...(Object.keys(normalizePouchHandedOver(day.pouchHandedOver)).length > 0
+          ? { pouchHandedOver: normalizePouchHandedOver(day.pouchHandedOver) }
+          : {}),
         actualCashCount: day.actualCashCount,
         ...(day.note ? { note: day.note } : {}),
         updatedAt: nowIso,
@@ -245,6 +251,7 @@ export function storeToSyncRows(
     ...(store.partyChannels && Object.keys(store.partyChannels).length > 0
       ? { partyChannels: { ...store.partyChannels } }
       : {}),
+    profiles: normalizeProfiles(store.profiles).map((profile) => ({ ...profile })),
     updatedAt: nowIso,
     clientUpdatedAt,
   };
@@ -378,6 +385,18 @@ export function applySyncOperationToStore(
       if (!op.cashAddedSource) delete updated.cashAddedSource;
       if (!op.cashDepositedTarget) delete updated.cashDepositedTarget;
       if (op.pouchSaved === null) delete updated.pouchSaved;
+      if (op.pouchHandedOver !== undefined) {
+        const normalized = normalizePouchHandedOver(op.pouchHandedOver);
+        if (Object.keys(normalized).length > 0) {
+          updated.pouchHandedOver = normalized;
+        } else {
+          delete updated.pouchHandedOver;
+        }
+      } else if (Object.keys(normalizePouchHandedOver(existing.pouchHandedOver)).length > 0) {
+        updated.pouchHandedOver = normalizePouchHandedOver(existing.pouchHandedOver);
+      } else {
+        delete updated.pouchHandedOver;
+      }
       if (!op.note || !op.note.trim()) delete updated.note;
 
       const nextDays = { ...store.days };
@@ -535,6 +554,9 @@ export function applySyncOperationToStore(
         // map in that case (LWW only applies to the fields they do send).
         ...(op.partyChannels
           ? { partyChannels: normalizePartyChannels(op.partyChannels) }
+          : {}),
+        ...(op.profiles !== undefined
+          ? { profiles: normalizeProfiles(op.profiles) }
           : {}),
       };
     }
@@ -714,6 +736,9 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
       ...(isManualPouchValue(recon.pouchSaved)
         ? { pouchSaved: Math.round(recon.pouchSaved * 100) / 100 }
         : {}),
+      ...(Object.keys(normalizePouchHandedOver(recon.pouchHandedOver)).length > 0
+        ? { pouchHandedOver: normalizePouchHandedOver(recon.pouchHandedOver) }
+        : {}),
       actualCashCount: recon.actualCashCount,
       ...(recon.note ? { note: recon.note } : {}),
     };
@@ -793,6 +818,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     ]),
     products:
       activeProducts.length > 0 ? activeProducts : cloneDefaultProducts(),
+    profiles: normalizeProfiles(settings?.profiles),
     udhariOrders: activeOrders,
     udhariPayments: activePayments,
     knownUdhariCustomers: dedupeStringsCaseInsensitive([
@@ -832,6 +858,9 @@ export function mergeSyncPullIntoStore(
       ...(currentStore.partyChannels
         ? { partyChannels: { ...currentStore.partyChannels } }
         : {}),
+      profiles: normalizeProfiles(currentStore.profiles).map((profile) => ({
+        ...profile,
+      })),
     };
 
     if (!pendingIndex.hasReplaceStore) {
@@ -877,6 +906,13 @@ export function mergeSyncPullIntoStore(
             ...(isManualPouchValue(recon.pouchSaved)
               ? { pouchSaved: Math.round(recon.pouchSaved * 100) / 100 }
               : {}),
+            ...(recon.pouchHandedOver !== undefined
+              ? Object.keys(normalizePouchHandedOver(recon.pouchHandedOver)).length > 0
+                ? { pouchHandedOver: normalizePouchHandedOver(recon.pouchHandedOver) }
+                : {}
+              : existing && Object.keys(normalizePouchHandedOver(existing.pouchHandedOver)).length > 0
+                ? { pouchHandedOver: normalizePouchHandedOver(existing.pouchHandedOver) }
+                : {}),
             actualCashCount: recon.actualCashCount,
             ...(recon.note ? { note: recon.note } : {}),
           };
@@ -1032,6 +1068,9 @@ export function mergeSyncPullIntoStore(
             pull.changes.settings.partyChannels
           );
         }
+        if (pull.changes.settings.profiles !== undefined) {
+          next.profiles = normalizeProfiles(pull.changes.settings.profiles);
+        }
       }
 
       if (maxTs > 0) {
@@ -1127,6 +1166,9 @@ export function coalesceOutbox(
                 ...(nextOp.partyChannels ?? {}),
               },
             }
+          : {}),
+        ...(nextOp.profiles !== undefined || last.profiles !== undefined
+          ? { profiles: nextOp.profiles ?? last.profiles }
           : {}),
       },
     ];
