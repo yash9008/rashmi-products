@@ -331,6 +331,21 @@ export function UdhariView({
 
   const totals = React.useMemo(() => computeUdhariTotals(summaries), [summaries]);
 
+  // Roster rows are stretched overlay buttons; carry the financial summary in
+  // the accessible name so keyboard/screen-reader users still hear the amount
+  // when the visual text sits outside the button element.
+  const getCustomerRowLabel = (cust: (typeof summaries)[number]) => {
+    const statusText =
+      cust.status === "pending"
+        ? `${formatINR(cust.balance)} pending`
+        : cust.status === "advance"
+          ? `${formatINR(Math.abs(cust.balance))} advance`
+          : "paid";
+    return `View ${cust.customer} khata, ${cust.orderCount} ${
+      cust.orderCount === 1 ? "order" : "orders"
+    }, ${statusText}`;
+  };
+
   const [filter, setFilter] = React.useState<CustomerFilter>("all");
   const [productsOpen, setProductsOpen] = React.useState(false);
 
@@ -779,12 +794,12 @@ export function UdhariView({
                             onSelectCustomer(cust.customer);
                           }}
                           aria-current={isSelected ? "true" : undefined}
-                          aria-label={`View ${cust.customer} khata`}
+                          aria-label={getCustomerRowLabel(cust)}
+                          title={cust.customer}
                           className="absolute inset-0 z-0 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                         />
                         <div className="pointer-events-none relative z-[1] flex flex-1 flex-col gap-1.5 px-2.5 pt-2.5 pb-2">
                           <span
-                            title={cust.customer}
                             className={cn(
                               "block truncate text-xs leading-4",
                               isSelected
@@ -794,14 +809,13 @@ export function UdhariView({
                           >
                             {cust.customer}
                           </span>
-                          <span className="num-tabular flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[10px] leading-4 text-muted-foreground">
+                          <span className="num-tabular flex items-center justify-between gap-x-2 text-[10px] leading-4 text-muted-foreground">
                             <span className="whitespace-nowrap">
                               {cust.orderCount}{" "}
                               {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                               {formatShortDate(cust.lastActivityDate)}
                             </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="pointer-events-auto relative z-10 inline-flex">
+                            <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
                               {renderCustomerChannel(cust.customer)}
                             </span>
                           </span>
@@ -882,7 +896,8 @@ export function UdhariView({
                               onSelectCustomer(cust.customer);
                             }}
                             aria-current={isSelected ? "true" : undefined}
-                            aria-label={`View ${cust.customer} khata`}
+                            aria-label={getCustomerRowLabel(cust)}
+                            title={cust.customer}
                             className="absolute inset-0 z-0 rounded-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                           />
                           <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 items-center gap-3 px-2.5 py-2.5">
@@ -900,7 +915,6 @@ export function UdhariView({
 
                             <span className="min-w-0 flex-1">
                               <span
-                                title={cust.customer}
                                 className={cn(
                                   "block truncate text-[13px] leading-5",
                                   isSelected
@@ -910,14 +924,13 @@ export function UdhariView({
                               >
                                 {cust.customer}
                               </span>
-                              <span className="num-tabular mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
+                              <span className="num-tabular mt-0.5 flex items-center justify-between gap-x-2 text-[11px] leading-4 text-muted-foreground">
                                 <span className="whitespace-nowrap">
                                   {cust.orderCount}{" "}
                                   {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                                   {formatShortDate(cust.lastActivityDate)}
                                 </span>
-                                <span aria-hidden="true">·</span>
-                                <span className="pointer-events-auto relative z-10 inline-flex">
+                                <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
                                   {renderCustomerChannel(cust.customer)}
                                 </span>
                               </span>

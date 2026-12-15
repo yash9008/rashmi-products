@@ -677,7 +677,7 @@ export function TopBar({
                 onClick={() => {
                   if (!statementIsEmpty) window.print();
                 }}
-                aria-label="Print statement"
+                aria-label="Print or save as PDF"
                 title="Print or save as PDF (A4)"
                 aria-disabled={statementIsEmpty || undefined}
                 className={cn(
@@ -746,8 +746,8 @@ export function TopBar({
           variant="ghost"
           size="sm"
           onClick={onOpenOnlineEntry}
-          aria-label="Add online / bank entry"
-          title="Add online / bank entry"
+          aria-label="Add online / bank entry (UPI)"
+          title="Add online / bank entry (UPI)"
           className={cn(
             "h-10 shrink-0 items-center justify-center gap-1 rounded-lg bg-primary-soft px-1.5 text-xs font-semibold text-primary hover:bg-primary-soft/75 hover:text-primary",
             "sm:gap-1.5 sm:px-2.5",

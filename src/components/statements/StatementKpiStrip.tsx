@@ -207,7 +207,7 @@ export function StatementKpiStrip({
         <button
           type="button"
           onClick={onOpenUdhari}
-          className="num-tabular mt-2 inline-flex items-center gap-1 text-[11px] font-medium tracking-tight text-udhari transition-colors hover:underline hover:underline-offset-2"
+          className="num-tabular mt-auto inline-flex min-h-6 items-center gap-1 pt-1.5 text-[11px] font-medium tracking-tight text-udhari transition-colors hover:underline hover:underline-offset-2"
         >
           <span>
             Pending Udhari {formatINR(statement.totalOutstandingUdhari)}
@@ -216,7 +216,7 @@ export function StatementKpiStrip({
           <ArrowRight className="size-3 shrink-0" strokeWidth={1.6} />
         </button>
       ) : (
-        <span className="num-tabular mt-2 block text-[11px] text-muted-foreground">
+        <span className="num-tabular mt-auto block pt-1.5 text-[11px] text-muted-foreground">
           Pending Udhari {formatINR(0)}
         </span>
       )}
@@ -236,7 +236,7 @@ export function StatementKpiStrip({
         {/* Hero — Earned Profit in All Business scope (every state); scoped Net otherwise */}
         <div
           className={cn(
-            "metric-card relative col-span-2 overflow-hidden border-t-[3px] px-4 py-3.5 lg:col-span-1",
+            "metric-card relative col-span-2 overflow-hidden border-t-[3px] px-4 py-3.5 lg:col-span-1 print:col-span-1",
             // Zero keeps the emerald accent — the hero never loses it.
             heroValue < 0 ? "border-t-expense" : "border-t-income",
             isEmptyPeriod &&
@@ -331,8 +331,8 @@ export function StatementKpiStrip({
         {/* Total Outflow (Expenses) — All Business; scoped outflow otherwise */}
         <div
           className={cn(
-            "metric-card relative overflow-hidden border-t-[3px] px-4 py-3.5",
-            isAllScope && "col-span-2 lg:col-span-1",
+            "metric-card relative flex flex-col overflow-hidden border-t-[3px] px-4 py-3.5",
+            isAllScope && "col-span-2 lg:col-span-1 print:col-span-1",
             statement.totalExpenses > 0 ||
               (scope !== "all" && scoped.outflow > 0) ||
               isEmptyPeriod
@@ -341,7 +341,12 @@ export function StatementKpiStrip({
             isEmptyPeriod && "border-t-expense/35"
           )}
         >
-          <span className="metric-label block max-sm:min-h-8">
+          <span
+            className={cn(
+              "metric-label block",
+              !isAllScope && "max-sm:min-h-8"
+            )}
+          >
             {scope === "all"
               ? "Total Outflow"
               : scope === "cash"
@@ -363,7 +368,7 @@ export function StatementKpiStrip({
             />
           </div>
           {scope === "all" ? (
-            <div className="mt-1.5 flex flex-col gap-1.5">
+            <div className="mt-auto flex flex-col gap-1.5 pt-1.5">
               {showOutflowMoM && mom && (
                 <span>
                   <MoMPill
@@ -416,7 +421,7 @@ export function StatementKpiStrip({
               </span>
             </div>
           ) : (
-            <span className="num-tabular mt-1.5 block text-[11px] text-muted-foreground">
+            <span className="num-tabular mt-auto block pt-1.5 text-[11px] text-muted-foreground">
               {outflowSharePercent !== null
                 ? `${outflowSharePercent.toFixed(1)}% of inflow`
                 : "No inflow"}
@@ -429,7 +434,7 @@ export function StatementKpiStrip({
         {scope === "upi" ? (
           <div
             className={cn(
-              "metric-card relative col-span-2 overflow-hidden border-t-[3px] border-t-primary px-4 py-3.5 lg:col-span-1 print:col-span-1",
+              "metric-card relative col-span-2 flex flex-col overflow-hidden border-t-[3px] border-t-primary px-4 py-3.5 lg:col-span-1 print:col-span-1",
               isEmptyPeriod && "border-t-primary/60"
             )}
           >
@@ -454,7 +459,7 @@ export function StatementKpiStrip({
         ) : (
           <div
             className={cn(
-              "metric-card relative col-span-2 overflow-hidden border-t-[3px] border-t-primary px-4 py-3.5 lg:col-span-1 print:col-span-1",
+              "metric-card relative col-span-2 flex flex-col overflow-hidden border-t-[3px] border-t-primary px-4 py-3.5 lg:col-span-1 print:col-span-1",
               isEmptyPeriod && "border-t-primary/60"
             )}
           >
