@@ -298,6 +298,46 @@ function buildPull(options?: {
   };
 }
 
+/**
+ * Same 13 Dec day with entry attribution:
+ * - Yash: cash in 500 + 320 = 820; UPI rows (375, 1,260, 450) must be ignored
+ * - Rashmi: cash in 880 − cash out 640 = +240
+ * - Vinod: cash out only 3,000 = −3,000 (Take from pouch)
+ * - e13-6 / e13-8 stay untagged legacy rows (never enter pocket math)
+ */
+function buildAttributedPull(): SyncPullResponse {
+  const pull = buildPull();
+  const handledBy: Record<string, string> = {
+    "e13-1": "yash",
+    "e13-2": "yash",
+    "e13-3": "rashmi",
+    "e13-4": "yash",
+    "e13-5": "yash",
+    "e13-7": "rashmi",
+    "e13-9": "vinod",
+    "e13-10": "yash",
+  };
+  return {
+    ...pull,
+    changes: {
+      ...pull.changes,
+      ledgerEntries: pull.changes.ledgerEntries.map((row) =>
+        handledBy[row.id] ? { ...row, handledBy: handledBy[row.id] } : row
+      ),
+      settings: pull.changes.settings
+        ? {
+            ...pull.changes.settings,
+            profiles: [
+              { id: "yash", name: "Yash" },
+              { id: "rashmi", name: "Rashmi" },
+              { id: "vinod", name: "Vinod" },
+            ],
+          }
+        : pull.changes.settings,
+    },
+  };
+}
+
 /* ------------------------------- helpers -------------------------------- */
 
 async function settle(page: Page) {
@@ -318,7 +358,8 @@ async function parkMouse(page: Page) {
 async function gotoCashbook(
   page: Page,
   theme: Theme,
-  pull: SyncPullResponse
+  pull: SyncPullResponse,
+  options?: { activeProfileId?: string | null }
 ) {
   // Block every write path before the app can fire one.
   await page.route("**/api/sync/push", (route) => route.abort());
@@ -332,9 +373,27 @@ async function gotoCashbook(
     })
   );
 
-  await page.addInitScript((value: string) => {
-    window.localStorage.setItem("rashmi-theme", value);
-  }, theme);
+  const activeProfileId =
+    options && "activeProfileId" in options ? options.activeProfileId : "yash";
+  await page.addInitScript(
+    ({
+      theme: themeValue,
+      activeProfileId: profileId,
+    }: {
+      theme: string;
+      activeProfileId: string | null;
+    }) => {
+      window.localStorage.setItem("rashmi-theme", themeValue);
+      if (profileId) {
+        window.localStorage.setItem("rojmel.activeProfile.v1", profileId);
+        window.localStorage.setItem("activeProfileId", profileId);
+      } else {
+        window.localStorage.removeItem("rojmel.activeProfile.v1");
+        window.localStorage.removeItem("activeProfileId");
+      }
+    },
+    { theme, activeProfileId: activeProfileId ?? null }
+  );
 
   // Freeze Date without faking timers, so hydration, ResizeObserver and fonts
   // behave exactly like a normal session.
@@ -860,11 +919,12 @@ test.describe("cashbook desktop", () => {
       expect(
         Math.abs(rows.income.firstRule! - rows.expense.firstRule!)
       ).toBeLessThanOrEqual(0.5);
-      // At 1024 the income row wraps, so both reserve the 56.5px height.
-      if (width === 1024) {
+      // At 1024 / 1120 / 1200 the income row wraps (mode + channel + By pill
+      // + note/udhari cluster exceed the column), so both reserve 56.5px.
+      if (width <= 1200) {
         expect(rows.income.metaHeight).toBeGreaterThan(50);
       } else {
-        // 1120 / 1200 / 1440 all fit the meta row on one ~28px line.
+        // 1440 fits the meta row on one ~28px line.
         expect(rows.income.metaHeight).toBeGreaterThan(20);
         expect(rows.income.metaHeight).toBeLessThan(40);
       }
@@ -1929,5 +1989,437 @@ test.describe("cashbook keyboard", () => {
     await expect(
       channel.getByRole("button", { name: "Shop" })
     ).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("cashbook profiles & pouch handoff", () => {
+  test("first visit picker persists the active profile for this device", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildAttributedPull(), {
+      activeProfileId: null,
+    });
+
+    const picker = page.getByRole("region", {
+      name: "Who is using this device?",
+    });
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Yash" })).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Rashmi" })).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Vinod" })).toBeVisible();
+    await expect(picker.getByRole("button", { name: "+ Add" })).toBeVisible();
+
+    await picker.getByRole("button", { name: "Rashmi" }).click();
+    await expect(picker).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        window.localStorage.getItem("rojmel.activeProfile.v1")
+      )
+    ).toBe("rashmi");
+    await expect(
+      page.getByRole("button", {
+        name: /Active on this device: Rashmi/,
+      })
+    ).toBeVisible();
+    await expect(
+      incomeColumn(page).getByRole("button", { name: "Handled by Rashmi" })
+    ).toBeVisible();
+  });
+
+  test("profile menu switches, creates, renames and removes an unused profile", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildAttributedPull());
+
+    await page
+      .getByRole("button", { name: /Active on this device: Yash/ })
+      .click();
+    const pop = page.locator('[data-slot="popover-content"]');
+    await expect(pop.getByText("Cashbook profiles")).toBeVisible();
+
+    // Vinod is tagged on a row, so it cannot be removed (but can be renamed).
+    await expect(
+      pop.getByRole("button", { name: "Remove Vinod" })
+    ).toBeDisabled();
+
+    // Create custom profile.
+    await pop.getByRole("textbox", { name: "New profile name" }).fill("Mama");
+    await pop.getByRole("button", { name: "+ Add" }).click();
+    await expect(
+      pop.getByRole("button", { name: "Rename Mama" })
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => {
+        const store = JSON.parse(
+          window.localStorage.getItem("rojmel.ledger.v1") ?? "{}"
+        );
+        return store.profiles?.map((p: { id: string; name: string }) => p.name);
+      })
+    ).toEqual(["Yash", "Rashmi", "Vinod", "Mama"]);
+
+    // Rename it.
+    await pop.getByRole("button", { name: "Rename Mama" }).click();
+    const renameInput = pop.getByRole("textbox", { name: "Rename Mama" });
+    await renameInput.fill("Mama Patil");
+    await pop.getByRole("button", { name: "Save name for Mama" }).click();
+    await expect(
+      pop.getByRole("button", { name: "Rename Mama Patil" })
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => {
+        const store = JSON.parse(
+          window.localStorage.getItem("rojmel.ledger.v1") ?? "{}"
+        );
+        return store.profiles?.find(
+          (p: { id: string; name: string }) => p.id === "mama"
+        )?.name;
+      })
+    ).toBe("Mama Patil");
+
+    // Remove unused custom profile.
+    await pop.getByRole("button", { name: "Remove Mama Patil" }).click();
+    await expect(
+      pop.getByRole("button", { name: "Rename Mama Patil" })
+    ).toHaveCount(0);
+    expect(
+      await page.evaluate(() => {
+        const store = JSON.parse(
+          window.localStorage.getItem("rojmel.ledger.v1") ?? "{}"
+        );
+        return store.profiles?.some(
+          (p: { id: string }) => p.id === "mama"
+        );
+      })
+    ).toBe(false);
+
+    // Switch active profile from the same popover.
+    await pop.getByRole("button", { name: "Rashmi", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: /Active on this device: Rashmi/ })
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        window.localStorage.getItem("rojmel.activeProfile.v1")
+      )
+    ).toBe("rashmi");
+  });
+
+  test("legacy untagged day has no pouch strip and clean rows", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildPull());
+
+    await expect(
+      page.getByRole("region", { name: /Cash in Pocket/ })
+    ).toHaveCount(0);
+    const anandRow = incomeColumn(page)
+      .locator("li")
+      .filter({ hasText: "Anand Sweets" })
+      .first();
+    await expect(anandRow).toBeVisible();
+    await expect(anandRow).not.toContainText("Yash");
+  });
+
+  test("pouch handoff uses cash-only math, toggles, filters and leaves closing cash unchanged", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildAttributedPull());
+
+    const strip = page.getByRole("region", { name: /Cash in Pocket/ });
+    await expect(strip).toBeVisible();
+    await expect(strip).toContainText("Today's Pouch Handoff");
+
+    const yashCard = strip.locator('[data-profile-card="yash"]');
+    const rashmiCard = strip.locator('[data-profile-card="rashmi"]');
+    const vinodCard = strip.locator('[data-profile-card="vinod"]');
+    await expect(yashCard).toContainText("+₹820");
+    await expect(rashmiCard).toContainText("+₹240");
+    await expect(vinodCard).toContainText("−₹3,000");
+    await expect(vinodCard).toContainText("Take from pouch");
+    // UPI entries tagged Yash (₹375 / ₹1,260 / ₹450) never enter pocket math.
+    await expect(yashCard).toContainText("Out ₹0");
+
+    // Untagged legacy rows stay clean; tagged rows show a subtle pill.
+    const income = incomeColumn(page);
+    const khedekarRow = income.locator("li").filter({ hasText: "Khedekar" });
+    await expect(khedekarRow).not.toContainText("Yash");
+    const anandCashRow = income
+      .locator("li")
+      .filter({ hasText: "Anand Sweets" })
+      .filter({ hasNotText: "UPI" });
+    await expect(anandCashRow).toContainText("Yash");
+
+    // Same-party grouping stays clean and expansion reveals each row's owner.
+    const suruchiGroup = income
+      .locator("button[aria-expanded]")
+      .filter({ hasText: "Suruchi Sweets" })
+      .first();
+    await suruchiGroup.click();
+    const suruchiRows = income
+      .locator("ul ul > li")
+      .filter({ hasText: "Suruchi Sweets" });
+    await expect(suruchiRows).toHaveCount(2);
+    await expect(suruchiRows.filter({ hasText: "Rashmi" })).toHaveCount(1);
+    await expect(suruchiRows.filter({ hasText: "Yash" })).toHaveCount(1);
+
+    // Clicking a person card scopes the rows; Show all resets it.
+    await strip.getByRole("button", { name: "Filter entries by Yash" }).click();
+    await expect(page.getByText(/Showing only Yash/)).toBeVisible();
+    await expect(
+      income.locator("li").filter({ hasText: "Khedekar" })
+    ).toHaveCount(0);
+    // Yash's only expense is the UPI Tempo rent row: UPI rows still carry
+    // attribution for filtering even though they stay out of pocket math.
+    const expenseColumn = page.locator(
+      'section[aria-label="Expenses ledger column"]'
+    );
+    await expect(
+      expenseColumn.locator("li").filter({ hasText: "Tempo rent" })
+    ).toHaveCount(1);
+    await expect(
+      expenseColumn.locator("li").filter({ hasText: "Dal" })
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Show all" }).click();
+    await expect(page.getByText(/Showing only Yash/)).toHaveCount(0);
+    await expect(
+      income.locator("li").filter({ hasText: "Khedekar" })
+    ).toHaveCount(1);
+
+    // Toggle checklist state without moving Closing Cash.
+    const hero = page
+      .locator(".metric-card")
+      .filter({ visible: true })
+      .filter({ hasText: "Closing cash" })
+      .first();
+    const closingBefore = (
+      await hero.locator("span.num-tabular").first().textContent()
+    )?.trim();
+
+    await strip
+      .getByRole("button", { name: "○ Put in pouch — Yash" })
+      .click();
+    await expect(
+      strip.getByRole("button", { name: "✓ Put in pouch — Yash" })
+    ).toHaveAttribute("aria-pressed", "true");
+    const closingAfter = (
+      await hero.locator("span.num-tabular").first().textContent()
+    )?.trim();
+    expect(closingAfter).toBe(closingBefore);
+
+    const persisted = await page.evaluate(() => {
+      const store = JSON.parse(
+        window.localStorage.getItem("rojmel.ledger.v1") ?? "{}"
+      );
+      const outbox = JSON.parse(
+        window.localStorage.getItem("rojmel.sync.outbox.v1") ?? "[]"
+      );
+      return {
+        handedOver: store.days?.["2026-12-13"]?.pouchHandedOver,
+        lastOp: outbox[outbox.length - 1],
+      };
+    });
+    expect(persisted.handedOver).toEqual({ yash: true });
+    expect(persisted.lastOp).toMatchObject({
+      kind: "upsert_day_reconciliation",
+      date: "2026-12-13",
+      pouchHandedOver: { yash: true },
+    });
+
+    // Unticking clears the persisted key.
+    await strip
+      .getByRole("button", { name: "✓ Put in pouch — Yash" })
+      .click();
+    await expect(
+      strip.getByRole("button", { name: "○ Put in pouch — Yash" })
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => {
+        const store = JSON.parse(
+          window.localStorage.getItem("rojmel.ledger.v1") ?? "{}"
+        );
+        return store.days?.["2026-12-13"]?.pouchHandedOver;
+      })
+    ).toBeUndefined();
+
+    // Negative net uses Settle from pouch wording.
+    await strip
+      .getByRole("button", { name: "○ Settle from pouch — Vinod" })
+      .click();
+    await expect(
+      strip.getByRole("button", { name: "✓ Settled from pouch — Vinod" })
+    ).toHaveAttribute("aria-pressed", "true");
+
+    // The person filter also resets automatically when the viewed day changes.
+    await strip.getByRole("button", { name: "Filter entries by Yash" }).click();
+    await expect(page.getByText(/Showing only Yash/)).toBeVisible();
+    await page.getByRole("button", { name: "Previous day" }).click();
+    await expect(
+      page.getByRole("heading", { name: /Sat, 12 Dec 2026/ })
+    ).toBeVisible();
+    await expect(page.getByText(/Showing only Yash/)).toHaveCount(0);
+  });
+
+  test("composer By pill auto-tags and override persists through edit", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildAttributedPull());
+
+    const income = incomeColumn(page);
+    await income
+      .getByRole("button", { name: "Handled by Yash" })
+      .click();
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "Rashmi", exact: true })
+      .click();
+
+    await income.locator('input[aria-label="Income party name"]').fill("Test Shop");
+    await income.locator('input[aria-label="Income amount"]').fill("100");
+    await income.getByRole("button", { name: "Add" }).click();
+
+    const addedRow = income.locator("li").filter({ hasText: "Test Shop" });
+    await expect(addedRow).toHaveCount(1);
+    await expect(addedRow).toContainText("Rashmi");
+    expect(
+      await page.evaluate(() => {
+        const store = JSON.parse(
+          window.localStorage.getItem("rojmel.ledger.v1") ?? "{}"
+        );
+        const entry = store.days?.["2026-12-13"]?.entries?.find(
+          (e: { party?: string }) => e.party === "Test Shop"
+        );
+        return entry?.handledBy;
+      })
+    ).toBe("rashmi");
+
+    // Edit attribution to Vinod.
+    await addedRow.hover();
+    await addedRow.getByRole("button", { name: "Edit Test Shop" }).click();
+    await income
+      .getByRole("button", { name: "Handled by Rashmi" })
+      .click();
+    await page
+      .locator('[data-slot="popover-content"]')
+      .getByRole("button", { name: "Vinod", exact: true })
+      .click();
+    await income.getByRole("button", { name: "Save entry" }).click();
+
+    const editedRow = income.locator("li").filter({ hasText: "Test Shop" });
+    await expect(editedRow).toContainText("Vinod");
+    expect(
+      await page.evaluate(() => {
+        const store = JSON.parse(
+          window.localStorage.getItem("rojmel.ledger.v1") ?? "{}"
+        );
+        const entry = store.days?.["2026-12-13"]?.entries?.find(
+          (e: { party?: string }) => e.party === "Test Shop"
+        );
+        return entry?.handledBy;
+      })
+    ).toBe("vinod");
+  });
+
+  test("pouch handoff stacks under the Closing Cash hero at 375px with no overflow", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoCashbook(page, "dark", buildAttributedPull());
+    await expectNoHorizontalOverflow(page);
+
+    const strip = page.getByRole("region", { name: /Cash in Pocket/ });
+    await expect(strip).toBeVisible();
+
+    const topbarPill = page.getByRole("button", {
+      name: /Active profile: Yash/,
+    });
+    await expect(topbarPill).toBeVisible();
+    await expect(topbarPill).toContainText("Y · Yash");
+
+    const layout = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll<HTMLElement>(".metric-card")].filter(
+        (card) => card.getBoundingClientRect().height > 0
+      );
+      const hero = cards.find((card) =>
+        (card.textContent ?? "").includes("Closing cash")
+      );
+      const bottomRow = cards.find(
+        (card) =>
+          card !== hero && (card.textContent ?? "").includes("Expenses")
+      );
+      const stripEl = document.querySelector<HTMLElement>(
+        'section[aria-label="Cash in Pocket · Pouch Handoff"]'
+      );
+      const profileCards = [
+        ...(stripEl?.querySelectorAll<HTMLElement>("[data-profile-card]") ?? []),
+      ].map((el) => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      });
+      return {
+        heroBottom: hero?.getBoundingClientRect().bottom ?? null,
+        stripTop: stripEl?.getBoundingClientRect().top ?? null,
+        stripBottom: stripEl?.getBoundingClientRect().bottom ?? null,
+        bottomRowTop: bottomRow?.getBoundingClientRect().top ?? null,
+        profileCards,
+      };
+    });
+
+    expect(layout.heroBottom).not.toBeNull();
+    expect(layout.stripTop).not.toBeNull();
+    expect(layout.stripBottom).not.toBeNull();
+    expect(layout.bottomRowTop).not.toBeNull();
+    expect(layout.stripTop!).toBeGreaterThanOrEqual(layout.heroBottom! - 1);
+    expect(layout.stripBottom!).toBeLessThanOrEqual(layout.bottomRowTop! + 1);
+    expect(layout.profileCards).toHaveLength(3);
+    for (let i = 1; i < layout.profileCards.length; i += 1) {
+      const prev = layout.profileCards[i - 1];
+      const current = layout.profileCards[i];
+      expect(Math.abs(current.left - prev.left)).toBeLessThanOrEqual(1);
+      expect(current.top).toBeGreaterThanOrEqual(prev.bottom - 1);
+    }
+    for (const card of layout.profileCards) {
+      expect(card.left).toBeGreaterThanOrEqual(0);
+      expect(card.right).toBeLessThanOrEqual(375);
+    }
+
+    await strip
+      .getByRole("button", { name: "○ Put in pouch — Yash" })
+      .click();
+    await expect(
+      strip.getByRole("button", { name: "✓ Put in pouch — Yash" })
+    ).toBeVisible();
+    await strip
+      .getByRole("button", { name: "Filter entries by Yash" })
+      .click();
+    await expect(page.getByText(/Showing only Yash/)).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("button", { name: "Show all" }).click();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test("pouch handoff desktop dark baseline", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoCashbook(page, "dark", buildAttributedPull());
+    await expect(
+      page.getByRole("region", { name: /Cash in Pocket/ })
+    ).toBeVisible();
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-pouch-desktop-dark.png");
+  });
+
+  test("pouch handoff mobile dark baseline", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await gotoCashbook(page, "dark", buildAttributedPull());
+    await expect(
+      page.getByRole("region", { name: /Cash in Pocket/ })
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await parkMouse(page);
+    await expect(page).toHaveScreenshot("cashbook-pouch-mobile-dark.png");
   });
 });

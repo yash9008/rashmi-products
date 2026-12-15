@@ -15,6 +15,12 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { MonthlyStatementView } from "@/components/MonthlyStatementView";
 import { OnlineEntrySheet } from "@/components/OnlineEntrySheet";
 import { PinGate } from "@/components/PinGate";
+import { PouchHandoffStrip } from "@/components/PouchHandoffStrip";
+import {
+  FirstVisitProfilePicker,
+  ProfileContext,
+  type ProfileControls,
+} from "@/components/Profiles";
 import { ReconcileSheet } from "@/components/ReconcileSheet";
 import { TopBar } from "@/components/TopBar";
 import {
@@ -84,9 +90,19 @@ import {
   resolvePartyChannel,
 } from "@/lib/party-channels";
 import {
+  collectUsedProfileIds,
+  createProfile,
+  normalizeProfiles,
+  normalizePouchHandedOver,
+  readActiveProfileId,
+  resolveProfileName,
+  writeActiveProfileId,
+} from "@/lib/cash-profiles";
+import {
   type CashAddedSource,
   type CashBoxMode,
   type CashDepositedTarget,
+  type CashProfile,
   type CustomerChannel,
   type EntryType,
   type LedgerEntry,
@@ -174,6 +190,32 @@ export default function DailyCashTallyPage() {
     },
     [selectedDate]
   );
+  const [personFilterByDay, setPersonFilterByDay] = React.useState<{
+    date?: string;
+    profileId?: string | null;
+  }>(() => ({ date: undefined, profileId: null }));
+  const personFilter =
+    personFilterByDay.date === selectedDate
+      ? personFilterByDay.profileId ?? null
+      : null;
+  if (
+    personFilterByDay.date !== selectedDate &&
+    (personFilterByDay.profileId ?? null) !== null
+  ) {
+    setPersonFilterByDay({ date: selectedDate, profileId: null });
+  }
+  const handleSelectPerson = React.useCallback(
+    (profileId: string) => {
+      setPersonFilterByDay({
+        date: selectedDate,
+        profileId: personFilter === profileId ? null : profileId,
+      });
+    },
+    [selectedDate, personFilter]
+  );
+  const handleClearPersonFilter = React.useCallback(() => {
+    setPersonFilterByDay({ date: selectedDate, profileId: null });
+  }, [selectedDate]);
   const [todayISO, setTodayISO] = React.useState<string>("");
   const [statementMode, setStatementMode] = React.useState<"monthly" | "custom">(
     "monthly"
@@ -208,6 +250,32 @@ export default function DailyCashTallyPage() {
   const [reconcileFocus, setReconcileFocus] = React.useState<
     "opening" | "added" | "deposited" | null
   >(null);
+
+  // Device-local active profile selection (never synced across devices).
+  // Read lazily on the client; the first painted workspace frame is the
+  // hydrated main view, so there is no server/client markup mismatch.
+  const [activeProfileId, setActiveProfileId] = React.useState<string | null>(
+    () => readActiveProfileId()
+  );
+  const profiles = React.useMemo(
+    () => normalizeProfiles(store.profiles),
+    [store.profiles]
+  );
+  const effectiveActiveProfileId = React.useMemo(
+    () =>
+      activeProfileId && profiles.some((profile) => profile.id === activeProfileId)
+        ? activeProfileId
+        : null,
+    [activeProfileId, profiles]
+  );
+  const activeProfileName = React.useMemo(
+    () => resolveProfileName(profiles, effectiveActiveProfileId) ?? null,
+    [profiles, effectiveActiveProfileId]
+  );
+  const usedProfileIds = React.useMemo(
+    () => collectUsedProfileIds(store.days),
+    [store.days]
+  );
 
   const incomeInputRef = React.useRef<HTMLInputElement>(null);
   const expenseInputRef = React.useRef<HTMLInputElement>(null);
@@ -423,6 +491,124 @@ export default function DailyCashTallyPage() {
       }
     },
     [syncOutboxAndPull]
+  );
+
+  const persistProfiles = React.useCallback(
+    (nextProfiles: CashProfile[]) => {
+      const normalized = normalizeProfiles(nextProfiles);
+      commitMutation(
+        (prev) => ({ ...prev, profiles: normalized }),
+        [createSyncOp("update_settings", { profiles: normalized })]
+      );
+      return normalized;
+    },
+    [commitMutation]
+  );
+
+  const handleSelectProfile = React.useCallback((profileId: string) => {
+    const current = normalizeProfiles(storeRef.current.profiles);
+    if (!current.some((profile) => profile.id === profileId)) return;
+    setActiveProfileId(profileId);
+    writeActiveProfileId(profileId);
+  }, []);
+
+  const handleCreateProfile = React.useCallback(
+    (name: string, opts?: { select?: boolean }): CashProfile | null => {
+      const current = normalizeProfiles(storeRef.current.profiles);
+      if (!name.trim()) {
+        toast.error("Enter a profile name");
+        return null;
+      }
+      const created = createProfile(name, current);
+      if (!created) {
+        toast.error("A profile with that name already exists");
+        return null;
+      }
+      persistProfiles([...current, created]);
+      if (opts?.select) {
+        setActiveProfileId(created.id);
+        writeActiveProfileId(created.id);
+      }
+      toast.success(`Profile added · ${created.name}`);
+      return created;
+    },
+    [persistProfiles]
+  );
+
+  const handleRenameProfile = React.useCallback(
+    (profileId: string, name: string): boolean => {
+      const current = normalizeProfiles(storeRef.current.profiles);
+      const trimmed = name.trim();
+      if (!trimmed) {
+        toast.error("Enter a profile name");
+        return false;
+      }
+      if (!current.some((profile) => profile.id === profileId)) return false;
+      if (
+        current.some(
+          (profile) =>
+            profile.id !== profileId &&
+            profile.name.trim().toLowerCase() === trimmed.toLowerCase()
+        )
+      ) {
+        toast.error("A profile with that name already exists");
+        return false;
+      }
+      const target = current.find((profile) => profile.id === profileId);
+      if (target && target.name === trimmed) return true;
+      persistProfiles(
+        current.map((profile) =>
+          profile.id === profileId ? { ...profile, name: trimmed } : profile
+        )
+      );
+      return true;
+    },
+    [persistProfiles]
+  );
+
+  const handleDeleteProfile = React.useCallback(
+    (profileId: string) => {
+      const current = normalizeProfiles(storeRef.current.profiles);
+      if (current.length <= 1) return;
+      const inUse = collectUsedProfileIds(storeRef.current.days).has(profileId);
+      if (inUse) {
+        toast.error("Profile is in use by tagged entries — rename it instead");
+        return;
+      }
+      const removed = current.find((profile) => profile.id === profileId);
+      if (!removed) return;
+      const next = current.filter((profile) => profile.id !== profileId);
+      persistProfiles(next);
+      if (effectiveActiveProfileId === profileId && next.length > 0) {
+        setActiveProfileId(next[0].id);
+        writeActiveProfileId(next[0].id);
+      }
+      toast(`Removed ${removed.name}`);
+    },
+    [effectiveActiveProfileId, persistProfiles]
+  );
+
+  const profileControls = React.useMemo<ProfileControls>(
+    () => ({
+      profiles,
+      activeProfileId: effectiveActiveProfileId,
+      activeProfileName,
+      usedProfileIds,
+      onSelectProfile: handleSelectProfile,
+      onCreateProfile: handleCreateProfile,
+      onRenameProfile: handleRenameProfile,
+      onDeleteProfile: handleDeleteProfile,
+    }),
+    [
+      profiles,
+      effectiveActiveProfileId,
+      activeProfileName,
+      usedProfileIds,
+      handleSelectProfile,
+      handleCreateProfile,
+      handleRenameProfile,
+      handleDeleteProfile,
+    ]
   );
 
   const initializeWorkspaceDates = React.useCallback((today: string) => {
@@ -944,6 +1130,7 @@ export default function DailyCashTallyPage() {
     mode,
     targetDate,
     channel,
+    handledBy,
   }: {
     type: EntryType;
     party: string;
@@ -952,10 +1139,14 @@ export default function DailyCashTallyPage() {
     mode: PaymentMode;
     /** Income only: the `Shop | Direct` channel picked in the composer. */
     channel?: CustomerChannel;
+    /** Profile id attribution override; defaults to the device's active profile. */
+    handledBy?: string;
     /** Overrides the ledger's own selected day — used by the online register. */
     targetDate?: string;
   }) => {
     const entryDate = clampToToday(targetDate ?? selectedDate, todayISO);
+    const entryHandledBy =
+      handledBy?.trim() || effectiveActiveProfileId || undefined;
     const newEntry: LedgerEntry = {
       id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       type,
@@ -963,6 +1154,7 @@ export default function DailyCashTallyPage() {
       note,
       amount,
       mode,
+      ...(entryHandledBy ? { handledBy: entryHandledBy } : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -1053,12 +1245,14 @@ export default function DailyCashTallyPage() {
     amount,
     targetDate,
     channel,
+    handledBy,
   }: {
     type: EntryType;
     party: string;
     note?: string;
     amount: number;
     channel?: CustomerChannel;
+    handledBy?: string;
     targetDate?: string;
   }) => {
     // Before hydration the store is still the sample diary — an entry saved
@@ -1079,6 +1273,7 @@ export default function DailyCashTallyPage() {
       mode: "upi",
       targetDate: entryDate,
       channel,
+      handledBy,
     });
     // Follow the committed day: a date picked in the sheet must move the
     // register strip too, not just the entry.
@@ -1164,7 +1359,13 @@ export default function DailyCashTallyPage() {
 
   const handleUpdateEntry = (
     id: string,
-    patch: { party: string; note?: string; amount: number; mode: PaymentMode }
+    patch: {
+      party: string;
+      note?: string;
+      amount: number;
+      mode: PaymentMode;
+      handledBy?: string;
+    }
   ) => {
     const targetDate = findEntryDate(id) ?? selectedDate;
     const current = storeRef.current;
@@ -1177,9 +1378,14 @@ export default function DailyCashTallyPage() {
     const effectiveParty = isUdhariLinked ? target.party : patch.party;
     const updatedEntry: LedgerEntry = {
       ...target,
-      ...patch,
       party: effectiveParty,
+      amount: patch.amount,
+      mode: patch.mode,
     };
+    if (patch.note) updatedEntry.note = patch.note;
+    else delete updatedEntry.note;
+    if (patch.handledBy) updatedEntry.handledBy = patch.handledBy;
+    else delete updatedEntry.handledBy;
     const linkedPayment = target.udhariPaymentId
       ? current.udhariPayments.find((p) => p.id === target.udhariPaymentId)
       : undefined;
@@ -1690,6 +1896,9 @@ export default function DailyCashTallyPage() {
       amount,
       mode,
       udhariPaymentId: paymentId,
+      ...(effectiveActiveProfileId
+        ? { handledBy: effectiveActiveProfileId }
+        : {}),
       createdAt: now,
     };
 
@@ -1960,12 +2169,26 @@ export default function DailyCashTallyPage() {
           cashAddedSource: updatedDay.cashAddedSource,
           cashDeposited: updatedDay.cashDeposited,
           cashDepositedTarget: updatedDay.cashDepositedTarget,
+          pouchHandedOver: normalizePouchHandedOver(updatedDay.pouchHandedOver),
           actualCashCount: updatedDay.actualCashCount,
           note: updatedDay.note,
         }),
       ],
       { debounceMs: opts?.debounceMs ?? 250 }
     );
+  };
+
+  const handleTogglePouchHandedOver = (profileId: string) => {
+    updateCurrentDayFields((day) => {
+      const current = { ...normalizePouchHandedOver(day.pouchHandedOver) };
+      if (current[profileId]) {
+        delete current[profileId];
+      } else {
+        current[profileId] = true;
+      }
+      const next = Object.keys(current).length > 0 ? current : undefined;
+      return { ...day, pouchHandedOver: next };
+    });
   };
 
   const handleChangeCashBoxMode = (cashBoxMode: CashBoxMode) => {
@@ -2326,6 +2549,7 @@ export default function DailyCashTallyPage() {
   );
 
   return (
+    <ProfileContext.Provider value={profileControls}>
     <PartyChannelContext.Provider value={partyChannelControls}>
       <div className="flex min-h-screen bg-background text-foreground lg:h-screen lg:overflow-hidden print:h-auto print:overflow-visible">
       <AppSidebar
@@ -2392,6 +2616,8 @@ export default function DailyCashTallyPage() {
           onOpenOnlineEntry={() => openOnlineEntry()}
         />
 
+        {hydrated && !effectiveActiveProfileId && <FirstVisitProfilePicker />}
+
         {!hydrated ? (
           <main className="flex flex-1 flex-col gap-4 p-6">
             <Skeleton className="h-24 w-full rounded-xl" />
@@ -2407,6 +2633,16 @@ export default function DailyCashTallyPage() {
               todayISO={todayISO}
               cashBoxMode={store.cashBoxMode}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
+              pouchHandoff={
+                <PouchHandoffStrip
+                  profiles={profiles}
+                  entries={currentDay.entries}
+                  pouchHandedOver={currentDay.pouchHandedOver}
+                  activePersonFilter={personFilter}
+                  onToggleHandedOver={handleTogglePouchHandedOver}
+                  onSelectPerson={handleSelectPerson}
+                />
+              }
               headerControls={
                 <>
                   {ledgerModeFilterToggle}
@@ -2443,6 +2679,8 @@ export default function DailyCashTallyPage() {
               onOpenUdhariDrawer={(cust) => openUdhariDrawer(cust, selectedDate)}
               onDeleteUdhariOrder={handleDeleteUdhariOrder}
               onOpenCustomerUdhari={openCustomerUdhari}
+              personFilter={personFilter}
+              onClearPersonFilter={handleClearPersonFilter}
             />
           </main>
         ) : activeView === "udhari" ? (
@@ -2576,5 +2814,6 @@ export default function DailyCashTallyPage() {
       />
       </div>
     </PartyChannelContext.Provider>
+    </ProfileContext.Provider>
   );
 }

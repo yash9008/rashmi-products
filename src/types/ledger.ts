@@ -15,6 +15,13 @@ export type PouchLeftoverAction = "owner" | "drawer" | "next-pouch";
 
 export type PouchShortfallSource = "drawer" | "upi" | "owner";
 
+/** Family member / operator profile for cashbook attribution. */
+export interface CashProfile {
+  id: string;
+  name: string;
+  color?: string;
+}
+
 export interface PouchSettlement {
   yearMonth: string; // YYYY-MM (primary key)
   settledDate: string; // YYYY-MM-DD
@@ -100,6 +107,8 @@ export interface LedgerEntry {
   amount: number;
   mode: PaymentMode;
   udhariPaymentId?: string;
+  /** Profile id of the person who handled this entry. */
+  handledBy?: string;
   createdAt: string;
 }
 
@@ -112,6 +121,8 @@ export interface DayRecord {
   cashDeposited: number;
   cashDepositedTarget?: CashDepositedTarget;
   pouchSaved?: number | null;
+  /** Per-profile cash pouch handoff checklist (profileId -> handed over). */
+  pouchHandedOver?: Record<string, boolean>;
   actualCashCount: number | null;
   note?: string;
 }
@@ -132,6 +143,8 @@ export interface LedgerStore {
   knownUdhariCustomers: string[];
   /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
   partyChannels?: Record<string, CustomerChannel>;
+  /** Synced cashbook profiles (seeded with Yash / Rashmi / Vinod when absent). */
+  profiles?: CashProfile[];
 }
 
 export interface DaySummary {

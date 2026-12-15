@@ -13,6 +13,7 @@ import {
 import { cn } from "cn";
 import { toast } from "sonner";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { ByProfilePill, useProfileControls } from "@/components/Profiles";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -256,6 +257,15 @@ function isChannelTaggableParty(name: string): boolean {
   return name.trim().length > 0 && !isSyntheticWalkInParty(name);
 }
 
+/** Subtle muted attribution pill on tagged ledger rows (untagged rows stay clean). */
+function ProfileTag({ name }: { name: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-muted px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-muted-foreground">
+      {name}
+    </span>
+  );
+}
+
 interface ComposerProps {
   type: EntryType;
   fixedMode?: PaymentMode;
@@ -270,6 +280,8 @@ interface ComposerProps {
     mode: PaymentMode;
     /** Income only: the `Shop | Direct` channel chosen in the composer. */
     channel?: CustomerChannel;
+    /** Profile id this entry is attributed to. */
+    handledBy?: string;
   }) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
   pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
@@ -298,6 +310,13 @@ function QuickAddComposer({
   const [amountError, setAmountError] = React.useState(false);
 
   const { partyChannels, udhariPartyKeys } = usePartyChannelControls();
+  const { activeProfileId } = useProfileControls();
+  // `null` means "follow the active device profile"; a value is a 1-tap
+  // override for logging on someone else's behalf.
+  const [handledByOverride, setHandledByOverride] = React.useState<
+    string | null
+  >(null);
+  const effectiveHandledBy = handledByOverride ?? activeProfileId;
   // `null` means "follow the party's resolved channel"; a value is an explicit
   // tap. Zero extra clicks for a repeat party, one tap for a new one.
   const [channelOverride, setChannelOverride] =
@@ -365,6 +384,7 @@ function QuickAddComposer({
       amount: rounded,
       mode: activeMode,
       ...(isIncome ? { channel: effectiveChannel } : {}),
+      ...(effectiveHandledBy ? { handledBy: effectiveHandledBy } : {}),
     });
     setParty("");
     setNote("");
@@ -373,6 +393,7 @@ function QuickAddComposer({
     setMode(fixedMode ?? "cash");
     setAmountError(false);
     setChannelOverride(null);
+    setHandledByOverride(null);
     setDropdownOpen(false);
     partyInputRef.current?.focus();
   };
@@ -629,19 +650,20 @@ function QuickAddComposer({
             need ~345px, so the pills still take a second line; that is honest
             geometry, not a regression this row can fix on its own.)
 
-            The income meta row needs ~351px of content width for both clusters
-            (`PaymentModeToggle` + divider + `ChannelToggle` + `+ Note` /
-            `+ Udhari`). Below that it wraps `+ Note` / `+ Udhari` onto a second
-            line (28 + 6 gap + 22.5 pill = 56.5px), while the expense row stays
-            on one 28px line. A composer container query reserves the wrapped
-            height only while the composer's content box is under 356px (real
-            margin over the measured 351px wrap threshold): both rows then
-            top-align their first line, so the quick picks and the first entry
-            rule sit on one Y across the two 50/50 columns instead of the income
-            list starting ~28px lower. At 1080+ (and `xl+`) the composer is wider
-            than the threshold, both rows fit on one line, and no dead band is
-            reserved. Scoped to `lg` so the stacked mobile composer is untouched. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:@max-[356px]:min-h-[56.5px] lg:@max-[356px]:items-start">
+            The income meta row needs ~438px of content width for both clusters
+            (`PaymentModeToggle` + divider + `ChannelToggle` + `By: <Name>`
+            pill + `+ Note` / `+ Udhari`). Below that it wraps `+ Note` /
+            `+ Udhari` onto a second line (28 + 6 gap + 22.5 pill = 56.5px),
+            while the expense row stays on one 28px line. A composer container
+            query reserves the wrapped height only while the composer's content
+            box is under 438px (real margin over the measured 437.5px wrap
+            threshold): both rows then top-align their first line, so the quick
+            picks and the first entry rule sit on one Y across the two 50/50
+            columns instead of the income list starting ~28px lower. At `xl`
+            (1280+) the composer is wider than the threshold, both rows fit on
+            one line, and no dead band is reserved. Scoped to `lg` so the
+            stacked mobile composer is untouched. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:@max-[438px]:min-h-[56.5px] lg:@max-[438px]:items-start">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
             {!fixedMode && <PaymentModeToggle mode={mode} onChange={setMode} />}
             {!fixedMode && isIncome && (
@@ -661,6 +683,10 @@ function QuickAddComposer({
                 )}
               </>
             )}
+            <ByProfilePill
+              valueId={effectiveHandledBy}
+              onChange={setHandledByOverride}
+            />
           </div>
           {noteAndUdhariPills}
         </div>
@@ -772,15 +798,26 @@ interface LedgerWorkspaceProps {
     mode: PaymentMode;
     /** Income only: the `Shop | Direct` channel chosen in the composer. */
     channel?: CustomerChannel;
+    /** Profile id this entry is attributed to. */
+    handledBy?: string;
   }) => void;
   onUpdateEntry: (
     id: string,
-    patch: { party: string; note?: string; amount: number; mode: PaymentMode }
+    patch: {
+      party: string;
+      note?: string;
+      amount: number;
+      mode: PaymentMode;
+      handledBy?: string;
+    }
   ) => void;
   onDeleteEntry: (id: string) => void;
   onOpenUdhariDrawer: (prefillCustomer?: string) => void;
   onDeleteUdhariOrder: (id: string) => void;
   onOpenCustomerUdhari: (customer: string) => void;
+  /** Daily Cashbook-only person scope (clicked from the pouch handoff strip). */
+  personFilter?: string | null;
+  onClearPersonFilter?: () => void;
 }
 
 export function LedgerWorkspace({
@@ -810,8 +847,17 @@ export function LedgerWorkspace({
   onOpenUdhariDrawer,
   onDeleteUdhariOrder,
   onOpenCustomerUdhari,
+  personFilter = null,
+  onClearPersonFilter,
 }: LedgerWorkspaceProps) {
   const [mobileColumn, setMobileColumn] = React.useState<MobileColumnTab>("income");
+  const { profiles } = useProfileControls();
+  const personFilterName = React.useMemo(() => {
+    if (!personFilter) return null;
+    return (
+      profiles.find((profile) => profile.id === personFilter)?.name ?? personFilter
+    );
+  }, [personFilter, profiles]);
   // The channel filter is owned by the page (its control lives in the KPI title
   // row, and it resets to `All` on a date switch there). This component only
   // reads it and reports changes back.
@@ -830,6 +876,7 @@ export function LedgerWorkspace({
   const [editNote, setEditNote] = React.useState("");
   const [editAmount, setEditAmount] = React.useState("");
   const [editMode, setEditMode] = React.useState<PaymentMode>("cash");
+  const [editHandledBy, setEditHandledBy] = React.useState<string | null>(null);
 
   const { partyChannels, udhariPartyKeys, onSetPartyChannel } =
     usePartyChannelControls();
@@ -860,6 +907,9 @@ export function LedgerWorkspace({
       if (effectiveModeFilter !== "all" && entry.mode !== effectiveModeFilter) {
         return false;
       }
+      if (personFilter && entry.handledBy !== personFilter) {
+        return false;
+      }
       if (!q) return true;
       const fallback = getDefaultEntryLabel(entry.type, entry.mode).toLowerCase();
       return (
@@ -869,7 +919,7 @@ export function LedgerWorkspace({
         String(entry.amount).includes(q)
       );
     });
-  }, [entries, effectiveModeFilter, search]);
+  }, [entries, effectiveModeFilter, personFilter, search]);
 
   // Toolbar counts follow the same mode + search scope as the rows, before the
   // table's own type filter narrows them further.
@@ -936,7 +986,9 @@ export function LedgerWorkspace({
   );
 
   const isFiltered =
-    (!fixedMode && modeFilter !== "all") || search.trim().length > 0;
+    (!fixedMode && modeFilter !== "all") ||
+    Boolean(personFilter) ||
+    search.trim().length > 0;
 
   const displayedIncomeTotal = React.useMemo(
     () =>
@@ -994,6 +1046,7 @@ export function LedgerWorkspace({
     setEditNote(entry.note ?? "");
     setEditAmount(String(entry.amount));
     setEditMode(entry.mode);
+    setEditHandledBy(entry.handledBy ?? null);
   };
 
   const commitEdit = () => {
@@ -1021,8 +1074,17 @@ export function LedgerWorkspace({
       note: editNote.trim() || undefined,
       amount: rounded,
       mode: nextMode,
+      ...(editHandledBy ? { handledBy: editHandledBy } : {}),
     });
     setEditingId(null);
+  };
+
+  const renderHandlerBadge = (entry: LedgerEntry) => {
+    if (!entry.handledBy) return null;
+    const name =
+      profiles.find((profile) => profile.id === entry.handledBy)?.name ??
+      entry.handledBy;
+    return <ProfileTag name={name} />;
   };
 
   const renderChannelBadge = (entry: LedgerEntry) => {
@@ -1087,7 +1149,9 @@ export function LedgerWorkspace({
           ? "जमा"
           : "नावे";
     const hasFilter =
-      search.trim().length > 0 || (!fixedMode && modeFilter !== "all");
+      search.trim().length > 0 ||
+      Boolean(personFilter) ||
+      (!fixedMode && modeFilter !== "all");
 
     // Same-party Cash and UPI rows stay apart: ₹500 cash and ₹375 UPI from one
     // shop are two pouches' worth of arithmetic, never one ₹875 row.
@@ -1189,6 +1253,11 @@ export function LedgerWorkspace({
                   </ToggleGroupItem>
                 </ToggleGroup>
               )}
+              <ByProfilePill
+                valueId={editHandledBy}
+                onChange={setEditHandledBy}
+                allowUnassigned
+              />
               <Input
                 type="number"
                 min="0"
@@ -1267,6 +1336,7 @@ export function LedgerWorkspace({
                   Udhari
                 </Badge>
               )}
+              {renderHandlerBadge(entry)}
               {!fixedMode && entry.mode === "upi" && <UpiBadge />}
             </div>
             {entry.note && (
@@ -1409,7 +1479,9 @@ export function LedgerWorkspace({
                 {hasFilter
                   ? fixedMode
                     ? "Clear the active search."
-                    : "Clear the active search or payment mode filter."
+                    : personFilter
+                      ? "Clear the active search or filters."
+                      : "Clear the active search or payment mode filter."
                   : fixedMode === "upi"
                     ? isIncome
                       ? "Enter a walk-in GPay amount or party above."
@@ -1581,6 +1653,13 @@ export function LedgerWorkspace({
                 placeholder="Optional note..."
                 className="h-7.5 bg-card text-xs"
               />
+              <div className="flex items-center gap-1.5">
+                <ByProfilePill
+                  valueId={editHandledBy}
+                  onChange={setEditHandledBy}
+                  allowUnassigned
+                />
+              </div>
             </div>
           </TableCell>
           {showModeColumn && (
@@ -1685,6 +1764,7 @@ export function LedgerWorkspace({
                   Udhari
                 </Badge>
               )}
+              {renderHandlerBadge(entry)}
               {/* Below `sm` the Mode column is gone, so the phone keeps the
                   one marker that says this row moved no notes in or out. */}
               {showModeColumn && entry.mode === "upi" && (
@@ -1974,6 +2054,22 @@ export function LedgerWorkspace({
             <button
               type="button"
               onClick={() => setModeFilter("all")}
+              className="inline-flex min-h-6 items-center px-1 text-[11px] font-medium text-primary hover:underline hover:underline-offset-2"
+            >
+              Show all
+            </button>
+          </div>
+        )}
+
+        {/* Person scope cue from a clicked Pouch Handoff card. */}
+        {!fixedMode && personFilter && personFilterName && (
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border bg-card px-4 py-1.5 sm:px-5">
+            <span className="text-[11px] text-muted-foreground">
+              Showing only {personFilterName}&apos;s entries
+            </span>
+            <button
+              type="button"
+              onClick={() => onClearPersonFilter?.()}
               className="inline-flex min-h-6 items-center px-1 text-[11px] font-medium text-primary hover:underline hover:underline-offset-2"
             >
               Show all

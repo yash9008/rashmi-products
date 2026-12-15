@@ -18,6 +18,12 @@ import {
   normalizePartyChannels,
 } from "@/lib/party-channels";
 import {
+  isValidProfiles,
+  isValidPouchHandedOver,
+  normalizeProfiles,
+  normalizePouchHandedOver,
+} from "@/lib/cash-profiles";
+import {
   dbToDayRow,
   dbToEntryRow,
   dbToOrderRow,
@@ -112,9 +118,16 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
   );
   // Absent/empty map (pre-migration row) stays `undefined` so the client keeps
   // its own overrides instead of treating the row as an explicit wipe.
-  return Object.keys(partyChannels).length > 0
-    ? { ...mapped, partyChannels }
-    : mapped;
+  const rawProfiles = (row as DbLedgerSettings & { profiles?: unknown }).profiles;
+  const profiles =
+    Array.isArray(rawProfiles) && rawProfiles.length > 0
+      ? normalizeProfiles(rawProfiles)
+      : undefined;
+  return {
+    ...mapped,
+    ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
+    ...(profiles !== undefined ? { profiles } : {}),
+  };
 }
 
 function validateOperation(op: unknown): op is SyncOperation {
@@ -175,7 +188,9 @@ function validateOperation(op: unknown): op is SyncOperation {
           (candidate.actualCashCount === null ||
             (typeof candidate.actualCashCount === "number" &&
               Number.isFinite(candidate.actualCashCount) &&
-              candidate.actualCashCount >= 0))
+              candidate.actualCashCount >= 0)) &&
+          (candidate.pouchHandedOver === undefined ||
+            isValidPouchHandedOver(candidate.pouchHandedOver))
       );
     case "upsert_product":
       return Boolean(
@@ -247,7 +262,8 @@ function validateOperation(op: unknown): op is SyncOperation {
           (typeof candidate.pouchStartDate === "string" &&
             /^\d{4}-\d{2}-\d{2}$/.test(candidate.pouchStartDate.trim()))) &&
         (candidate.partyChannels === undefined ||
-          isValidPartyChannels(candidate.partyChannels))
+          isValidPartyChannels(candidate.partyChannels)) &&
+        (candidate.profiles === undefined || isValidProfiles(candidate.profiles))
       );
     case "upsert_pouch_settlement": {
       const s = candidate.settlement;
@@ -334,26 +350,40 @@ async function applySupabaseOperation(
         op.entry.id
       );
       if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
-        const { error } = await supabase.from("ledger_entries").upsert(
-          {
-            id: op.entry.id,
-            date: op.date,
-            type: op.entry.type,
-            party: op.entry.party ?? "",
-            note: op.entry.note ?? null,
-            amount: op.entry.amount,
-            mode: op.entry.mode,
-            udhari_payment_id: op.entry.udhariPaymentId ?? null,
-            created_at: op.entry.createdAt || serverNowIso,
-            updated_at: serverNowIso,
-            client_updated_at: op.clientTs,
-            deleted_at: null,
-            updated_by_device: deviceId,
-          },
-          { onConflict: "id" }
-        );
+        const entryPayload = {
+          id: op.entry.id,
+          date: op.date,
+          type: op.entry.type,
+          party: op.entry.party ?? "",
+          note: op.entry.note ?? null,
+          amount: op.entry.amount,
+          mode: op.entry.mode,
+          udhari_payment_id: op.entry.udhariPaymentId ?? null,
+          handled_by: op.entry.handledBy?.trim() || null,
+          created_at: op.entry.createdAt || serverNowIso,
+          updated_at: serverNowIso,
+          client_updated_at: op.clientTs,
+          deleted_at: null,
+          updated_by_device: deviceId,
+        };
+        const { error } = await supabase
+          .from("ledger_entries")
+          .upsert(entryPayload, { onConflict: "id" });
         if (error) {
-          throw new Error(`[supabase] upsert_entry failed: ${error.message}`);
+          if (isMissingSchemaError(error)) {
+            const legacyPayload = { ...entryPayload };
+            delete (legacyPayload as { handled_by?: string | null }).handled_by;
+            const { error: legacyErr } = await supabase
+              .from("ledger_entries")
+              .upsert(legacyPayload, { onConflict: "id" });
+            if (legacyErr) {
+              throw new Error(
+                `[supabase] upsert_entry failed: ${legacyErr.message}`
+              );
+            }
+          } else {
+            throw new Error(`[supabase] upsert_entry failed: ${error.message}`);
+          }
         }
       }
 
@@ -458,6 +488,7 @@ async function applySupabaseOperation(
           op.pouchSaved >= 0
             ? Math.round(op.pouchSaved * 100) / 100
             : null;
+        const pouchHandedOver = normalizePouchHandedOver(op.pouchHandedOver);
         const basePayload = {
           date: op.date,
           opening_cash_override: op.openingCashOverride,
@@ -476,6 +507,9 @@ async function applySupabaseOperation(
           {
             ...basePayload,
             pouch_saved: pouchSaved,
+            ...(op.pouchHandedOver !== undefined
+              ? { pouch_handed_over: pouchHandedOver }
+              : {}),
           },
           { onConflict: "date" }
         );
@@ -484,6 +518,11 @@ async function applySupabaseOperation(
             if (pouchSaved !== null) {
               throw new Error(
                 "Supabase schema needs update: run supabase/schema.sql to enable Pouch cloud sync."
+              );
+            }
+            if (Object.keys(pouchHandedOver).length > 0) {
+              throw new Error(
+                "Supabase schema needs update: run supabase/schema.sql to enable Pouch Handoff cloud sync."
               );
             }
             const { error: fallbackErr } = await supabase
@@ -666,30 +705,42 @@ async function applySupabaseOperation(
         op.linkedEntry.id
       );
       if (!existingEntry.exists || existingEntry.clientUpdatedAt <= op.clientTs) {
+        const linkedEntryPayload = {
+          id: op.linkedEntry.id,
+          date: op.payment.date,
+          type: op.linkedEntry.type,
+          party: op.linkedEntry.party,
+          note: op.linkedEntry.note ?? null,
+          amount: op.linkedEntry.amount,
+          mode: op.linkedEntry.mode,
+          udhari_payment_id: op.linkedEntry.udhariPaymentId ?? op.payment.id,
+          handled_by: op.linkedEntry.handledBy?.trim() || null,
+          created_at: op.linkedEntry.createdAt || serverNowIso,
+          updated_at: serverNowIso,
+          client_updated_at: op.clientTs,
+          deleted_at: null,
+          updated_by_device: deviceId,
+        };
         const { error: entryError } = await supabase
           .from("ledger_entries")
-          .upsert(
-            {
-              id: op.linkedEntry.id,
-              date: op.payment.date,
-              type: op.linkedEntry.type,
-              party: op.linkedEntry.party,
-              note: op.linkedEntry.note ?? null,
-              amount: op.linkedEntry.amount,
-              mode: op.linkedEntry.mode,
-              udhari_payment_id: op.linkedEntry.udhariPaymentId ?? op.payment.id,
-              created_at: op.linkedEntry.createdAt || serverNowIso,
-              updated_at: serverNowIso,
-              client_updated_at: op.clientTs,
-              deleted_at: null,
-              updated_by_device: deviceId,
-            },
-            { onConflict: "id" }
-          );
+          .upsert(linkedEntryPayload, { onConflict: "id" });
         if (entryError) {
-          throw new Error(
-            `[supabase] upsert_udhari_payment linked entry failed: ${entryError.message}`
-          );
+          if (isMissingSchemaError(entryError)) {
+            const legacyEntryPayload = { ...linkedEntryPayload };
+            delete (legacyEntryPayload as { handled_by?: string | null }).handled_by;
+            const { error: legacyEntryErr } = await supabase
+              .from("ledger_entries")
+              .upsert(legacyEntryPayload, { onConflict: "id" });
+            if (legacyEntryErr) {
+              throw new Error(
+                `[supabase] upsert_udhari_payment linked entry failed: ${legacyEntryErr.message}`
+              );
+            }
+          } else {
+            throw new Error(
+              `[supabase] upsert_udhari_payment linked entry failed: ${entryError.message}`
+            );
+          }
         }
       }
       return;
@@ -802,6 +853,17 @@ async function applySupabaseOperation(
               (existing as (DbLedgerSettings & { party_channels?: unknown }) | null)
                 ?.party_channels
             );
+      const existingProfilesRaw = (
+        existing as (DbLedgerSettings & { profiles?: unknown }) | null
+      )?.profiles;
+      const existingProfiles =
+        Array.isArray(existingProfilesRaw) && existingProfilesRaw.length > 0
+          ? normalizeProfiles(existingProfilesRaw)
+          : undefined;
+      const nextProfiles =
+        op.profiles !== undefined
+          ? normalizeProfiles(op.profiles)
+          : existingProfiles;
       const fullPayload = {
         ...basePayload,
         ...(nextPouchDailyTarget !== undefined
@@ -814,6 +876,7 @@ async function applySupabaseOperation(
         Object.keys(nextPartyChannels).length > 0
           ? { party_channels: nextPartyChannels }
           : {}),
+        ...(nextProfiles !== undefined ? { profiles: nextProfiles } : {}),
       };
       const { error: writeErr } = await supabase
         .from("ledger_settings")
@@ -950,6 +1013,8 @@ async function replaceStoreInSupabase(
   deviceId: string,
   serverNowIso: string
 ): Promise<void> {
+  const hasIncomingProfiles =
+    Array.isArray(rawStore.profiles) && rawStore.profiles.length > 0;
   const normalized = normalizeStore(rawStore);
   if (!normalized) {
     throw new InvalidSyncOperationError("Invalid store payload");
@@ -1094,6 +1159,7 @@ async function replaceStoreInSupabase(
         d.pouchSaved >= 0
           ? Math.round(d.pouchSaved * 100) / 100
           : null,
+      pouch_handed_over: normalizePouchHandedOver(d.pouchHandedOver),
       actual_cash_count: d.actualCashCount,
       note: d.note ?? null,
       updated_at: serverNowIso,
@@ -1108,12 +1174,16 @@ async function replaceStoreInSupabase(
       if (
         isMissingSchemaError(error) &&
         rows.dayReconciliations.every(
-          (d) => d.pouchSaved === null || d.pouchSaved === undefined
+          (d) =>
+            (d.pouchSaved === null || d.pouchSaved === undefined) &&
+            Object.keys(normalizePouchHandedOver(d.pouchHandedOver)).length === 0
         )
       ) {
         const legacyRows = fullDayRows.map((row) => {
           const rest = { ...row };
           delete (rest as { pouch_saved?: number | null }).pouch_saved;
+          delete (rest as { pouch_handed_over?: Record<string, boolean> })
+            .pouch_handed_over;
           return rest;
         });
         const { error: legacyErr } = await supabase
@@ -1133,28 +1203,45 @@ async function replaceStoreInSupabase(
   }
 
   if (rows.ledgerEntries.length > 0) {
-    const { error } = await supabase.from("ledger_entries").upsert(
-      rows.ledgerEntries.map((e) => ({
-        id: e.id,
-        date: e.date,
-        type: e.type,
-        party: e.party,
-        note: e.note ?? null,
-        amount: e.amount,
-        mode: e.mode,
-        udhari_payment_id: e.udhariPaymentId ?? null,
-        created_at: e.createdAt,
-        updated_at: serverNowIso,
-        client_updated_at: clientTs,
-        deleted_at: null,
-        updated_by_device: deviceId,
-      })),
-      { onConflict: "id" }
-    );
+    const entryRows = rows.ledgerEntries.map((e) => ({
+      id: e.id,
+      date: e.date,
+      type: e.type,
+      party: e.party,
+      note: e.note ?? null,
+      amount: e.amount,
+      mode: e.mode,
+      udhari_payment_id: e.udhariPaymentId ?? null,
+      handled_by: e.handledBy?.trim() || null,
+      created_at: e.createdAt,
+      updated_at: serverNowIso,
+      client_updated_at: clientTs,
+      deleted_at: null,
+      updated_by_device: deviceId,
+    }));
+    const { error } = await supabase
+      .from("ledger_entries")
+      .upsert(entryRows, { onConflict: "id" });
     if (error) {
-      throw new Error(
-        `[supabase] ledger_entries upsert failed: ${error.message}`
-      );
+      if (isMissingSchemaError(error)) {
+        const legacyRows = entryRows.map((row) => {
+          const rest = { ...row };
+          delete (rest as { handled_by?: string | null }).handled_by;
+          return rest;
+        });
+        const { error: legacyErr } = await supabase
+          .from("ledger_entries")
+          .upsert(legacyRows, { onConflict: "id" });
+        if (legacyErr) {
+          throw new Error(
+            `[supabase] ledger_entries upsert failed: ${legacyErr.message}`
+          );
+        }
+      } else {
+        throw new Error(
+          `[supabase] ledger_entries upsert failed: ${error.message}`
+        );
+      }
     }
   }
 
@@ -1274,6 +1361,13 @@ async function replaceStoreInSupabase(
       rows.settings.partyChannels !== undefined
         ? normalizePartyChannels(rows.settings.partyChannels)
         : preservedPartyChannels;
+    // `normalizeStore` seeds default profiles when the client omitted them;
+    // only write profiles back when the incoming store actually carried a list
+    // (older clients/backups omit it and must preserve the stored column).
+    const incomingProfiles =
+      hasIncomingProfiles && rows.settings.profiles !== undefined
+        ? normalizeProfiles(rows.settings.profiles)
+        : undefined;
     const { error } = await supabase.from("ledger_settings").upsert(
       {
         ...baseSettings,
@@ -1282,6 +1376,7 @@ async function replaceStoreInSupabase(
         ...(incomingPartyChannels !== null
           ? { party_channels: incomingPartyChannels }
           : {}),
+        ...(incomingProfiles !== undefined ? { profiles: incomingProfiles } : {}),
       },
       { onConflict: "id" }
     );

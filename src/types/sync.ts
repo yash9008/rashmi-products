@@ -2,6 +2,7 @@ import {
   type CashAddedSource,
   type CashBoxMode,
   type CashDepositedTarget,
+  type CashProfile,
   type CustomerChannel,
   type LedgerEntry,
   type LedgerStore,
@@ -33,6 +34,7 @@ export interface SyncDayReconciliationRow extends SyncRowMeta {
   cashDeposited: number;
   cashDepositedTarget?: CashDepositedTarget;
   pouchSaved?: number | null;
+  pouchHandedOver?: Record<string, boolean>;
   actualCashCount: number | null;
   note?: string;
 }
@@ -60,6 +62,8 @@ export interface SyncSettingsRow {
    * the stored map.
    */
   partyChannels?: Record<string, CustomerChannel>;
+  /** Cashbook profiles (absent from older clients; never wipes stored list). */
+  profiles?: CashProfile[];
   updatedAt: string;
   clientUpdatedAt: number;
 }
@@ -92,6 +96,7 @@ export type SyncOperation =
       cashDeposited: number;
       cashDepositedTarget?: CashDepositedTarget;
       pouchSaved?: number | null;
+      pouchHandedOver?: Record<string, boolean>;
       actualCashCount: number | null;
       note?: string;
     }
@@ -146,6 +151,8 @@ export type SyncOperation =
       knownUdhariCustomers?: string[];
       /** Omitted entirely by older clients; never wipes the stored map. */
       partyChannels?: Record<string, CustomerChannel>;
+      /** Omitted entirely by older clients; never wipes the stored list. */
+      profiles?: CashProfile[];
     }
   | {
       kind: "upsert_pouch_settlement";

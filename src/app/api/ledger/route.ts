@@ -39,12 +39,31 @@ async function handleSave(request: Request) {
     const body = await request.json();
     const candidate =
       body && typeof body === "object" && "store" in body ? body.store : body;
+    const rawProfiles =
+      candidate && typeof candidate === "object"
+        ? (candidate as { profiles?: unknown }).profiles
+        : undefined;
+    const hasIncomingProfiles =
+      Array.isArray(rawProfiles) && rawProfiles.length > 0;
     const parsed = normalizeStore(candidate);
     if (!parsed) {
       return Response.json(
         { error: "Invalid ledger store" },
         { status: 400, headers: NO_STORE_HEADERS }
       );
+    }
+
+    // Older snapshots omit `profiles`; keep the stored custom/renamed list
+    // instead of replacing it with the seeded defaults.
+    if (!hasIncomingProfiles) {
+      try {
+        const existing = await readFullStoreFromBackend();
+        if (existing?.profiles && existing.profiles.length > 0) {
+          parsed.profiles = existing.profiles;
+        }
+      } catch {
+        // Preserve the parsed defaults if the existing store cannot be read.
+      }
     }
 
     if (

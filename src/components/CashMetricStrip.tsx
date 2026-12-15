@@ -21,6 +21,25 @@ interface CashMetricStripProps {
    * instead of costing a full row above the columns.
    */
   headerControls?: React.ReactNode;
+  /** Daily Cashbook-only per-person pouch handoff cards (rendered under hero / KPI strip). */
+  pouchHandoff?: React.ReactNode;
+}
+
+const LG_QUERY = "(min-width: 1024px)";
+function subscribeLg(onChange: () => void) {
+  const mql = window.matchMedia(LG_QUERY);
+  mql.addEventListener("change", onChange);
+  return () => mql.removeEventListener("change", onChange);
+}
+const getLgSnapshot = () => window.matchMedia(LG_QUERY).matches;
+const getServerLgSnapshot = () => false;
+
+function useIsLgUp() {
+  return React.useSyncExternalStore(
+    subscribeLg,
+    getLgSnapshot,
+    getServerLgSnapshot
+  );
 }
 
 const metricLabelClass = "metric-label";
@@ -286,7 +305,9 @@ export function CashMetricStrip({
   cashBoxMode,
   onOpenReconcile,
   headerControls,
+  pouchHandoff,
 }: CashMetricStripProps) {
+  const isLgUp = useIsLgUp();
   const openingOrigin =
     summary.openingSource === "manual"
       ? "Manual override"
@@ -487,6 +508,8 @@ export function CashMetricStrip({
             </div>
           )}
         </div>
+
+        {!isLgUp && pouchHandoff}
 
         <div className="grid grid-cols-3 gap-2">
           <div
@@ -728,6 +751,10 @@ export function CashMetricStrip({
           </span>
         </div>
       </div>
+
+      {/* Desktop pouch handoff strip sits directly under the 4-card KPI strip.
+          The mobile instance renders earlier (under the Closing Cash hero). */}
+      {isLgUp && pouchHandoff}
     </section>
   );
 }

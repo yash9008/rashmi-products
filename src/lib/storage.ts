@@ -10,6 +10,7 @@ import {
   type UdhariPayment,
 } from "@/types/ledger";
 import { normalizePartyChannels } from "@/lib/party-channels";
+import { cloneDefaultProfiles, normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
 export const STORAGE_SYNC_KEY = "rojmel.ledger.sync.v1";
@@ -94,6 +95,7 @@ export function createSampleStore(): LedgerStore {
     knownIncomeParties: [...DEFAULT_INCOME_PARTIES],
     knownExpenseLabels: [...DEFAULT_EXPENSE_LABELS],
     products: cloneDefaultProducts(),
+    profiles: cloneDefaultProfiles(),
     udhariOrders: [],
     udhariPayments: [],
     knownUdhariCustomers: [],
@@ -225,6 +227,7 @@ export function createEmptyStore(): LedgerStore {
     knownIncomeParties: [...DEFAULT_INCOME_PARTIES],
     knownExpenseLabels: [...DEFAULT_EXPENSE_LABELS],
     products: cloneDefaultProducts(),
+    profiles: cloneDefaultProfiles(),
     udhariOrders: [],
     udhariPayments: [],
     knownUdhariCustomers: [],
@@ -394,6 +397,9 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
       ...(typeof e.udhariPaymentId === "string" && e.udhariPaymentId
         ? { udhariPaymentId: e.udhariPaymentId }
         : {}),
+      ...(typeof e.handledBy === "string" && e.handledBy.trim()
+        ? { handledBy: e.handledBy.trim() }
+        : {}),
       createdAt:
         typeof e.createdAt === "string" && e.createdAt
           ? e.createdAt
@@ -513,6 +519,9 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
       record.pouchSaved >= 0
         ? { pouchSaved: Math.round(record.pouchSaved * 100) / 100 }
         : {}),
+      ...(Object.keys(normalizePouchHandedOver(record.pouchHandedOver)).length > 0
+        ? { pouchHandedOver: normalizePouchHandedOver(record.pouchHandedOver) }
+        : {}),
       actualCashCount:
         typeof record.actualCashCount === "number" &&
         Number.isFinite(record.actualCashCount) &&
@@ -549,6 +558,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
 
   const pouchSettlements = normalizePouchSettlements(candidate.pouchSettlements);
   const partyChannels = normalizePartyChannels(candidate.partyChannels);
+  const profiles = normalizeProfiles(candidate.profiles);
   const pouchDailyTarget =
     typeof candidate.pouchDailyTarget === "number" &&
     Number.isFinite(candidate.pouchDailyTarget) &&
@@ -580,6 +590,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
       ? Array.from(new Set([...DEFAULT_EXPENSE_LABELS, ...candidate.knownExpenseLabels]))
       : [...DEFAULT_EXPENSE_LABELS],
     products,
+    profiles,
     udhariOrders,
     udhariPayments,
     knownUdhariCustomers,
