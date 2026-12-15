@@ -809,13 +809,13 @@ export function UdhariView({
                           >
                             {cust.customer}
                           </span>
-                          <span className="num-tabular flex items-center justify-between gap-x-2 text-[10px] leading-4 text-muted-foreground">
+                          <span className="num-tabular flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-4 text-muted-foreground">
                             <span className="whitespace-nowrap">
                               {cust.orderCount}{" "}
                               {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                               {formatShortDate(cust.lastActivityDate)}
                             </span>
-                            <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
+                            <span className="pointer-events-auto relative z-10 ml-auto inline-flex shrink-0">
                               {renderCustomerChannel(cust.customer)}
                             </span>
                           </span>
@@ -924,13 +924,13 @@ export function UdhariView({
                               >
                                 {cust.customer}
                               </span>
-                              <span className="num-tabular mt-0.5 flex items-center justify-between gap-x-2 text-[11px] leading-4 text-muted-foreground">
+                              <span className="num-tabular mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
                                 <span className="whitespace-nowrap">
                                   {cust.orderCount}{" "}
                                   {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                                   {formatShortDate(cust.lastActivityDate)}
                                 </span>
-                                <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
+                                <span className="pointer-events-auto relative z-10 ml-auto inline-flex shrink-0">
                                   {renderCustomerChannel(cust.customer)}
                                 </span>
                               </span>

@@ -251,7 +251,7 @@ export function ChannelBadge({
       // click/tap target so the toggle never becomes a pixel hunt.
       className={cn(
         badgeClass,
-        "relative after:absolute after:-inset-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10"
+        "relative after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10"
       )}
     >
       {label}

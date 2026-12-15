@@ -308,11 +308,11 @@ export function StatementKpiStrip({
         {!isAllScope && (
           <div
             className={cn(
-              "metric-card relative overflow-hidden border-t-[3px] border-t-income px-4 py-3.5",
+              "metric-card relative flex flex-col overflow-hidden border-t-[3px] border-t-income px-4 py-3.5",
               isEmptyPeriod && "border-t-income/35"
             )}
           >
-            <span className="metric-label block max-sm:min-h-8">
+            <span className="metric-label block">
               {scope === "cash" ? "Cash Inflow" : "UPI Inflow"}
             </span>
             <div className="mt-1.5">
@@ -322,7 +322,7 @@ export function StatementKpiStrip({
                 className="text-[20px] leading-none font-semibold tracking-[-0.015em] text-income sm:text-[22px] print:text-[16px]"
               />
             </div>
-            <span className="num-tabular mt-1.5 block text-[11px] text-muted-foreground">
+            <span className="num-tabular mt-auto block pt-1.5 text-[11px] text-muted-foreground">
               {`${scoped.activeDays} ${scoped.activeDays === 1 ? "day" : "days"} of inflow`}
             </span>
           </div>
@@ -341,12 +341,7 @@ export function StatementKpiStrip({
             isEmptyPeriod && "border-t-expense/35"
           )}
         >
-          <span
-            className={cn(
-              "metric-label block",
-              !isAllScope && "max-sm:min-h-8"
-            )}
-          >
+          <span className="metric-label block">
             {scope === "all"
               ? "Total Outflow"
               : scope === "cash"
