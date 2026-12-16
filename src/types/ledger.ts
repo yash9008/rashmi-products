@@ -73,6 +73,16 @@ export interface UdhariPayment {
   createdAt: string;
 }
 
+/**
+ * Boundary of the last WhatsApp bill marked as sent for a customer. Events at
+ * or before this `(date, createdAt)` position are carried as Previous Balance
+ * instead of being re-listed in the next `Current Unpaid` bill.
+ */
+export interface UdhariBillCutoff {
+  date: string; // YYYY-MM-DD of the last included event
+  createdAt: string; // createdAt (ISO) of that event
+}
+
 export type UdhariTimelineItem =
   | {
       kind: "order";
@@ -143,6 +153,8 @@ export interface LedgerStore {
   knownUdhariCustomers: string[];
   /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
   partyChannels?: Record<string, CustomerChannel>;
+  /** Last WhatsApp bill sent per customer, keyed by `normalizeCustomerKey(name)`. */
+  udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
   /** Synced cashbook profiles (seeded with Yash / Rashmi / Vinod when absent). */
   profiles?: CashProfile[];
 }

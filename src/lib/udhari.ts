@@ -2,6 +2,7 @@ import { formatINR, formatShortDate } from "@/lib/format";
 import {
   type ProductItem,
   type ProductUnit,
+  type UdhariBillCutoff,
   type UdhariCustomerSummary,
   type UdhariOrder,
   type UdhariPayment,
@@ -379,12 +380,183 @@ export function getRememberedUnitRate(
   return null;
 }
 
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function normalizeUdhariBillCutoffs(
+  raw: unknown
+): Record<string, UdhariBillCutoff> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, UdhariBillCutoff> = {};
+  for (const [rawKey, rawValue] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof rawKey !== "string") continue;
+    const key = normalizeCustomerKey(rawKey);
+    if (!key) continue;
+    if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) {
+      continue;
+    }
+    const candidate = rawValue as Partial<UdhariBillCutoff>;
+    const date = typeof candidate.date === "string" ? candidate.date.trim() : "";
+    const createdAt =
+      typeof candidate.createdAt === "string" ? candidate.createdAt.trim() : "";
+    if (!ISO_DATE_PATTERN.test(date) || !createdAt) continue;
+    result[key] = { date, createdAt };
+  }
+  return result;
+}
+
+/**
+ * Strict shape check for an incoming sync payload: a plain object whose keys
+ * are non-empty strings and whose values carry a `YYYY-MM-DD` date plus a
+ * non-empty `createdAt`. An empty object is valid (it means "no cutoffs").
+ */
+export function isValidUdhariBillCutoffs(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  for (const [rawKey, rawValue] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof rawKey !== "string" || rawKey.trim().length === 0) return false;
+    if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) {
+      return false;
+    }
+    const candidate = rawValue as Partial<UdhariBillCutoff>;
+    if (
+      typeof candidate.date !== "string" ||
+      !ISO_DATE_PATTERN.test(candidate.date)
+    ) {
+      return false;
+    }
+    if (
+      typeof candidate.createdAt !== "string" ||
+      candidate.createdAt.trim().length === 0
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Carry a customer's bill cutoff across a Khata rename. Returns the complete
+ * next map, or `undefined` when there is nothing to move (no cutoff under the
+ * old key, or the normalized keys match).
+ */
+export function moveUdhariBillCutoff(
+  cutoffs: Record<string, UdhariBillCutoff> | null | undefined,
+  oldCustomer: string,
+  newCustomer: string
+): Record<string, UdhariBillCutoff> | undefined {
+  const current = normalizeUdhariBillCutoffs(cutoffs);
+  const oldKey = normalizeCustomerKey(oldCustomer);
+  const newKey = normalizeCustomerKey(newCustomer);
+  if (!oldKey || !newKey || oldKey === newKey) return undefined;
+  if (!(oldKey in current)) return undefined;
+
+  const { [oldKey]: oldCutoff, ...rest } = current;
+  // A cutoff already saved for the target name always wins over the old one.
+  if (newKey in rest) return rest;
+  return { ...rest, [newKey]: oldCutoff };
+}
+
+/** Last timeline event expressed as a `(date, createdAt)` cutoff position. */
+export function getLatestTimelineCutoff(
+  summary: UdhariCustomerSummary
+): UdhariBillCutoff | null {
+  const last = summary.timeline[summary.timeline.length - 1];
+  if (!last) return null;
+  if (last.kind === "order") {
+    return { date: last.order.date, createdAt: last.order.createdAt };
+  }
+  return { date: last.payment.date, createdAt: last.payment.createdAt };
+}
+
+/**
+ * Manual date cutoff covers every event on that day regardless of its
+ * `createdAt` timestamp, by sorting after any real ISO timestamp.
+ */
+export function createManualDateCutoff(date: string): UdhariBillCutoff {
+  return { date, createdAt: "9999-12-31T23:59:59.999Z" };
+}
+
+function isTimelineItemAtOrBeforeCutoff(
+  item: UdhariTimelineItem,
+  cutoff: UdhariBillCutoff
+): boolean {
+  const date = item.kind === "order" ? item.order.date : item.payment.date;
+  const createdAt =
+    item.kind === "order" ? item.order.createdAt : item.payment.createdAt;
+  if (date < cutoff.date) return true;
+  if (date > cutoff.date) return false;
+  return createdAt <= cutoff.createdAt;
+}
+
+export interface UdhariBillCutoffBoundary {
+  isActive: boolean;
+  startIndex: number;
+  previousBalance: number;
+  cutoffDate: string | null;
+}
+
+/**
+ * Resolve where a "bill sent till" cutoff splits the customer's timeline.
+ *
+ * A cutoff is inactive once it has been superseded: the account is settled,
+ * a later cycle already starts after it (balance touched `<= 0` at/after the
+ * cutoff), or there is nothing carried into the previous balance.
+ */
+export function resolveBillCutoffBoundary(
+  summary: UdhariCustomerSummary,
+  cutoff?: UdhariBillCutoff | null
+): UdhariBillCutoffBoundary {
+  if (!cutoff) {
+    return {
+      isActive: false,
+      startIndex: summary.currentCycleStartIndex,
+      previousBalance: 0,
+      cutoffDate: null,
+    };
+  }
+
+  let cutoffStartIndex = summary.timeline.length;
+  for (let i = 0; i < summary.timeline.length; i += 1) {
+    if (!isTimelineItemAtOrBeforeCutoff(summary.timeline[i], cutoff)) {
+      cutoffStartIndex = i;
+      break;
+    }
+  }
+
+  const previousBalance =
+    cutoffStartIndex > 0
+      ? summary.timeline[cutoffStartIndex - 1].runningBalance
+      : 0;
+
+  const isActive =
+    summary.status !== "paid" &&
+    summary.balance !== 0 &&
+    cutoffStartIndex > 0 &&
+    cutoffStartIndex > summary.currentCycleStartIndex &&
+    previousBalance !== 0;
+
+  return {
+    isActive,
+    startIndex: cutoffStartIndex,
+    previousBalance,
+    cutoffDate: cutoff.date,
+  };
+}
+
 export function buildCustomerWhatsAppBill(
   summary: UdhariCustomerSummary,
-  scope: "cycle" | "all"
+  scope: "since-cutoff" | "cycle" | "all",
+  cutoff?: UdhariBillCutoff | null
 ): string {
-  const items =
-    scope === "cycle"
+  const requestedBoundary =
+    scope === "since-cutoff" ? resolveBillCutoffBoundary(summary, cutoff) : null;
+  const activeBoundary =
+    requestedBoundary && requestedBoundary.isActive ? requestedBoundary : null;
+  const effectiveScope: "since-cutoff" | "cycle" | "all" =
+    scope === "since-cutoff" && !activeBoundary ? "cycle" : scope;
+
+  const items = activeBoundary
+    ? summary.timeline.slice(activeBoundary.startIndex)
+    : effectiveScope === "cycle"
       ? summary.timeline.slice(summary.currentCycleStartIndex)
       : summary.timeline;
 
@@ -395,6 +567,26 @@ export function buildCustomerWhatsAppBill(
 
   let scopeBilled = 0;
   let scopePaid = 0;
+
+  if (activeBoundary) {
+    const cutoffDate = activeBoundary.cutoffDate ?? "";
+    if (activeBoundary.previousBalance < 0) {
+      lines.push(
+        `Previous Advance (till ${formatShortDate(cutoffDate)}): −${formatINR(
+          Math.abs(activeBoundary.previousBalance)
+        )}`
+      );
+    } else {
+      lines.push(
+        `Previous Balance (till ${formatShortDate(cutoffDate)}): ${formatINR(
+          activeBoundary.previousBalance
+        )}`
+      );
+    }
+    if (items.length === 0) {
+      lines.push(`(No new entries since ${formatShortDate(cutoffDate)})`);
+    }
+  }
 
   for (const item of items) {
     if (item.kind === "order") {
@@ -420,16 +612,34 @@ export function buildCustomerWhatsAppBill(
   }
 
   lines.push("");
-  lines.push(`Total Billed: ${formatINR(scopeBilled)}`);
-  if (scopePaid > 0) {
-    lines.push(`Paid: ${formatINR(scopePaid)}`);
-  }
-  if (scope === "cycle" && summary.currentCycleStartIndex > 0) {
-    const prior = summary.timeline[summary.currentCycleStartIndex - 1];
-    if (prior && prior.runningBalance < 0) {
+  if (activeBoundary) {
+    if (activeBoundary.previousBalance < 0) {
       lines.push(
-        `Prior Advance Credit: −${formatINR(Math.abs(prior.runningBalance))}`
+        `Previous Advance: −${formatINR(Math.abs(activeBoundary.previousBalance))}`
       );
+    } else {
+      lines.push(
+        `Previous Balance: ${formatINR(activeBoundary.previousBalance)}`
+      );
+    }
+    if (scopeBilled > 0) {
+      lines.push(`New Billed: ${formatINR(scopeBilled)}`);
+    }
+    if (scopePaid > 0) {
+      lines.push(`Paid: ${formatINR(scopePaid)}`);
+    }
+  } else {
+    lines.push(`Total Billed: ${formatINR(scopeBilled)}`);
+    if (scopePaid > 0) {
+      lines.push(`Paid: ${formatINR(scopePaid)}`);
+    }
+    if (effectiveScope === "cycle" && summary.currentCycleStartIndex > 0) {
+      const prior = summary.timeline[summary.currentCycleStartIndex - 1];
+      if (prior && prior.runningBalance < 0) {
+        lines.push(
+          `Prior Advance Credit: −${formatINR(Math.abs(prior.runningBalance))}`
+        );
+      }
     }
   }
 

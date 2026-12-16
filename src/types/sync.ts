@@ -8,6 +8,7 @@ import {
   type LedgerStore,
   type PouchSettlement,
   type ProductItem,
+  type UdhariBillCutoff,
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
@@ -62,6 +63,12 @@ export interface SyncSettingsRow {
    * the stored map.
    */
   partyChannels?: Record<string, CustomerChannel>;
+  /**
+   * Per-customer WhatsApp bill cutoffs keyed by `normalizeCustomerKey(name)`.
+   * `undefined` means "not reported by this client" (older Android build) and
+   * must never wipe the stored map.
+   */
+  udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
   /** Cashbook profiles (absent from older clients; never wipes stored list). */
   profiles?: CashProfile[];
   updatedAt: string;
@@ -151,6 +158,8 @@ export type SyncOperation =
       knownUdhariCustomers?: string[];
       /** Omitted entirely by older clients; never wipes the stored map. */
       partyChannels?: Record<string, CustomerChannel>;
+      /** Omitted entirely by older clients; whole-map replacement when present. */
+      udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
       /** Omitted entirely by older clients; never wipes the stored list. */
       profiles?: CashProfile[];
     }

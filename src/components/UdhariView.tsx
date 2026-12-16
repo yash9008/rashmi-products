@@ -52,19 +52,23 @@ import {
   buildWhatsAppShareUrl,
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
+  createManualDateCutoff,
   formatOrderQtyLabel,
+  getLatestTimelineCutoff,
   normalizeCustomerKey,
+  resolveBillCutoffBoundary,
 } from "@/lib/udhari";
 import {
   type CustomerChannel,
   type LedgerStore,
   type PaymentMode,
   type ProductItem,
+  type UdhariBillCutoff,
   type UdhariOrder,
 } from "@/types/ledger";
 
 type CustomerFilter = "pending" | "all" | "paid";
-type BillScope = "cycle" | "all";
+type BillScope = "since-cutoff" | "cycle" | "all";
 
 interface UdhariViewProps {
   store: LedgerStore;
@@ -92,6 +96,13 @@ interface UdhariViewProps {
   partyChannels?: Record<string, CustomerChannel>;
   /** Persists one customer's `Shop | Direct` channel (shared with Cashbook). */
   onSetPartyChannel?: (party: string, channel: CustomerChannel) => void;
+  /** Per-customer "Bill sent till" cutoffs keyed by `normalizeCustomerKey(name)`. */
+  udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
+  /** Persists one customer's "Bill sent till" cutoff (or clears with `null`). */
+  onUpdateUdhariBillCutoff?: (
+    customer: string,
+    cutoff: UdhariBillCutoff | null
+  ) => void;
   /** Reports the Products sheet so global shortcuts stay out of its way. */
   onModalOpenChange?: (open: boolean) => void;
 }
@@ -288,6 +299,8 @@ export function UdhariView({
   onInspectDate,
   partyChannels,
   onSetPartyChannel,
+  udhariBillCutoffs,
+  onUpdateUdhariBillCutoff,
   onModalOpenChange,
 }: UdhariViewProps) {
   const summaries = React.useMemo(
@@ -464,12 +477,46 @@ export function UdhariView({
     );
     return item && item.kind === "order" ? item : null;
   }, [paymentScope, activeSummary]);
-  const billScope: BillScope =
-    activeSummary && billScopeOverride?.key === activeSummary.key
-      ? billScopeOverride.scope
-      : activeSummary && activeSummary.currentCycleStartIndex > 0
+  const activeCutoff: UdhariBillCutoff | null = activeSummary
+    ? (udhariBillCutoffs?.[activeSummary.key] ?? null)
+    : null;
+  const cutoffBoundary = React.useMemo(
+    () =>
+      activeSummary
+        ? resolveBillCutoffBoundary(activeSummary, activeCutoff)
+        : {
+            isActive: false,
+            startIndex: 0,
+            previousBalance: 0,
+            cutoffDate: null,
+          },
+    [activeSummary, activeCutoff]
+  );
+  const showCycleScope = Boolean(
+    activeSummary &&
+      (activeSummary.currentCycleStartIndex > 0 || cutoffBoundary.isActive)
+  );
+  const defaultBillScope: BillScope = !activeSummary
+    ? "all"
+    : cutoffBoundary.isActive
+      ? "since-cutoff"
+      : activeSummary.currentCycleStartIndex > 0
         ? "cycle"
         : "all";
+  const billScope: BillScope = (() => {
+    const override =
+      activeSummary && billScopeOverride?.key === activeSummary.key
+        ? billScopeOverride.scope
+        : null;
+    const requested = override ?? defaultBillScope;
+    if (requested === "since-cutoff" && !cutoffBoundary.isActive) {
+      return activeSummary && activeSummary.currentCycleStartIndex > 0
+        ? "cycle"
+        : "all";
+    }
+    if (requested === "cycle" && !showCycleScope) return "all";
+    return requested;
+  })();
 
   const handleOpenPaymentBar = () => {
     if (!activeSummary) return;
@@ -561,17 +608,78 @@ export function UdhariView({
 
   const whatsappText = React.useMemo(() => {
     if (!activeSummary) return "";
-    return buildCustomerWhatsAppBill(activeSummary, billScope);
-  }, [activeSummary, billScope]);
+    return buildCustomerWhatsAppBill(activeSummary, billScope, activeCutoff);
+  }, [activeSummary, billScope, activeCutoff]);
+
+  const handleChangeBillCutoffDate = (value: string) => {
+    if (!activeSummary) return;
+    onUpdateUdhariBillCutoff?.(
+      activeSummary.customer,
+      value ? createManualDateCutoff(value) : null
+    );
+    // Drop any manual scope pick so the preview follows the new cutoff.
+    setBillScopeOverride(null);
+  };
+
+  const handleClearBillCutoff = () => {
+    if (!activeSummary) return;
+    onUpdateUdhariBillCutoff?.(activeSummary.customer, null);
+    setBillScopeOverride(null);
+  };
+
+  /**
+   * After a bill is copied/opened, remember the newest timeline position it
+   * included as the customer's "Bill sent till" cutoff. Returns whether it
+   * moved (and showed the Undo toast) so a copy handler can avoid double-toast.
+   */
+  const markBillSentIfNeeded = (successTitle?: string): boolean => {
+    if (!activeSummary || !onUpdateUdhariBillCutoff) return false;
+    const latestCutoff = getLatestTimelineCutoff(activeSummary);
+    if (!latestCutoff || activeSummary.balance === 0) return false;
+    const isStrictlyNewer =
+      !activeCutoff ||
+      latestCutoff.date > activeCutoff.date ||
+      (latestCutoff.date === activeCutoff.date &&
+        latestCutoff.createdAt > activeCutoff.createdAt);
+    if (!isStrictlyNewer) return false;
+
+    const customer = activeSummary.customer;
+    const previousCutoff = activeCutoff;
+    onUpdateUdhariBillCutoff(customer, latestCutoff);
+    toast.success(
+      successTitle ?? `Bill sent till ${formatShortDate(latestCutoff.date)}`,
+      {
+        description: `${customer} — next bill carries this as Previous Balance.`,
+        action: {
+          label: "Undo",
+          onClick: () => onUpdateUdhariBillCutoff(customer, previousCutoff),
+        },
+      }
+    );
+    return true;
+  };
 
   const handleCopyWhatsApp = async () => {
     if (!whatsappText) return;
     try {
       await navigator.clipboard.writeText(whatsappText);
-      toast.success(`Copied ${activeSummary?.customer} WhatsApp bill`);
     } catch {
       toast.error("Could not access clipboard");
+      return;
     }
+    if (!markBillSentIfNeeded(`Copied ${activeSummary?.customer} WhatsApp bill`)) {
+      toast.success(`Copied ${activeSummary?.customer} WhatsApp bill`);
+    }
+  };
+
+  const handleOpenWhatsApp = () => {
+    if (!whatsappText) return;
+    window.open(
+      buildWhatsAppShareUrl(whatsappText),
+      "_blank",
+      "noopener,noreferrer"
+    );
+    markBillSentIfNeeded();
   };
 
   const handleAddNewProduct = (e: React.FormEvent) => {
@@ -1076,16 +1184,21 @@ export function UdhariView({
                           align="end"
                           className="w-[min(22rem,calc(100vw-2rem))] space-y-3 p-3.5 sm:w-96"
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-foreground">
                               WhatsApp Bill
                             </span>
-                            {activeSummary.currentCycleStartIndex > 0 && (
+                            {(cutoffBoundary.isActive ||
+                              activeSummary.currentCycleStartIndex > 0) && (
                               <ToggleGroup
                                 value={[billScope]}
                                 onValueChange={(vals) => {
                                   const next = vals[vals.length - 1];
-                                  if (next === "cycle" || next === "all") {
+                                  if (
+                                    next === "since-cutoff" ||
+                                    next === "cycle" ||
+                                    next === "all"
+                                  ) {
                                     setBillScopeOverride({
                                       key: activeSummary.key,
                                       scope: next,
@@ -1096,20 +1209,61 @@ export function UdhariView({
                                 className="rounded-lg bg-muted p-0.5 dark:bg-background"
                                 aria-label="WhatsApp bill scope"
                               >
-                                <ToggleGroupItem
-                                  value="cycle"
-                                  className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
-                                >
-                                  Current Unpaid
-                                </ToggleGroupItem>
+                                {cutoffBoundary.isActive &&
+                                  cutoffBoundary.cutoffDate && (
+                                    <ToggleGroupItem
+                                      value="since-cutoff"
+                                      className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                                    >
+                                      Since{" "}
+                                      {formatShortDate(cutoffBoundary.cutoffDate)}
+                                    </ToggleGroupItem>
+                                  )}
+                                {showCycleScope && (
+                                  <ToggleGroupItem
+                                    value="cycle"
+                                    className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                                  >
+                                    Current Unpaid
+                                  </ToggleGroupItem>
+                                )}
                                 <ToggleGroupItem
                                   value="all"
-                                  className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                                  className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                                 >
                                   Full History
                                 </ToggleGroupItem>
                               </ToggleGroup>
                             )}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
+                            <span className="text-[11px] font-medium text-muted-foreground">
+                              Bill sent till
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="date"
+                                aria-label="Bill sent till date"
+                                value={activeCutoff?.date ?? ""}
+                                onChange={(event) =>
+                                  handleChangeBillCutoffDate(event.target.value)
+                                }
+                                disabled={!onUpdateUdhariBillCutoff}
+                                className="h-7 rounded-md border border-border bg-card px-2 text-[11px] text-foreground outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 disabled:opacity-50"
+                              />
+                              {activeCutoff && onUpdateUdhariBillCutoff && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={handleClearBillCutoff}
+                                  className="h-7 px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                                >
+                                  Clear
+                                </Button>
+                              )}
+                            </div>
                           </div>
 
                           <pre className="max-h-56 overflow-y-auto rounded-lg border border-border bg-muted/50 p-3 font-sans text-xs whitespace-pre-wrap text-body-ink">
@@ -1130,13 +1284,7 @@ export function UdhariView({
                             <Button
                               type="button"
                               size="sm"
-                              onClick={() =>
-                                window.open(
-                                  buildWhatsAppShareUrl(whatsappText),
-                                  "_blank",
-                                  "noopener,noreferrer"
-                                )
-                              }
+                              onClick={handleOpenWhatsApp}
                               className="h-8 text-xs font-medium"
                             >
                               <ExternalLink data-icon="inline-start" />

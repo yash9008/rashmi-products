@@ -2,11 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   allocatePaymentsOldestFirst,
+  buildCustomerWhatsAppBill,
   canEditOrderToAmount,
   computeUdhariCustomerSummaries,
+  createManualDateCutoff,
+  getLatestTimelineCutoff,
+  isValidUdhariBillCutoffs,
+  moveUdhariBillCutoff,
+  normalizeUdhariBillCutoffs,
   planCustomerRename,
+  resolveBillCutoffBoundary,
 } from "@/lib/udhari";
 import {
+  type UdhariBillCutoff,
   type UdhariCustomerSummary,
   type UdhariOrder,
   type UdhariPayment,
@@ -16,7 +24,8 @@ function makeOrder(
   id: string,
   date: string,
   amount: number,
-  customer = "Khedekar"
+  customer = "Khedekar",
+  createdAt = `${date}T10:00:00.000Z`
 ): UdhariOrder {
   return {
     id,
@@ -27,7 +36,7 @@ function makeOrder(
     unit: "pkt",
     unitRate: amount,
     amount,
-    createdAt: `${date}T10:00:00.000Z`,
+    createdAt,
   };
 }
 
@@ -35,7 +44,8 @@ function makePayment(
   id: string,
   date: string,
   amount: number,
-  customer = "Khedekar"
+  customer = "Khedekar",
+  createdAt = `${date}T10:00:00.000Z`
 ): UdhariPayment {
   return {
     id,
@@ -44,7 +54,7 @@ function makePayment(
     amount,
     mode: "cash",
     ledgerEntryId: `entry-${id}`,
-    createdAt: `${date}T10:00:00.000Z`,
+    createdAt,
   };
 }
 
@@ -364,4 +374,232 @@ test("T10: editing an order's date reallocates the same payment", () => {
   assert.equal(after.totalBilled, 400);
   assert.equal(after.totalPaid, 200);
   assert.equal(after.balance, 200);
+});
+
+// --- Per-customer "Bill sent till" WhatsApp cutoff -------------------------
+
+function orderItemsForBill(cutoff: UdhariBillCutoff) {
+  const orders = [
+    makeOrder("M", "2026-12-07", 500, "Khedekar", "2026-12-07T09:00:00.000Z"),
+    makeOrder("E", "2026-12-07", 300, "Khedekar", "2026-12-07T18:00:00.000Z"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, []);
+  return { summary, cutoff, bill: buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff) };
+}
+
+test("bill cutoff 1: same-day later order stays new while morning order is Previous Balance", () => {
+  const cutoff: UdhariBillCutoff = {
+    date: "2026-12-07",
+    createdAt: "2026-12-07T09:00:00.000Z",
+  };
+  const { summary, bill } = orderItemsForBill(cutoff);
+
+  assert.deepEqual(getLatestTimelineCutoff(summary), {
+    date: "2026-12-07",
+    createdAt: "2026-12-07T18:00:00.000Z",
+  });
+
+  const boundary = resolveBillCutoffBoundary(summary, cutoff);
+  assert.equal(boundary.isActive, true);
+  assert.equal(boundary.startIndex, 1);
+  assert.equal(boundary.previousBalance, 500);
+  assert.equal(boundary.cutoffDate, "2026-12-07");
+
+  assert.match(bill, /Previous Balance \(till 7 Dec\): ₹500/);
+  assert.match(bill, /• 7 Dec: 1 pkt Item E × ₹300 = ₹300/);
+  assert.doesNotMatch(bill, /Item M/);
+  assert.match(bill, /Previous Balance: ₹500/);
+  assert.match(bill, /New Billed: ₹300/);
+  assert.match(bill, /\*Balance Due: ₹800\*/);
+});
+
+test("bill cutoff 2: manual date cutoff covers all events on that day regardless of timestamp", () => {
+  const orders = [
+    makeOrder("D7", "2026-12-07", 450, "Khedekar", "2026-12-07T23:55:00.000Z"),
+    makeOrder("D8", "2026-12-08", 200, "Khedekar", "2026-12-08T01:00:00.000Z"),
+  ];
+  const payments = [
+    makePayment("P7", "2026-12-07", 100, "Khedekar", "2026-12-07T23:59:00.000Z"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const cutoff = createManualDateCutoff("2026-12-07");
+
+  const boundary = resolveBillCutoffBoundary(summary, cutoff);
+  assert.equal(boundary.isActive, true);
+  // Timeline: D7 order (450), P7 payment (350), D8 order (550).
+  assert.equal(boundary.startIndex, 2);
+  assert.equal(boundary.previousBalance, 350);
+
+  const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
+  assert.match(bill, /Previous Balance \(till 7 Dec\): ₹350/);
+  assert.doesNotMatch(bill, /Item D7/);
+  assert.doesNotMatch(bill, /Paid ₹100/);
+  assert.match(bill, /• 8 Dec: 1 pkt Item D8 × ₹200 = ₹200/);
+  assert.match(bill, /New Billed: ₹200/);
+  assert.match(bill, /\*Balance Due: ₹550\*/);
+});
+
+test("bill cutoff 3: cutoff is inactive after paying to zero and reordering", () => {
+  const orders = [
+    makeOrder("A", "2026-12-01", 500, "Khedekar", "2026-12-01T10:00:00.000Z"),
+    makeOrder("B", "2026-12-03", 200, "Khedekar", "2026-12-03T10:00:00.000Z"),
+  ];
+  const payments = [
+    makePayment("P", "2026-12-02", 500, "Khedekar", "2026-12-02T10:00:00.000Z"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  assert.equal(summary.currentCycleStartIndex, 2);
+
+  const cutoff: UdhariBillCutoff = {
+    date: "2026-12-01",
+    createdAt: "2026-12-01T10:00:00.000Z",
+  };
+  const boundary = resolveBillCutoffBoundary(summary, cutoff);
+  assert.equal(boundary.isActive, false);
+
+  const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
+  assert.ok(!bill.includes("Previous Balance"));
+  assert.ok(!bill.includes("Previous Advance"));
+  assert.doesNotMatch(bill, /Item A/);
+  assert.match(bill, /• 3 Dec: 1 pkt Item B × ₹200 = ₹200/);
+  assert.match(bill, /\*Balance Due: ₹200\*/);
+});
+
+test("bill cutoff 4: partial payment and new order after cutoff reconcile at the paisa", () => {
+  const orders = [
+    makeOrder("Old", "2026-12-01", 1234.55, "Khedekar", "2026-12-01T10:00:00.000Z"),
+    makeOrder("New", "2026-12-03", 300.15, "Khedekar", "2026-12-03T10:00:00.000Z"),
+  ];
+  const payments = [
+    makePayment("P", "2026-12-02", 500.2, "Khedekar", "2026-12-02T10:00:00.000Z"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const cutoff: UdhariBillCutoff = {
+    date: "2026-12-01",
+    createdAt: "2026-12-01T10:00:00.000Z",
+  };
+
+  const boundary = resolveBillCutoffBoundary(summary, cutoff);
+  assert.equal(boundary.isActive, true);
+  assert.equal(boundary.startIndex, 1);
+  assert.equal(boundary.previousBalance, 1234.55);
+  assert.equal(summary.balance, 1034.5);
+
+  const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
+  assert.match(bill, /Previous Balance \(till 1 Dec\): ₹1,234\.55/);
+  assert.match(bill, /New Billed: ₹300\.15/);
+  assert.match(bill, /Paid: ₹500\.2/);
+  // formatINR trims trailing zeros (existing bill convention): ₹1,034.5.
+  assert.match(bill, /\*Balance Due: ₹1,034\.50?\*/);
+});
+
+test("bill cutoff 5: zero new entries after cutoff lists opening balance and exact due", () => {
+  const orders = [makeOrder("A", "2026-12-07", 750)];
+  const [summary] = computeUdhariCustomerSummaries(orders, []);
+  const cutoff = getLatestTimelineCutoff(summary);
+  assert.ok(cutoff);
+
+  const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
+  assert.match(bill, /Previous Balance \(till 7 Dec\): ₹750/);
+  assert.match(bill, /\(No new entries since 7 Dec\)/);
+  assert.match(bill, /Previous Balance: ₹750/);
+  assert.doesNotMatch(bill, /New Billed/);
+  assert.equal(bill.split("\n").at(-1), "*Balance Due: ₹750*");
+});
+
+test("bill cutoff 6: backdated order before cutoff updates Previous Balance to match Balance Due", () => {
+  const orders = [
+    makeOrder("A", "2026-12-01", 400, "Khedekar", "2026-12-01T10:00:00.000Z"),
+    makeOrder("Back", "2026-11-30", 150, "Khedekar", "2026-12-10T12:00:00.000Z"),
+    makeOrder("New", "2026-12-05", 200, "Khedekar", "2026-12-05T10:00:00.000Z"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, []);
+  const cutoff: UdhariBillCutoff = {
+    date: "2026-12-01",
+    createdAt: "2026-12-01T10:00:00.000Z",
+  };
+
+  const boundary = resolveBillCutoffBoundary(summary, cutoff);
+  assert.equal(boundary.isActive, true);
+  // Timeline: Back (30 Nov, ₹150), A (1 Dec, ₹550), New (5 Dec, ₹750).
+  assert.equal(boundary.startIndex, 2);
+  assert.equal(boundary.previousBalance, 550);
+  assert.equal(summary.balance, 750);
+
+  const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
+  assert.match(bill, /Previous Balance \(till 1 Dec\): ₹550/);
+  assert.doesNotMatch(bill, /Item Back/);
+  assert.match(bill, /• 5 Dec: 1 pkt Item New × ₹200 = ₹200/);
+  assert.match(bill, /New Billed: ₹200/);
+  assert.match(bill, /\*Balance Due: ₹750\*/);
+});
+
+test("bill cutoff helpers validate payloads and move cutoffs on rename", () => {
+  const cutoffs = {
+    "  Khedekar ": {
+      date: "2026-12-07",
+      createdAt: "2026-12-07T09:00:00.000Z",
+    },
+  };
+  assert.equal(isValidUdhariBillCutoffs(cutoffs), true);
+  assert.equal(isValidUdhariBillCutoffs({}), true);
+  assert.equal(isValidUdhariBillCutoffs(null), false);
+  assert.equal(isValidUdhariBillCutoffs([]), false);
+  assert.equal(
+    isValidUdhariBillCutoffs({ " ": { date: "2026-12-07", createdAt: "x" } }),
+    false
+  );
+  assert.equal(
+    isValidUdhariBillCutoffs({ a: { date: "07-12-2026", createdAt: "x" } }),
+    false
+  );
+  assert.equal(
+    isValidUdhariBillCutoffs({ a: { date: "2026-12-07", createdAt: "" } }),
+    false
+  );
+
+  assert.deepEqual(
+    normalizeUdhariBillCutoffs({
+      "  Khedekar ": {
+        date: "2026-12-07",
+        createdAt: "2026-12-07T09:00:00.000Z",
+      },
+      bad: { date: "nope", createdAt: "x" },
+      empty: { date: "2026-12-07", createdAt: " " },
+    }),
+    {
+      khedekar: {
+        date: "2026-12-07",
+        createdAt: "2026-12-07T09:00:00.000Z",
+      },
+    }
+  );
+
+  assert.deepEqual(
+    moveUdhariBillCutoff(
+      {
+        khedekar: {
+          date: "2026-12-07",
+          createdAt: "2026-12-07T09:00:00.000Z",
+        },
+      },
+      "Khedekar",
+      "Khedekar Sweets"
+    ),
+    {
+      "khedekar sweets": {
+        date: "2026-12-07",
+        createdAt: "2026-12-07T09:00:00.000Z",
+      },
+    }
+  );
+  assert.equal(moveUdhariBillCutoff({}, "Khedekar", "Khedekar Sweets"), undefined);
+  assert.equal(
+    moveUdhariBillCutoff(
+      { khedekar: { date: "2026-12-07", createdAt: "x" } },
+      "Khedekar",
+      " khedekar "
+    ),
+    undefined
+  );
 });
