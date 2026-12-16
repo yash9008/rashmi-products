@@ -50,11 +50,7 @@ Built around the exact daily ritual of an Indian delivery business's two-column 
 
 ## Evidence on Hand
 
-- Real handwritten cashbook photo for Saturday, 28-11-2026 (`/Users/yashsawant/.gemini/antigravity/brain/51f406b5-8618-486f-aad4-3f84c47d80f8/.user_uploaded/media_1795939936961_186750d8.jpg`):
-  - Left (`ज/જ` Income, total ₹6,575): `दादा` ₹1,080; `समर्थ` ₹200; `आनंद` ₹880; unnamed ₹3,540; `सुरुची` ₹675; unnamed ₹200.
-  - Right (`ना/ઉ` Expenses, total ₹12,640): `डाल` ₹240; `वाटपा` ₹400; `समर्थ` ₹7,500; `भाडे` ₹1,300; `मजुरी` ₹3,000; + ₹100 + ₹100.
-- Real handwritten **Book 2** (18-day monthly master register, `1-11` to `18-11`, `/Users/yashsawant/.gemini/antigravity/brain/a677a5bc-a350-413b-ab74-3f84c47d80f8/.user_uploaded/media_1796182308690_ffbd4b3f.jpg`):
-  - Combines itemized `उधारी` credit orders (Khedekar, Shahane, Salvi, Arekar Kaka, Tanvi Caterers, Jogeshwari), daily cash rollup (`रोख जमा`, `रोख खर्च`, standalone daily net `शिल्लक`), separate GPay columns (`जि पे जमा`, `जि पे खर्च` — unnamed walk-in amounts), and a **`भिडे` multi-branch packet dispatch tally** (`मारुती मंदिर`, `गोखले नाका`, 3rd outlet × `पु.पो.` / `ते.पो.`) — Phase 2 roadmap reference.
+- Designed directly from real daily handwritten cashbooks (Left = Income / `ज`, Right = Expenses / `ना`) and monthly master registers tracking itemized `उधारी` credit orders, daily cash rollup (`रोख जमा`, `रोख खर्च`, `शिल्लक`), separate GPay/UPI columns, and multi-outlet packet dispatch tallies.
 
 ## Product Principles
 
