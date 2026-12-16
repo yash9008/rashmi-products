@@ -1,4 +1,4 @@
-import { formatINR, formatShortDate } from "@/lib/format";
+import { formatINR, parseISODate } from "@/lib/format";
 import {
   type ProductItem,
   type ProductUnit,
@@ -542,6 +542,26 @@ export function resolveBillCutoffBoundary(
   };
 }
 
+const MARATHI_SHORT_MONTHS = [
+  "जानेवारी",
+  "फेब्रुवारी",
+  "मार्च",
+  "एप्रिल",
+  "मे",
+  "जून",
+  "जुलै",
+  "ऑगस्ट",
+  "सप्टेंबर",
+  "ऑक्टोबर",
+  "नोव्हेंबर",
+  "डिसेंबर",
+] as const;
+
+function formatMarathiShortDate(dateStr: string): string {
+  const dt = parseISODate(dateStr);
+  return `${dt.getUTCDate()} ${MARATHI_SHORT_MONTHS[dt.getUTCMonth()]}`;
+}
+
 export function buildCustomerWhatsAppBill(
   summary: UdhariCustomerSummary,
   scope: "since-cutoff" | "cycle" | "all",
@@ -561,30 +581,36 @@ export function buildCustomerWhatsAppBill(
       : summary.timeline;
 
   const lines: string[] = [];
-  lines.push("*RASHMI PRODUCTS — उधारी हिशोब*");
-  lines.push(`Customer: ${summary.customer}`);
+  lines.push(`नमस्कार ${summary.customer} जी 🙏`);
+  lines.push("तुमचा उधारीचा हिशोब खाली दिला आहे, कृपया पाहून घ्या.");
+  lines.push("");
+  lines.push("*राश्मी प्रोडक्ट्स*");
   lines.push("");
 
   let scopeBilled = 0;
   let scopePaid = 0;
 
   if (activeBoundary) {
-    const cutoffDate = activeBoundary.cutoffDate ?? "";
+    const cutoffDate = activeBoundary.cutoffDate
+      ? formatMarathiShortDate(activeBoundary.cutoffDate)
+      : "";
     if (activeBoundary.previousBalance < 0) {
       lines.push(
-        `Previous Advance (till ${formatShortDate(cutoffDate)}): −${formatINR(
+        `${cutoffDate}पर्यंतची आगाऊ जमा: −${formatINR(
           Math.abs(activeBoundary.previousBalance)
         )}`
       );
     } else {
       lines.push(
-        `Previous Balance (till ${formatShortDate(cutoffDate)}): ${formatINR(
+        `${cutoffDate}पर्यंतची बाकी: ${formatINR(
           activeBoundary.previousBalance
         )}`
       );
     }
     if (items.length === 0) {
-      lines.push(`(No new entries since ${formatShortDate(cutoffDate)})`);
+      lines.push(`${cutoffDate}नंतर नवीन बिल नाही.`);
+    } else {
+      lines.push(`${cutoffDate}नंतरची नवीन बिले:`);
     }
   }
 
@@ -593,63 +619,70 @@ export function buildCustomerWhatsAppBill(
       const o = item.order;
       scopeBilled = roundMoney(scopeBilled + o.amount);
       const qtyDetail =
-        o.unit === "pkt" && o.piecesPerPacket && o.piecesPerPacket > 1
-          ? `${o.quantity} pkt (${o.quantity * o.piecesPerPacket} pcs)`
-          : `${o.quantity} ${o.unit}`;
+        o.unit === "pkt"
+          ? o.piecesPerPacket && o.piecesPerPacket > 1
+            ? `${o.quantity} पाकीट (${o.quantity * o.piecesPerPacket} नग)`
+            : `${o.quantity} पाकीट`
+          : `${o.quantity} नग`;
       const rateDetail = o.unitRate > 0 ? ` × ${formatINR(o.unitRate)}` : "";
       lines.push(
-        `• ${formatShortDate(o.date)}: ${qtyDetail} ${o.productName}${rateDetail} = ${formatINR(o.amount)}`
+        `• ${formatMarathiShortDate(o.date)} — ${o.productName}, ${qtyDetail}${rateDetail} = ${formatINR(o.amount)}`
       );
     } else {
       const p = item.payment;
       scopePaid = roundMoney(scopePaid + p.amount);
-      const modeLabel = p.mode === "upi" ? "GPay/UPI" : "Cash";
+      const modeLabel = p.mode === "upi" ? "जीपे/यूपीआय" : "रोख";
       const noteLabel = p.note ? ` — ${p.note}` : "";
       lines.push(
-        `✓ ${formatShortDate(p.date)}: Paid ${formatINR(p.amount)} (${modeLabel})${noteLabel}`
+        `• ${formatMarathiShortDate(p.date)} — ${formatINR(p.amount)} मिळाले (${modeLabel})${noteLabel}`
       );
     }
   }
 
   lines.push("");
   if (activeBoundary) {
-    if (activeBoundary.previousBalance < 0) {
-      lines.push(
-        `Previous Advance: −${formatINR(Math.abs(activeBoundary.previousBalance))}`
-      );
-    } else {
-      lines.push(
-        `Previous Balance: ${formatINR(activeBoundary.previousBalance)}`
-      );
-    }
     if (scopeBilled > 0) {
-      lines.push(`New Billed: ${formatINR(scopeBilled)}`);
+      lines.push(`नवीन बिल: ${formatINR(scopeBilled)}`);
     }
     if (scopePaid > 0) {
-      lines.push(`Paid: ${formatINR(scopePaid)}`);
+      lines.push(`जमा: ${formatINR(scopePaid)}`);
     }
   } else {
-    lines.push(`Total Billed: ${formatINR(scopeBilled)}`);
+    lines.push(`एकूण बिल: ${formatINR(scopeBilled)}`);
     if (scopePaid > 0) {
-      lines.push(`Paid: ${formatINR(scopePaid)}`);
+      lines.push(`जमा: ${formatINR(scopePaid)}`);
     }
     if (effectiveScope === "cycle" && summary.currentCycleStartIndex > 0) {
       const prior = summary.timeline[summary.currentCycleStartIndex - 1];
       if (prior && prior.runningBalance < 0) {
         lines.push(
-          `Prior Advance Credit: −${formatINR(Math.abs(prior.runningBalance))}`
+          `यापूर्वीची आगाऊ जमा: −${formatINR(Math.abs(prior.runningBalance))}`
         );
       }
     }
   }
 
   if (summary.balance > 0) {
-    lines.push(`*Balance Due: ${formatINR(summary.balance)}*`);
+    lines.push(
+      activeBoundary
+        ? `*एकूण बाकी: ${formatINR(summary.balance)}*`
+        : `*बाकी रक्कम: ${formatINR(summary.balance)}*`
+    );
   } else if (summary.balance < 0) {
-    lines.push(`*Advance Credit: ${formatINR(Math.abs(summary.balance))}*`);
+    lines.push(
+      `*तुमची ${formatINR(Math.abs(summary.balance))} आगाऊ रक्कम जमा आहे.*`
+    );
   } else {
-    lines.push("*Status: Fully Paid ✅*");
+    lines.push("*हिशोब पूर्ण झाला ✅ काही बाकी नाही.*");
   }
+
+  lines.push("");
+  if (summary.balance > 0) {
+    lines.push("कृपया रक्कम भरून द्या आणि कळवा. धन्यवाद! 🙏");
+  } else {
+    lines.push("धन्यवाद! 🙏");
+  }
+  lines.push("— राश्मी प्रोडक्ट्स");
 
   return lines.join("\n");
 }
