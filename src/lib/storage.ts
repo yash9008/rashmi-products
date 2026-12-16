@@ -369,6 +369,9 @@ function normalizeUdhariPayments(raw: unknown): UdhariPayment[] {
       amount: p.amount,
       mode: p.mode === "upi" ? "upi" : "cash",
       ...(typeof p.note === "string" && p.note.trim() ? { note: p.note.trim() } : {}),
+      ...(typeof p.orderId === "string" && p.orderId.trim()
+        ? { orderId: p.orderId.trim() }
+        : {}),
       ledgerEntryId,
       createdAt:
         typeof p.createdAt === "string" && p.createdAt

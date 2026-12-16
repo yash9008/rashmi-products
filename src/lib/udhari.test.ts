@@ -696,3 +696,154 @@ test("bill cutoff helpers validate payloads and move cutoffs on rename", () => {
     undefined
   );
 });
+
+// --- Hybrid order-linked + FIFO Udhari payments ---------------------------
+
+function orderWithProduct(
+  id: string,
+  date: string,
+  amount: number,
+  productName: string,
+  createdAt = `${date}T10:00:00.000Z`
+): UdhariOrder {
+  return {
+    ...makeOrder(id, date, amount, "Customer", createdAt),
+    productName,
+  };
+}
+
+test("T11: targeted order payments leave older unpaid orders untouched; a later lump sum settles the rest FIFO", () => {
+  const orders = [
+    orderWithProduct("telpoli", "2026-12-07", 6000, "Telpoli", "2026-12-07T10:00:00.000Z"),
+    orderWithProduct("delhivery", "2026-12-07", 200, "Delhivery", "2026-12-07T10:05:00.000Z"),
+    orderWithProduct("shankarpali", "2026-12-10", 1500, "Shankarpali", "2026-12-10T10:00:00.000Z"),
+    orderWithProduct("rvaLaddo", "2026-12-10", 1920, "Rva Laddo", "2026-12-10T10:05:00.000Z"),
+  ];
+  const targeted: UdhariPayment[] = [
+    {
+      ...makePayment("p-shankar", "2026-12-10", 1500, "Customer", "2026-12-10T11:00:00.000Z"),
+      orderId: "shankarpali",
+    },
+    {
+      ...makePayment("p-rva", "2026-12-10", 1920, "Customer", "2026-12-10T11:05:00.000Z"),
+      orderId: "rvaLaddo",
+    },
+  ];
+
+  const [afterTargeted] = computeUdhariCustomerSummaries(orders, targeted);
+  const shankar = orderItem(afterTargeted, "shankarpali");
+  const rva = orderItem(afterTargeted, "rvaLaddo");
+  const telpoli = orderItem(afterTargeted, "telpoli");
+  const delhivery = orderItem(afterTargeted, "delhivery");
+  assert.equal(shankar.paidToward, 1500);
+  assert.equal(shankar.remaining, 0);
+  assert.equal(rva.paidToward, 1920);
+  assert.equal(rva.remaining, 0);
+  assert.equal(telpoli.paidToward, 0);
+  assert.equal(telpoli.remaining, 6000);
+  assert.equal(delhivery.paidToward, 0);
+  assert.equal(delhivery.remaining, 200);
+  assert.equal(afterTargeted.totalPaid, 3420);
+  assert.equal(afterTargeted.balance, 6200);
+
+  const [settled] = computeUdhariCustomerSummaries(orders, [
+    ...targeted,
+    makePayment("p-lump", "2026-12-11", 6200, "Customer", "2026-12-11T10:00:00.000Z"),
+  ]);
+  assert.equal(orderItem(settled, "telpoli").paidToward, 6000);
+  assert.equal(orderItem(settled, "telpoli").remaining, 0);
+  assert.equal(orderItem(settled, "delhivery").paidToward, 200);
+  assert.equal(orderItem(settled, "delhivery").remaining, 0);
+  assert.equal(orderItem(settled, "shankarpali").paidToward, 1500);
+  assert.equal(orderItem(settled, "shankarpali").remaining, 0);
+  assert.equal(orderItem(settled, "rvaLaddo").paidToward, 1920);
+  assert.equal(orderItem(settled, "rvaLaddo").remaining, 0);
+  assert.equal(settled.totalBilled, 9620);
+  assert.equal(settled.totalPaid, 9620);
+  assert.equal(settled.balance, 0);
+  assert.equal(settled.status, "paid");
+});
+
+test("T12: a targeted overpayment settles its order and spills the excess oldest-first", () => {
+  const orders = [
+    orderWithProduct("telpoli", "2026-12-07", 6000, "Telpoli"),
+    orderWithProduct("shankarpali", "2026-12-10", 1500, "Shankarpali"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, [
+    {
+      ...makePayment("p1", "2026-12-11", 2000, "Customer"),
+      orderId: "shankarpali",
+    },
+  ]);
+  const shankar = orderItem(summary, "shankarpali");
+  const telpoli = orderItem(summary, "telpoli");
+  assert.equal(shankar.paidToward, 1500);
+  assert.equal(shankar.remaining, 0);
+  assert.equal(telpoli.paidToward, 500);
+  assert.equal(telpoli.remaining, 5500);
+  assert.equal(summary.totalBilled, 7500);
+  assert.equal(summary.totalPaid, 2000);
+  assert.equal(summary.balance, 5500);
+});
+
+test("T13: two targeted payments to one order settle it exactly and spill only the excess", () => {
+  const orders = [
+    orderWithProduct("telpoli", "2026-12-07", 6000, "Telpoli"),
+    orderWithProduct("shankarpali", "2026-12-10", 1500, "Shankarpali"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, [
+    { ...makePayment("p1", "2026-12-11", 1000, "Customer"), orderId: "shankarpali" },
+    { ...makePayment("p2", "2026-12-12", 1000, "Customer"), orderId: "shankarpali" },
+  ]);
+  assert.equal(orderItem(summary, "shankarpali").paidToward, 1500);
+  assert.equal(orderItem(summary, "shankarpali").remaining, 0);
+  assert.equal(orderItem(summary, "telpoli").paidToward, 500);
+  assert.equal(orderItem(summary, "telpoli").remaining, 5500);
+  assert.equal(summary.totalPaid, 2000);
+  assert.equal(summary.balance, 5500);
+});
+
+test("T14: a dangling orderId (deleted order) falls back cleanly into the FIFO pool", () => {
+  const orders = [
+    orderWithProduct("A", "2026-12-07", 300, "Item A"),
+    orderWithProduct("B", "2026-12-08", 200, "Item B"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, [
+    {
+      ...makePayment("p1", "2026-12-09", 250, "Customer"),
+      orderId: "non-existent",
+    },
+  ]);
+  assert.equal(orderItem(summary, "A").paidToward, 250);
+  assert.equal(orderItem(summary, "A").remaining, 50);
+  assert.equal(orderItem(summary, "B").paidToward, 0);
+  assert.equal(orderItem(summary, "B").remaining, 200);
+  assert.equal(summary.totalPaid, 250);
+  assert.equal(summary.balance, 250);
+});
+
+test("T15: fractional paisa targeted payments round cleanly without drift or double allocation", () => {
+  const orders = [
+    orderWithProduct("A", "2026-12-01", 33.33, "Item A"),
+    orderWithProduct("B", "2026-12-02", 33.33, "Item B"),
+    orderWithProduct("C", "2026-12-03", 33.33, "Item C"),
+  ];
+  const payments: UdhariPayment[] = [
+    { ...makePayment("p1", "2026-12-04", 33.33, "Customer"), orderId: "A" },
+    { ...makePayment("p2", "2026-12-05", 33.33, "Customer"), orderId: "B" },
+    { ...makePayment("p3", "2026-12-06", 33.34, "Customer"), orderId: "C" },
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  for (const id of ["A", "B", "C"]) {
+    assert.equal(orderItem(summary, id).paidToward, 33.33);
+    assert.equal(orderItem(summary, id).remaining, 0);
+  }
+  assert.equal(
+    sumMoney(["A", "B", "C"].map((id) => orderItem(summary, id).paidToward)),
+    99.99
+  );
+  assert.equal(summary.totalBilled, 99.99);
+  assert.equal(summary.totalPaid, 100);
+  assert.equal(summary.balance, -0.01);
+  assert.equal(summary.status, "advance");
+});

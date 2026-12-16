@@ -65,6 +65,7 @@ import {
   type ProductItem,
   type UdhariBillCutoff,
   type UdhariOrder,
+  type UdhariPayment,
 } from "@/types/ledger";
 
 type CustomerFilter = "pending" | "all" | "paid";
@@ -86,6 +87,7 @@ interface UdhariViewProps {
     amount: number;
     mode: PaymentMode;
     note?: string;
+    orderId?: string;
   }) => void;
   onDeletePayment: (id: string) => void;
   onAddProduct: (product: Omit<ProductItem, "id">) => void;
@@ -375,8 +377,9 @@ export function UdhariView({
   const [paymentOpenForKey, setPaymentOpenForKey] = React.useState<string | null>(
     null
   );
-  // Which order the open payment bar is settling, if any. A scoped settlement is
-  // only a prefill: the payment itself stays customer-level (oldest-first).
+  // Which order the open payment bar is settling, if any. A scoped settlement
+  // tags the payment with that orderId (overflow spills oldest-first); clearing
+  // the scope records a customer-level lump sum instead.
   const [paymentScope, setPaymentScope] = React.useState<{
     key: string;
     orderId: string;
@@ -477,6 +480,38 @@ export function UdhariView({
     );
     return item && item.kind === "order" ? item : null;
   }, [paymentScope, activeSummary]);
+
+  const activeOrderById = React.useMemo(() => {
+    const map = new Map<string, UdhariOrder>();
+    if (!activeSummary) return map;
+    for (const item of activeSummary.timeline) {
+      if (item.kind === "order") map.set(item.order.id, item.order);
+    }
+    return map;
+  }, [activeSummary]);
+
+  const renderPaymentOrderTag = (payment: UdhariPayment) => {
+    const order = payment.orderId
+      ? activeOrderById.get(payment.orderId)
+      : undefined;
+    const label = order
+      ? `For ${order.productName} · ${formatShortDate(order.date)}`
+      : "On account";
+    return (
+      <Badge
+        variant="outline"
+        title={label}
+        className={cn(
+          "h-4.5 max-w-[190px] min-w-0 overflow-hidden px-1.5 text-[10px] font-medium",
+          order
+            ? "border-udhari/25 bg-udhari-soft/60 text-udhari"
+            : "border-border bg-muted/60 text-muted-foreground"
+        )}
+      >
+        <span className="block truncate">{label}</span>
+      </Badge>
+    );
+  };
   const activeCutoff: UdhariBillCutoff | null = activeSummary
     ? (udhariBillCutoffs?.[activeSummary.key] ?? null)
     : null;
@@ -536,8 +571,8 @@ export function UdhariView({
     setPaymentNote("");
   };
 
-  // Settling one order prefills its own remaining; the recorded payment is still
-  // customer-level, so FIFO allocation can spill onto older unpaid orders.
+  // Settling one order prefills its own remaining; the recorded payment carries
+  // that orderId, and any overflow still spills oldest-first.
   const handleOpenOrderPaymentBar = (orderId: string, remaining: number) => {
     if (!activeSummary) return;
     setOverpaymentConfirm(null);
@@ -555,6 +590,17 @@ export function UdhariView({
     setPaymentScope(null);
   };
 
+  // Switch an order-scoped bar to a customer-level lump sum (no orderId), so
+  // the payment drains the oldest unpaid order first.
+  const switchToOnAccountScope = () => {
+    if (!activeSummary) return;
+    setPaymentScope(null);
+    setOverpaymentConfirm(null);
+    setPaymentAmount(
+      activeSummary.balance > 0 ? String(activeSummary.balance) : ""
+    );
+  };
+
   // The "Full" reset targets the scoped order when one is being settled,
   // otherwise the whole customer balance.
   const fullPaymentTarget = scopedOrderItem
@@ -566,6 +612,7 @@ export function UdhariView({
     // A settlement cannot be dated ahead: a future day would be counted by an
     // "as of today" MTD statement even though the money has not moved yet.
     const requestedDate = paymentDate || todayISO || selectedDate;
+    const scopedOrderId = scopedOrderItem?.order.id;
     onRecordPayment({
       customer: activeSummary.customer,
       date:
@@ -574,6 +621,7 @@ export function UdhariView({
           : requestedDate,
       amount: roundedAmt,
       mode: paymentMode,
+      ...(scopedOrderId ? { orderId: scopedOrderId } : {}),
       note: paymentNote.trim() || undefined,
     });
     setOverpaymentConfirm(null);
@@ -1306,20 +1354,35 @@ export function UdhariView({
                     >
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                         <span className="metric-label">Record payment</span>
-                        <span className="num-tabular min-w-0 text-[11px] leading-4 text-muted-foreground">
-                          {scopedOrderItem ? (
-                            <>
-                              Against{" "}
-                              <span className="font-medium text-foreground">
-                                {scopedOrderItem.order.productName} ·{" "}
-                                {formatOrderQtyLabel(scopedOrderItem.order)}
-                              </span>{" "}
-                              — {formatINR(scopedOrderItem.remaining)} left
-                            </>
-                          ) : (
-                            "Settles the oldest unpaid order first."
-                          )}
-                        </span>
+                        {scopedOrderItem ? (
+                          <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-[11px] leading-4 text-muted-foreground">
+                            <Badge
+                              variant="outline"
+                              title={`For: ${scopedOrderItem.order.productName} · ${formatShortDate(scopedOrderItem.order.date)}`}
+                              className="h-5 max-w-full min-w-0 overflow-hidden border-udhari/35 bg-udhari-soft px-1.5 text-[10px] font-medium text-udhari"
+                            >
+                              <span className="block truncate">
+                                For: {scopedOrderItem.order.productName} ·{" "}
+                                {formatShortDate(scopedOrderItem.order.date)}
+                              </span>
+                            </Badge>
+                            <span className="num-tabular whitespace-nowrap">
+                              {formatINR(scopedOrderItem.remaining)} left
+                            </span>
+                            <button
+                              type="button"
+                              onClick={switchToOnAccountScope}
+                              aria-label="Switch to on-account lump sum"
+                              className="font-medium whitespace-nowrap text-primary hover:underline hover:underline-offset-2"
+                            >
+                              On account
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="min-w-0 text-[11px] leading-4 text-muted-foreground">
+                            On account — settles the oldest unpaid order first.
+                          </span>
+                        )}
                       </div>
 
                       <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:grid-cols-[176px_auto_146px_minmax(0,1fr)] lg:items-end">
@@ -1632,6 +1695,7 @@ export function UdhariView({
                                 >
                                   {p.mode === "upi" ? "UPI / GPay" : "Cash"}
                                 </Badge>
+                                {renderPaymentOrderTag(p)}
                               </div>
                               {p.note && (
                                 <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
@@ -1891,6 +1955,7 @@ export function UdhariView({
                                     >
                                       {p.mode === "upi" ? "UPI / GPay" : "Cash"}
                                     </Badge>
+                                    {renderPaymentOrderTag(p)}
                                     <button
                                       type="button"
                                       onClick={() => onInspectDate(p.date)}

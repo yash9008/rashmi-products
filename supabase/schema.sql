@@ -107,6 +107,7 @@ create table if not exists public.udhari_payments (
   amount numeric(12,2) not null check (amount > 0),
   mode text not null default 'cash' check (mode in ('cash', 'upi')),
   note text,
+  order_id text,
   ledger_entry_id text not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -115,8 +116,15 @@ create table if not exists public.udhari_payments (
   updated_by_device text
 );
 
+-- Hybrid order-linked + FIFO Udhari payments (additive, idempotent)
+alter table public.udhari_payments
+  add column if not exists order_id text;
+
 create index if not exists idx_udhari_payments_date
   on public.udhari_payments (date);
+
+create index if not exists idx_udhari_payments_order_id
+  on public.udhari_payments (order_id);
 
 create index if not exists idx_udhari_payments_customer
   on public.udhari_payments (customer);

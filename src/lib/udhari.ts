@@ -36,13 +36,14 @@ export interface UdhariOrderAllocation {
 }
 
 /**
- * Oldest-first allocation of a customer's payments onto their orders.
+ * Two-pass allocation of a customer's payments onto their orders.
  *
- * Payments stay customer-level (no orderId link is stored), so the split is
- * derived: a payment joins a pool that drains the oldest unpaid order first,
- * and an order arriving later is paid from whatever pool is left — which is
- * exactly how an advance settles the next delivery. The pool is drained on
- * both event kinds, so the order of events cannot strand a payment.
+ * Pass 1 applies each payment tagged with `orderId` directly to that order
+ * (an overpayment spills its overflow, and a payment pointing at a missing or
+ * deleted order falls in full, into the shared oldest-first pool). Pass 2
+ * drains that pool across all orders oldest-first. An untouched order stays
+ * unpaid until money reaches it, and a targeted payment never double-allocates
+ * an order already settled by another targeted payment.
  *
  * Only the per-order split is derived here; customer totals (billed, paid,
  * balance) are still computed from the events and are untouched by this.
@@ -54,35 +55,51 @@ export function allocatePaymentsOldestFirst(
   >
 ): Map<string, UdhariOrderAllocation> {
   const allocations = new Map<string, UdhariOrderAllocation>();
-  const queue: Array<{ orderId: string } & UdhariOrderAllocation> = [];
-  let pool = 0;
-
-  const drain = () => {
-    for (const entry of queue) {
-      if (pool <= 0) break;
-      if (entry.remaining <= 0) continue;
-      const applied = Math.min(entry.remaining, pool);
-      entry.paidToward = roundMoney(entry.paidToward + applied);
-      entry.remaining = roundMoney(entry.remaining - applied);
-      pool = roundMoney(pool - applied);
-    }
-  };
+  const ordered: Array<{ orderId: string } & UdhariOrderAllocation> = [];
+  const orderById = new Map<string, { orderId: string } & UdhariOrderAllocation>();
 
   for (const ev of events) {
-    if (ev.kind === "payment") {
-      pool = roundMoney(pool + ev.payment.amount);
-      drain();
-      continue;
-    }
-    queue.push({
+    if (ev.kind !== "order") continue;
+    const entry = {
       orderId: ev.order.id,
       paidToward: 0,
       remaining: roundMoney(ev.order.amount),
-    });
-    drain();
+    };
+    ordered.push(entry);
+    orderById.set(entry.orderId, entry);
   }
 
-  for (const entry of queue) {
+  let fifoPool = 0;
+
+  // Pass 1 — targeted payments settle the order they point at; overflow and
+  // untargeted/dangling payments feed the FIFO pool.
+  for (const ev of events) {
+    if (ev.kind !== "payment") continue;
+    const amount = roundMoney(ev.payment.amount);
+    const rawOrderId =
+      typeof ev.payment.orderId === "string" ? ev.payment.orderId.trim() : "";
+    const target = rawOrderId ? orderById.get(rawOrderId) : undefined;
+    if (target && target.remaining > 0) {
+      const applied = Math.min(target.remaining, amount);
+      target.paidToward = roundMoney(target.paidToward + applied);
+      target.remaining = roundMoney(target.remaining - applied);
+      fifoPool = roundMoney(fifoPool + roundMoney(amount - applied));
+    } else {
+      fifoPool = roundMoney(fifoPool + amount);
+    }
+  }
+
+  // Pass 2 — oldest-first fallback for whatever remains in the pool.
+  for (const entry of ordered) {
+    if (fifoPool <= 0) break;
+    if (entry.remaining <= 0) continue;
+    const applied = Math.min(entry.remaining, fifoPool);
+    entry.paidToward = roundMoney(entry.paidToward + applied);
+    entry.remaining = roundMoney(entry.remaining - applied);
+    fifoPool = roundMoney(fifoPool - applied);
+  }
+
+  for (const entry of ordered) {
     allocations.set(entry.orderId, {
       paidToward: entry.paidToward,
       remaining: entry.remaining,

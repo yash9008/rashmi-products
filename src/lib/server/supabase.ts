@@ -140,6 +140,7 @@ export interface DbUdhariPayment {
   amount: number | string;
   mode: string;
   note: string | null;
+  order_id?: string | null;
   ledger_entry_id: string;
   created_at: string;
   updated_at: string;
@@ -306,6 +307,7 @@ export function dbToOrderRow(row: DbUdhariOrder): SyncUdhariOrderRow {
 
 export function dbToPaymentRow(row: DbUdhariPayment): SyncUdhariPaymentRow {
   const note = toOptionalString(row.note);
+  const orderId = toOptionalString(row.order_id);
   return {
     id: row.id,
     date: row.date,
@@ -313,6 +315,7 @@ export function dbToPaymentRow(row: DbUdhariPayment): SyncUdhariPaymentRow {
     amount: toFiniteNumber(row.amount, 0),
     mode: row.mode === "upi" ? "upi" : "cash",
     ...(note !== undefined ? { note } : {}),
+    ...(orderId !== undefined ? { orderId } : {}),
     ledgerEntryId: row.ledger_entry_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
