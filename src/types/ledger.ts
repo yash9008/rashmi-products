@@ -69,6 +69,8 @@ export interface UdhariPayment {
   amount: number;
   mode: PaymentMode;
   note?: string;
+  /** Order this payment explicitly settles; absent = on-account lump sum. */
+  orderId?: string;
   ledgerEntryId: string;
   createdAt: string;
 }

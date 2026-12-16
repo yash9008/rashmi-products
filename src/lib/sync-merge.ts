@@ -128,6 +128,9 @@ function stripPaymentMeta(row: SyncUdhariPaymentRow): UdhariPayment {
     amount: row.amount,
     mode: row.mode,
     ...(row.note ? { note: row.note } : {}),
+    ...(typeof row.orderId === "string" && row.orderId.trim()
+      ? { orderId: row.orderId.trim() }
+      : {}),
     ledgerEntryId: row.ledgerEntryId,
     createdAt: row.createdAt,
   };

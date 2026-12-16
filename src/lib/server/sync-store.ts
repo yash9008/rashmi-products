@@ -142,6 +142,16 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
   };
 }
 
+function isValidOptionalOrderId(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+function isValidOptionalLinkedPayment(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object") return false;
+  return isValidOptionalOrderId((value as { orderId?: unknown }).orderId);
+}
+
 function validateOperation(op: unknown): op is SyncOperation {
   if (!op || typeof op !== "object") return false;
   const candidate = op as Partial<SyncOperation>;
@@ -169,7 +179,11 @@ function validateOperation(op: unknown): op is SyncOperation {
           typeof e.amount === "number" &&
           Number.isFinite(e.amount) &&
           e.amount > 0 &&
-          (e.mode === "cash" || e.mode === "upi")
+          (e.mode === "cash" || e.mode === "upi") &&
+          isValidOptionalLinkedPayment(
+            (candidate as { linkedUdhariPayment?: unknown })
+              .linkedUdhariPayment
+          )
       );
     }
     case "delete_entry":
@@ -255,7 +269,8 @@ function validateOperation(op: unknown): op is SyncOperation {
           e.id.trim() &&
           typeof e.amount === "number" &&
           Number.isFinite(e.amount) &&
-          e.amount > 0
+          e.amount > 0 &&
+          isValidOptionalOrderId(p.orderId)
       );
     }
     case "delete_udhari_payment":
@@ -324,6 +339,21 @@ function isMissingSchemaError(
     code === "PGRST204" ||
     code === "PGRST205" ||
     msg.includes("does not exist") ||
+    msg.includes("schema cache")
+  );
+}
+
+function isMissingOrderIdColumnError(
+  err: { code?: string | null; message?: string | null } | null | undefined
+): boolean {
+  if (!err) return false;
+  const code = err.code ?? "";
+  const msg = (err.message ?? "").toLowerCase();
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    code === "PGRST205" ||
+    msg.includes("order_id") ||
     msg.includes("schema cache")
   );
 }
@@ -410,25 +440,32 @@ async function applySupabaseOperation(
           pay.id
         );
         if (!existingPay.exists || existingPay.clientUpdatedAt <= op.clientTs) {
-          const { error: payError } = await supabase
+          const payPayload = {
+            id: pay.id,
+            date: pay.date,
+            customer: pay.customer,
+            amount: pay.amount,
+            mode: pay.mode,
+            note: pay.note ?? null,
+            order_id: pay.orderId?.trim() || null,
+            ledger_entry_id: pay.ledgerEntryId,
+            created_at: pay.createdAt || serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            deleted_at: null,
+            updated_by_device: deviceId,
+          };
+          let { error: payError } = await supabase
             .from("udhari_payments")
-            .upsert(
-              {
-                id: pay.id,
-                date: pay.date,
-                customer: pay.customer,
-                amount: pay.amount,
-                mode: pay.mode,
-                note: pay.note ?? null,
-                ledger_entry_id: pay.ledgerEntryId,
-                created_at: pay.createdAt || serverNowIso,
-                updated_at: serverNowIso,
-                client_updated_at: op.clientTs,
-                deleted_at: null,
-                updated_by_device: deviceId,
-              },
-              { onConflict: "id" }
-            );
+            .upsert(payPayload, { onConflict: "id" });
+          if (payError && isMissingOrderIdColumnError(payError)) {
+            const legacyPayPayload = { ...payPayload };
+            delete (legacyPayPayload as { order_id?: string | null }).order_id;
+            const retry = await supabase
+              .from("udhari_payments")
+              .upsert(legacyPayPayload, { onConflict: "id" });
+            payError = retry.error;
+          }
           if (payError) {
             throw new Error(
               `[supabase] upsert_entry linked payment failed: ${payError.message}`
@@ -686,25 +723,32 @@ async function applySupabaseOperation(
         op.payment.id
       );
       if (!existingPay.exists || existingPay.clientUpdatedAt <= op.clientTs) {
-        const { error: payError } = await supabase
+        const payPayload = {
+          id: op.payment.id,
+          date: op.payment.date,
+          customer: op.payment.customer,
+          amount: op.payment.amount,
+          mode: op.payment.mode,
+          note: op.payment.note ?? null,
+          order_id: op.payment.orderId?.trim() || null,
+          ledger_entry_id: op.payment.ledgerEntryId,
+          created_at: op.payment.createdAt || serverNowIso,
+          updated_at: serverNowIso,
+          client_updated_at: op.clientTs,
+          deleted_at: null,
+          updated_by_device: deviceId,
+        };
+        let { error: payError } = await supabase
           .from("udhari_payments")
-          .upsert(
-            {
-              id: op.payment.id,
-              date: op.payment.date,
-              customer: op.payment.customer,
-              amount: op.payment.amount,
-              mode: op.payment.mode,
-              note: op.payment.note ?? null,
-              ledger_entry_id: op.payment.ledgerEntryId,
-              created_at: op.payment.createdAt || serverNowIso,
-              updated_at: serverNowIso,
-              client_updated_at: op.clientTs,
-              deleted_at: null,
-              updated_by_device: deviceId,
-            },
-            { onConflict: "id" }
-          );
+          .upsert(payPayload, { onConflict: "id" });
+        if (payError && isMissingOrderIdColumnError(payError)) {
+          const legacyPayPayload = { ...payPayload };
+          delete (legacyPayPayload as { order_id?: string | null }).order_id;
+          const retry = await supabase
+            .from("udhari_payments")
+            .upsert(legacyPayPayload, { onConflict: "id" });
+          payError = retry.error;
+        }
         if (payError) {
           throw new Error(
             `[supabase] upsert_udhari_payment failed: ${payError.message}`
@@ -1306,23 +1350,35 @@ async function replaceStoreInSupabase(
   }
 
   if (rows.udhariPayments.length > 0) {
-    const { error } = await supabase.from("udhari_payments").upsert(
-      rows.udhariPayments.map((p) => ({
-        id: p.id,
-        date: p.date,
-        customer: p.customer,
-        amount: p.amount,
-        mode: p.mode,
-        note: p.note ?? null,
-        ledger_entry_id: p.ledgerEntryId,
-        created_at: p.createdAt,
-        updated_at: serverNowIso,
-        client_updated_at: clientTs,
-        deleted_at: null,
-        updated_by_device: deviceId,
-      })),
-      { onConflict: "id" }
-    );
+    const paymentRows = rows.udhariPayments.map((p) => ({
+      id: p.id,
+      date: p.date,
+      customer: p.customer,
+      amount: p.amount,
+      mode: p.mode,
+      note: p.note ?? null,
+      order_id: p.orderId?.trim() || null,
+      ledger_entry_id: p.ledgerEntryId,
+      created_at: p.createdAt,
+      updated_at: serverNowIso,
+      client_updated_at: clientTs,
+      deleted_at: null,
+      updated_by_device: deviceId,
+    }));
+    let { error } = await supabase
+      .from("udhari_payments")
+      .upsert(paymentRows, { onConflict: "id" });
+    if (error && isMissingOrderIdColumnError(error)) {
+      const legacyPaymentRows = paymentRows.map((row) => {
+        const rest = { ...row };
+        delete (rest as { order_id?: string | null }).order_id;
+        return rest;
+      });
+      const retry = await supabase
+        .from("udhari_payments")
+        .upsert(legacyPaymentRows, { onConflict: "id" });
+      error = retry.error;
+    }
     if (error) {
       throw new Error(
         `[supabase] udhari_payments upsert failed: ${error.message}`

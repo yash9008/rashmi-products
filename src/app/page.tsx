@@ -1422,6 +1422,8 @@ export default function DailyCashTallyPage() {
           amount: patch.amount,
           mode: patch.mode,
           note: extractUdhariPaymentNote(patch.note),
+          // Preserve the order link when editing a linked Cashbook row.
+          ...(linkedPayment.orderId ? { orderId: linkedPayment.orderId } : {}),
         }
       : undefined;
 
@@ -1904,17 +1906,20 @@ export default function DailyCashTallyPage() {
     amount,
     mode,
     note,
+    orderId,
   }: {
     customer: string;
     date: string;
     amount: number;
     mode: PaymentMode;
     note?: string;
+    orderId?: string;
   }) => {
     const now = new Date().toISOString();
     const paymentId = `upay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const ledgerEntryId = `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const cleanCustomer = customer.trim();
+    const cleanOrderId = typeof orderId === "string" ? orderId.trim() : "";
 
     const newPayment: UdhariPayment = {
       id: paymentId,
@@ -1923,6 +1928,7 @@ export default function DailyCashTallyPage() {
       amount,
       mode,
       ...(note ? { note } : {}),
+      ...(cleanOrderId ? { orderId: cleanOrderId } : {}),
       ledgerEntryId,
       createdAt: now,
     };

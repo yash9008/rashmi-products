@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createEmptyStore } from "@/lib/storage";
+import { createEmptyStore, normalizeStore } from "@/lib/storage";
 import {
   applySyncOperationToStore,
   coalesceOutbox,
   mergeSyncPullIntoStore,
   storeToSyncRows,
 } from "@/lib/sync-merge";
-import type { LedgerStore } from "@/types/ledger";
+import type { LedgerStore, UdhariPayment } from "@/types/ledger";
 import type {
   SyncOperation,
   SyncPullResponse,
   SyncSettingsRow,
+  SyncUdhariPaymentRow,
 } from "@/types/sync";
 
 function makeStore(
@@ -324,4 +325,139 @@ test("bill cutoff sync 5: settings rows forward cutoffs and explicit clears wipe
     []
   );
   assert.deepEqual(full.udhariBillCutoffs, { shahane: cutoffFixture });
+});
+
+// --- Hybrid order-linked + FIFO Udhari payments sync/storage ---------------
+
+function makePayment(overrides: Partial<UdhariPayment> = {}): UdhariPayment {
+  return {
+    id: "p1",
+    date: "2026-12-10",
+    customer: "Customer",
+    amount: 1500,
+    mode: "cash",
+    orderId: "order-1",
+    ledgerEntryId: "e1",
+    createdAt: "2026-12-10T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makePaymentRow(
+  overrides: Partial<SyncUdhariPaymentRow> = {}
+): SyncUdhariPaymentRow {
+  return {
+    ...makePayment(),
+    updatedAt: "2026-12-10T10:05:00.000Z",
+    clientUpdatedAt: 5000,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function makeEntry(id = "e1") {
+  return {
+    id,
+    type: "income" as const,
+    party: "Customer",
+    note: "Udhari payment",
+    amount: 1500,
+    mode: "cash" as const,
+    udhariPaymentId: "p1",
+    createdAt: "2026-12-10T10:00:00.000Z",
+  };
+}
+
+test("orderId sync 1: normalizeStore preserves trimmed orderId and omits blank/absent", () => {
+  const raw = {
+    ...createEmptyStore(),
+    udhariPayments: [
+      makePayment({ id: "p1", orderId: "  order-1  " }),
+      makePayment({ id: "p2", orderId: "   " }),
+      (() => {
+        const p = makePayment({ id: "p3" });
+        delete p.orderId;
+        return p;
+      })(),
+    ],
+  };
+  const normalized = normalizeStore(raw);
+  assert.ok(normalized);
+  const byId = new Map(normalized.udhariPayments.map((p) => [p.id, p]));
+  assert.equal(byId.get("p1")?.orderId, "order-1");
+  assert.equal("orderId" in (byId.get("p2") ?? {}), false);
+  assert.equal("orderId" in (byId.get("p3") ?? {}), false);
+});
+
+test("orderId sync 2: storeToSyncRows forwards orderId and omits it when absent", () => {
+  const withoutOrderId = makePayment();
+  delete withoutOrderId.orderId;
+  const rowsWith = storeToSyncRows({
+    ...createEmptyStore(),
+    udhariPayments: [makePayment({ orderId: "order-1" })],
+  });
+  assert.equal(rowsWith.udhariPayments[0]?.orderId, "order-1");
+
+  const rowsWithout = storeToSyncRows({
+    ...createEmptyStore(),
+    udhariPayments: [withoutOrderId],
+  });
+  assert.equal("orderId" in (rowsWithout.udhariPayments[0] ?? {}), false);
+});
+
+test("orderId sync 3: upsert_udhari_payment and linked-entry upsert preserve orderId on apply", () => {
+  const withPayment = applySyncOperationToStore(createEmptyStore(), {
+    kind: "upsert_udhari_payment",
+    opId: "op-1",
+    clientTs: 1000,
+    payment: makePayment({ orderId: "order-1" }),
+    linkedEntry: makeEntry("e1"),
+  });
+  assert.equal(withPayment.udhariPayments[0]?.orderId, "order-1");
+
+  // Editing the linked Cashbook entry rewrites the payment without dropping orderId.
+  const afterEdit = applySyncOperationToStore(withPayment, {
+    kind: "upsert_entry",
+    opId: "op-2",
+    clientTs: 2000,
+    date: "2026-12-10",
+    entry: { ...makeEntry("e1"), amount: 1200 },
+    linkedUdhariPayment: makePayment({ amount: 1200, orderId: "order-1" }),
+  });
+  assert.equal(afterEdit.udhariPayments[0]?.amount, 1200);
+  assert.equal(afterEdit.udhariPayments[0]?.orderId, "order-1");
+});
+
+test("orderId sync 4: full and delta pulls preserve orderId through round-trips", () => {
+  const row = makePaymentRow({ orderId: "order-1" });
+  const pull: SyncPullResponse = {
+    ...makePull(makeSettings({ clientUpdatedAt: 5000 }), "full"),
+    changes: {
+      ...makePull(makeSettings({ clientUpdatedAt: 5000 }), "full").changes,
+      udhariPayments: [row],
+    },
+  };
+  const full = mergeSyncPullIntoStore(null, pull, []);
+  assert.equal(full.udhariPayments[0]?.orderId, "order-1");
+
+  const delta = mergeSyncPullIntoStore(
+    full,
+    {
+      ...makePull(makeSettings({ clientUpdatedAt: 6000 }), "delta"),
+      changes: {
+        ...makePull(makeSettings({ clientUpdatedAt: 6000 }), "delta").changes,
+        udhariPayments: [
+          makePaymentRow({
+            note: "edited",
+            orderId: "order-2",
+            clientUpdatedAt: 6000,
+            updatedAt: "2026-12-10T11:00:00.000Z",
+          }),
+        ],
+      },
+    },
+    []
+  );
+  assert.equal(delta.udhariPayments[0]?.orderId, "order-2");
+  assert.equal(delta.udhariPayments[0]?.note, "edited");
 });
