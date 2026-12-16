@@ -230,10 +230,10 @@ export function ChannelBadge({
   // One quiet neutral pill for both channels: the badge is a fixable label,
   // not a status. Tinting one channel and not the other made `Shop` read as a
   // state worth noticing beside the `UPI` and `Udhari` badges, which are.
-  // The lighter fill and regular weight keep it in the background on ledger
-  // rows while the hover/focus state still reads as a control.
+  // No resting border — only a whisper-subtle fill — so real status badges
+  // keep their weight; the hover/focus state still reads as a control.
   const badgeClass = cn(
-    "inline-flex shrink-0 items-center rounded-full border border-border/60 bg-muted/60 px-1.5 py-px text-[10px] font-normal whitespace-nowrap text-muted-foreground transition-colors",
+    "inline-flex shrink-0 items-center rounded-full border border-transparent bg-muted/45 px-1.5 py-px text-[10px] font-normal whitespace-nowrap text-muted-foreground transition-colors dark:bg-muted/50",
     className
   );
   // A read-only badge stays a span: a button that does nothing is a trap for
@@ -251,7 +251,7 @@ export function ChannelBadge({
       // click/tap target so the toggle never becomes a pixel hunt.
       className={cn(
         badgeClass,
-        "relative after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10"
+        "relative after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10 focus-visible:border-primary/40 focus-visible:bg-primary-soft focus-visible:text-primary"
       )}
     >
       {label}
@@ -264,10 +264,14 @@ function isChannelTaggableParty(name: string): boolean {
   return name.trim().length > 0 && !isSyntheticWalkInParty(name);
 }
 
-/** Subtle muted attribution pill on tagged ledger rows (untagged rows stay clean). */
+/** Quiet inline attribution metadata on tagged ledger rows (untagged rows stay clean). */
 function ProfileTag({ name }: { name: string }) {
   return (
-    <span className="inline-flex shrink-0 items-center rounded-full border border-border bg-muted px-1.5 py-px text-[10px] font-medium whitespace-nowrap text-muted-foreground">
+    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-normal whitespace-nowrap text-muted-foreground/85">
+      <span
+        aria-hidden="true"
+        className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
+      />
       {name}
     </span>
   );
@@ -657,20 +661,20 @@ function QuickAddComposer({
             need ~345px, so the pills still take a second line; that is honest
             geometry, not a regression this row can fix on its own.)
 
-            The income meta row needs ~438px of content width for both clusters
-            (`PaymentModeToggle` + divider + `ChannelToggle` + `By: <Name>`
+            The income meta row needs ~460px of content width for both clusters
+            (`PaymentModeToggle` + divider + `ChannelToggle` + compact `By`
             pill + `+ Note` / `+ Udhari`). Below that it wraps `+ Note` /
             `+ Udhari` onto a second line (28 + 6 gap + 22.5 pill = 56.5px),
             while the expense row stays on one 28px line. A composer container
             query reserves the wrapped height only while the composer's content
-            box is under 438px (real margin over the measured 437.5px wrap
-            threshold): both rows then top-align their first line, so the quick
-            picks and the first entry rule sit on one Y across the two 50/50
-            columns instead of the income list starting ~28px lower. At `xl`
-            (1280+) the composer is wider than the threshold, both rows fit on
-            one line, and no dead band is reserved. Scoped to `lg` so the
-            stacked mobile composer is untouched. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:@max-[438px]:min-h-[56.5px] lg:@max-[438px]:items-start">
+            box is under 460px (real margin over the measured wrap threshold):
+            both rows then top-align their first line, so the quick picks and
+            the first entry rule sit on one Y across the two 50/50 columns
+            instead of the income list starting ~28px lower. At `xl` (1280+)
+            the composer is wider than the threshold, both rows fit on one
+            line, and no dead band is reserved. Scoped to `lg` so the stacked
+            mobile composer is untouched. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:@max-[420px]:min-h-[56.5px] lg:@max-[420px]:items-start">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
             {!fixedMode && <PaymentModeToggle mode={mode} onChange={setMode} />}
             {!fixedMode && isIncome && (
@@ -693,6 +697,7 @@ function QuickAddComposer({
             <ByProfilePill
               valueId={effectiveHandledBy}
               onChange={setHandledByOverride}
+              compact
             />
           </div>
           {noteAndUdhariPills}
@@ -1154,7 +1159,7 @@ export function LedgerWorkspace({
           : "UPI खर्च"
         : isIncome
           ? "जमा"
-          : "नावे";
+          : "खर्च";
     const hasFilter =
       search.trim().length > 0 ||
       Boolean(personFilter) ||
@@ -1874,7 +1879,7 @@ export function LedgerWorkspace({
     ? "रोख खर्च"
     : tableUpiScoped
       ? "खर्च"
-      : "नावे";
+      : "खर्च";
   // The Mode column only earns its width when both channels are on screen.
   const showModeColumn = effectiveModeFilter === "all";
 
@@ -1889,7 +1894,7 @@ export function LedgerWorkspace({
       ? "रोख खर्च"
       : fixedMode === "upi"
         ? "UPI खर्च"
-        : "नावे";
+        : "खर्च";
 
   const renderCreditGivenBand = () => {
     if (effectiveModeFilter === "upi" || filteredDayUdhariOrders.length === 0) {

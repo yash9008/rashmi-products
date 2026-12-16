@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Pencil,
   Trash2,
+  User,
   X,
 } from "lucide-react";
 import { cn } from "cn";
@@ -85,17 +86,23 @@ export function ByProfilePill({
   valueId,
   onChange,
   allowUnassigned = false,
+  compact = false,
   className,
 }: {
   valueId: string | null;
   onChange: (profileId: string | null) => void;
   allowUnassigned?: boolean;
+  /** Composer variant: avatar-led, `By:`-free and width-capped to keep the meta row on one line. */
+  compact?: boolean;
   className?: string;
 }) {
   const { profiles } = useProfileControls();
   const [open, setOpen] = React.useState(false);
   const selected = profiles.find((profile) => profile.id === valueId);
   const displayName = selected?.name ?? (valueId ? valueId : "Unassigned");
+  const triggerText = compact
+    ? (selected?.name ?? (valueId || "Person"))
+    : `By: ${displayName}`;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -106,10 +113,22 @@ export function ByProfilePill({
             aria-label={`Handled by ${displayName}`}
             className={cn(
               "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-border bg-card px-2 text-[11px] font-normal whitespace-nowrap text-body-ink transition-colors hover:border-primary/40 hover:text-foreground",
+              compact && "px-1.5",
               className
             )}
           >
-            <span>By: {displayName}</span>
+            {compact ? (
+              <>
+                <User
+                  aria-hidden="true"
+                  className="size-3 shrink-0 text-muted-foreground"
+                  strokeWidth={1.6}
+                />
+                <span className="max-w-[84px] truncate">{triggerText}</span>
+              </>
+            ) : (
+              <span>{triggerText}</span>
+            )}
             <ChevronDown
               className="size-3 shrink-0 text-muted-foreground"
               strokeWidth={1.6}

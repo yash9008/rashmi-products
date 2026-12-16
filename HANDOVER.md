@@ -2,16 +2,17 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (16 Dec) — Sidebar Recent Days Date Layout (`feature/sidebar-recent-days-dates`)
-- **Shipped:** Option 1 month-grouped date representation in `AppSidebar` (`RECENT DAYS`) — consecutive days group under uppercase month sub-headers (`DECEMBER`, `NOVEMBER`, adding the year on cross-year boundaries like `DECEMBER 2026`), and each row leads with a fixed-width right-aligned tabular day number (`w-5`) + muted weekday + `· Today` marker (`16 Wed · Today`, `15 Tue`, `9 Wed`), with full date in the hover `title`.
-- **Scroll & Mobile Polish:** Replaced hardcoded `max-h-72` with a `min-h-0 flex-1` scroll container + bottom gradient fade so rows fill the drawer cleanly without hard-clipping, added `shrink-0` on rows/headers for iOS Safari safety, and bumped mobile row padding (`py-2 md:py-1.5`).
-- **Helpers & Tests:** Added `formatSidebarDayParts` and `groupSidebarDaysByMonth` in `src/lib/format.ts` (preserving `formatWeekdayShort` for statements) plus 5 unit tests in `src/lib/format.test.ts`.
-- **Verification:** DeepSeek V4.1 Flash (`high`) → Neon (`medium`) review + iOS flex-shrink polish; `npx tsc --noEmit`, `npm run lint`, `npm test` (93/93), and `npm run build` all green.
+## Done This Session (16 Dec) — Daily Cashbook Dark-Mode Polish + `खर्च` Cue (`feature/cashbook-dark-polish`)
+- **Composer Alignment:** Added `compact` mode to `ByProfilePill` (`User` icon, truncated name, `"Person"` fallback, no `By:` prefix) and tightened the meta-row container query (`lg:@max-[420px]`) so Income and Expenses stay on one baseline at `1280px`.
+- **Compact `PouchHandoffStrip`:** Replaced the tall 3-column boxed grid with a horizontal pill strip, fixed past-day copy (`Pouch Handoff` vs `Today's Pouch Handoff`), and auto-collapsed settled past days to a 1-line `✓ Pouch handoff complete` summary bar (`Show`/`Hide`), backed by pure helpers in `src/lib/pouch-handoff-ui.ts` (+6 unit tests).
+- **Dark-Mode Visual Calm:** Removed `ChannelBadge` resting border, replaced `ProfileTag` bordered pill with quiet dot + muted inline text, switched the dark-mode active sidebar nav item to `primary-soft` + inset ring, and softened the TopBar search border.
+- **Marathi Expenses Cue (`नावे` → `खर्च`):** Updated across Web (`LedgerWorkspace`, `DayAuditSheet`, `layout.tsx`, `DESIGN.md`, `PRODUCT.md`) and Android (`CashbookScreen.kt`, `ReconcileSheet.kt`).
+- **Verification:** Web `npx tsc --noEmit`, `npm run lint`, `npm test` (99/99), `npm run build` all green; Android `./gradlew testDebugUnitTest compileDebugKotlin` green (`BUILD SUCCESSFUL`).
 
 ## Current State & Bugs
-- **Live:** Merged `feature/sidebar-recent-days-dates` into `main` and pushed to `origin/main` for Vercel deploy.
+- **Live:** Merged Web `feature/cashbook-dark-polish` into `main` and pushed to `origin/main` for Vercel deploy; merged Android `feature/expenses-kharch-cue` into local `main`.
 - **Open:** None on Web.
 
 ## Exact Next Step
-1. Verify Vercel deployment reflects `origin/main` and spot-check the new month-grouped Recent Days rail on iPhone Safari.
-2. Android parity: port the header scope filter + 4-card cash-box strip + 3-tab nav / Online entry action (`rashmi-products-android`), then ship signed release APK.
+1. Verify Vercel deployment reflects `origin/main` in Dark Mode.
+2. Android parity: port the 3-tab nav + Online entry action (`rashmi-products-android`), then build & install updated APK.

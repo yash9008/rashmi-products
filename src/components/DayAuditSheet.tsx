@@ -315,7 +315,7 @@ export function DayAuditSheet({
             <div className="mt-3 flex items-baseline justify-between gap-2 border-b border-border pb-1.5">
               <span className="text-xs font-semibold text-foreground">
                 Expenses{" "}
-                <span className="marathi-cue text-muted-foreground">· नावे</span>
+                <span className="marathi-cue text-muted-foreground">· खर्च</span>
               </span>
               <span className="num-tabular text-[11px] text-muted-foreground">
                 {expenseEntries.length}{" "}
