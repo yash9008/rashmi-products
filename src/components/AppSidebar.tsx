@@ -33,7 +33,12 @@ import {
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { formatINR, formatWeekdayShort } from "@/lib/format";
+import {
+  formatDisplayDate,
+  formatINR,
+  formatSidebarDayParts,
+  groupSidebarDaysByMonth,
+} from "@/lib/format";
 import { type DaySummary } from "@/types/ledger";
 import { type SyncBackend, type SyncStatus } from "@/types/sync";
 
@@ -183,8 +188,40 @@ function SidebarBody({
     };
   }, [syncStatus, syncBackend, pendingSyncCount]);
 
-  const hasTodayRecorded =
-    Boolean(todayISO) && recordedSummaries.some((d) => d.date === todayISO);
+  const sidebarDayItems = React.useMemo(() => {
+    const items: Array<{
+      date: string;
+      cashDayNet: number;
+      upiIncome: number;
+      upiExpenses: number;
+      upiNet: number;
+      isUnrecorded: boolean;
+    }> = recordedSummaries.map((day) => ({
+      date: day.date,
+      cashDayNet: day.cashDayNet,
+      upiIncome: day.upiIncome,
+      upiExpenses: day.upiExpenses,
+      upiNet: day.upiNet,
+      isUnrecorded: false,
+    }));
+    if (todayISO && !recordedSummaries.some((d) => d.date === todayISO)) {
+      items.push({
+        date: todayISO,
+        cashDayNet: 0,
+        upiIncome: 0,
+        upiExpenses: 0,
+        upiNet: 0,
+        isUnrecorded: true,
+      });
+    }
+    items.sort((a, b) => b.date.localeCompare(a.date));
+    return items;
+  }, [recordedSummaries, todayISO]);
+
+  const sidebarDayGroups = React.useMemo(
+    () => groupSidebarDaysByMonth(sidebarDayItems, todayISO),
+    [sidebarDayItems, todayISO]
+  );
 
   const navItemClass = (isActive: boolean) =>
     cn(
@@ -199,9 +236,9 @@ function SidebarBody({
 
   return (
     <div className="flex h-full flex-col justify-between bg-sidebar text-sidebar-foreground">
-      <div className="flex flex-col gap-5 px-3 py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-5 px-3 py-4">
         {/* Brand */}
-        <div className="flex items-center gap-2.5 px-2">
+        <div className="flex shrink-0 items-center gap-2.5 px-2">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
             <BookOpen className="size-4" strokeWidth={1.9} />
           </div>
@@ -218,7 +255,7 @@ function SidebarBody({
         {/* Primary Navigation */}
         <nav
           aria-label="Primary navigation"
-          className="flex flex-col gap-0.5"
+          className="flex shrink-0 flex-col gap-0.5"
         >
           <span className={cn(sectionLabelClass, "pb-1.5")}>Menu</span>
 
@@ -295,117 +332,124 @@ function SidebarBody({
 
         {/* Contextual Days List (Daily Cashbook only) */}
         {activeView === "daily" && (
-          <div className="flex flex-col gap-1 border-t border-sidebar-border/80 pt-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-1 border-t border-sidebar-border/80 pt-4">
             <div className="flex items-center justify-between pb-1.5">
               <span className={sectionLabelClass}>Recent Days</span>
             </div>
 
-            {/* The rail is dark chrome, so the default light scrollbar reads as
-                a bright bar jammed against the amounts. Thin it and tone the
-                thumb to the rail itself; scoped to this list only. */}
-            <div className="flex max-h-72 flex-col gap-0.5 overflow-y-auto [scrollbar-color:var(--sidebar-border)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-sidebar-border [&:hover::-webkit-scrollbar-thumb]:bg-sidebar-accent">
-              {todayISO && !hasTodayRecorded && (
-                <button
-                  type="button"
-                  aria-current="date"
-                  onClick={() => {
-                    onSelectDate(todayISO);
-                    onChangeView("daily");
-                    onNavigate?.();
-                  }}
-                  className={cn(
-                    "flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75",
-                    selectedDate === todayISO
-                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                      : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-1">
-                    <span className="truncate">
-                      {formatWeekdayShort(todayISO)}
-                    </span>
-                    <span className={todayMarkerClass}>Today</span>
-                  </span>
-                  <span className="num-tabular shrink-0 text-slate-300">
-                    ₹0
-                  </span>
-                </button>
-              )}
-
-              {recordedSummaries.map((day) => {
-                const isSelected = day.date === selectedDate;
-                const isToday = Boolean(todayISO) && day.date === todayISO;
-                const daySidebarNet = day.cashDayNet;
-                // The rail is ~200px wide and the net figure plus the UPI chip
-                // already claim most of it: `Sun, 13 Dec · Today` truncated to
-                // `Sun, 13 Dec · To…` on any day that carries the UPI marker.
-                // The date now yields to the markers instead of absorbing
-                // `Today`: the marker is `shrink-0` and only the date span may
-                // ellipsize, so today stays named on every row that carries a
-                // chip and in the button's accessible name.
-                const hasUpiMarker =
-                  day.upiIncome > 0 || day.upiExpenses > 0;
-                return (
-                  <button
-                    key={day.date}
-                    type="button"
-                    aria-current={isToday ? "date" : undefined}
-                    onClick={() => {
-                      onSelectDate(day.date);
-                      onChangeView("daily");
-                      onNavigate?.();
-                    }}
-                    className={cn(
-                      "flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75",
-                      isSelected
-                        ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-                        : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                    )}
-                  >
-                    <span className="flex min-w-0 items-center gap-1">
-                      <span className="truncate">
-                        {formatWeekdayShort(day.date)}
-                      </span>
-                      {isToday && (
-                        <span className={todayMarkerClass}>Today</span>
-                      )}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {/* A day can carry a large online payment and still net
-                          ₹0 cash (5 Dec: a ₹42,784 UPI supplier payment). The
-                          cash figure stays the row's number, but the marker
-                          stops that day reading as empty. */}
-                      {hasUpiMarker && (
-                        <span
-                          className="rounded-sm border border-[#94A3B8]/35 px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
-                          title={`UPI net ${formatINR(day.upiNet, { signed: true })}`}
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              {/* The rail is dark chrome, so the default light scrollbar reads as
+                  a bright bar jammed against the amounts. Thin it and tone the
+                  thumb to the rail itself; scoped to this list only. */}
+              <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-5 [scrollbar-color:var(--sidebar-border)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-sidebar-border [&:hover::-webkit-scrollbar-thumb]:bg-sidebar-accent">
+                {sidebarDayGroups.map((group) => (
+                  <React.Fragment key={group.yearMonth}>
+                    <div className="shrink-0 px-2.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]/80 first:pt-0.5">
+                      {group.label}
+                    </div>
+                    {group.days.map((day) => {
+                      const isSelected = day.date === selectedDate;
+                      const isToday =
+                        Boolean(todayISO) && day.date === todayISO;
+                      const daySidebarNet = day.cashDayNet;
+                      const hasUpiMarker =
+                        day.upiIncome > 0 || day.upiExpenses > 0;
+                      const { day: dayNumber, weekday } =
+                        formatSidebarDayParts(day.date);
+                      return (
+                        <button
+                          key={day.date}
+                          type="button"
+                          title={formatDisplayDate(day.date)}
+                          aria-current={isToday ? "date" : undefined}
+                          onClick={() => {
+                            onSelectDate(day.date);
+                            onChangeView("daily");
+                            onNavigate?.();
+                          }}
+                          className={cn(
+                            "flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75 md:py-1.5",
+                            isSelected
+                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                          )}
                         >
-                          UPI
-                        </span>
-                      )}
-                      <CurrencyAmount
-                        value={daySidebarNet}
-                        signed
-                        className={cn(
-                          "shrink-0 text-xs font-normal",
-                          daySidebarNet > 0
-                            ? "text-emerald-400"
-                            : daySidebarNet < 0
-                              ? "text-rose-400"
-                              : "text-slate-300"
-                        )}
-                      />
-                    </span>
-                  </button>
-                );
-              })}
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className={cn(
+                                "num-tabular inline-block w-5 shrink-0 text-right font-medium",
+                                isSelected
+                                  ? "text-white"
+                                  : "text-sidebar-foreground"
+                              )}
+                            >
+                              {dayNumber}
+                            </span>
+                            <span
+                              className={cn(
+                                "shrink-0",
+                                isSelected
+                                  ? "text-sidebar-accent-foreground/85"
+                                  : "text-[#94A3B8]"
+                              )}
+                            >
+                              {weekday}
+                            </span>
+                            {isToday && (
+                              <span className={todayMarkerClass}>
+                                <span aria-hidden="true">· </span>Today
+                              </span>
+                            )}
+                          </span>
+                          <span className="flex shrink-0 items-center gap-1.5">
+                            {/* A day can carry a large online payment and still net
+                                ₹0 cash (5 Dec: a ₹42,784 UPI supplier payment). The
+                                cash figure stays the row's number, but the marker
+                                stops that day reading as empty. */}
+                            {hasUpiMarker && (
+                              <span
+                                className="rounded-sm border border-[#94A3B8]/35 px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
+                                title={`UPI net ${formatINR(day.upiNet, { signed: true })}`}
+                              >
+                                UPI
+                              </span>
+                            )}
+                            {day.isUnrecorded ? (
+                              <span className="num-tabular shrink-0 text-xs font-normal text-slate-300">
+                                ₹0
+                              </span>
+                            ) : (
+                              <CurrencyAmount
+                                value={daySidebarNet}
+                                signed
+                                className={cn(
+                                  "shrink-0 text-xs font-normal",
+                                  daySidebarNet > 0
+                                    ? "text-emerald-400"
+                                    : daySidebarNet < 0
+                                      ? "text-rose-400"
+                                      : "text-slate-300"
+                                )}
+                              />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </React.Fragment>
+                ))}
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-sidebar to-transparent"
+              />
             </div>
           </div>
         )}
       </div>
 
       {/* Bottom Sync & Backup Utility */}
-      <div className="flex flex-col gap-0.5 border-t border-sidebar-border px-2.5 py-2.5">
+      <div className="flex shrink-0 flex-col gap-0.5 border-t border-sidebar-border px-2.5 py-2.5">
         <div className="pb-1.5">
           <ProfileMenu variant="sidebar" />
         </div>
