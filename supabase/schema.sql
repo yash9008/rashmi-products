@@ -137,6 +137,7 @@ create table if not exists public.ledger_settings (
   known_expense_labels text[] not null default '{}'::text[],
   known_udhari_customers text[] not null default '{}'::text[],
   party_channels jsonb not null default '{}'::jsonb,
+  udhari_bill_cutoffs jsonb,
   profiles jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
@@ -179,6 +180,9 @@ alter table public.ledger_settings
 
 alter table public.ledger_settings
   add column if not exists party_channels jsonb not null default '{}'::jsonb;
+
+alter table public.ledger_settings
+  add column if not exists udhari_bill_cutoffs jsonb;
 
 alter table public.ledger_entries
   add column if not exists handled_by text;

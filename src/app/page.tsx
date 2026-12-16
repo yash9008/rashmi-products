@@ -79,6 +79,7 @@ import {
   canEditOrderToAmount,
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
+  moveUdhariBillCutoff,
   normalizeCustomerKey,
   planCustomerRename,
 } from "@/lib/udhari";
@@ -109,6 +110,7 @@ import {
   type LedgerStore,
   type PaymentMode,
   type ProductItem,
+  type UdhariBillCutoff,
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
@@ -1080,6 +1082,31 @@ export default function DailyCashTallyPage() {
     [commitMutation]
   );
 
+  /**
+   * Persist a customer's "Bill sent till" cutoff (or clear it with `null`).
+   * `update_settings` replaces the stored map wholesale, so the op always
+   * carries the complete next map — `{}` when the last cutoff is cleared.
+   */
+  const handleUpdateUdhariBillCutoff = React.useCallback(
+    (customer: string, cutoff: UdhariBillCutoff | null) => {
+      const key = normalizeCustomerKey(customer);
+      if (!key) return;
+      const nextCutoffs: Record<string, UdhariBillCutoff> = {
+        ...(storeRef.current.udhariBillCutoffs ?? {}),
+      };
+      if (cutoff) {
+        nextCutoffs[key] = cutoff;
+      } else {
+        delete nextCutoffs[key];
+      }
+      commitMutation(
+        (prev) => ({ ...prev, udhariBillCutoffs: nextCutoffs }),
+        [createSyncOp("update_settings", { udhariBillCutoffs: nextCutoffs })]
+      );
+    },
+    [commitMutation]
+  );
+
   const partyChannelControls = React.useMemo(
     () => ({
       partyChannels: store.partyChannels,
@@ -1770,6 +1797,15 @@ export default function DailyCashTallyPage() {
       movedChannels ?? currentChannels
     );
     const channelsChanged = nextChannels !== currentChannels;
+    // The "Bill sent till" cutoff moves with the Khata, just like its channel.
+    const currentCutoffs = storeRef.current.udhariBillCutoffs;
+    const movedCutoffs = moveUdhariBillCutoff(
+      currentCutoffs,
+      existing.customer,
+      updated.customer
+    );
+    const cutoffsChanged = movedCutoffs !== undefined;
+    const nextCutoffs = movedCutoffs ?? currentCutoffs;
     const ops: SyncOperation[] = [
       createSyncOp("upsert_udhari_order", { order: updated }),
     ];
@@ -1784,11 +1820,13 @@ export default function DailyCashTallyPage() {
     const settingsPatch: {
       knownUdhariCustomers?: string[];
       partyChannels?: Record<string, CustomerChannel>;
+      udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
     } = {
       ...(nextCustomers !== storeRef.current.knownUdhariCustomers
         ? { knownUdhariCustomers: nextCustomers }
         : {}),
       ...(channelsChanged ? { partyChannels: nextChannels } : {}),
+      ...(cutoffsChanged ? { udhariBillCutoffs: nextCutoffs } : {}),
     };
     if (Object.keys(settingsPatch).length > 0) {
       ops.push(createSyncOp("update_settings", settingsPatch));
@@ -1802,6 +1840,7 @@ export default function DailyCashTallyPage() {
           updated.customer
         ),
         ...(channelsChanged ? { partyChannels: nextChannels } : {}),
+        ...(cutoffsChanged ? { udhariBillCutoffs: nextCutoffs } : {}),
         udhariOrders: prev.udhariOrders.map((o) => (o.id === id ? updated : o)),
         udhariPayments:
           movedPaymentById.size > 0
@@ -2709,6 +2748,8 @@ export default function DailyCashTallyPage() {
               onModalOpenChange={setUdhariProductsOpen}
               partyChannels={store.partyChannels}
               onSetPartyChannel={handleSetPartyChannel}
+              udhariBillCutoffs={store.udhariBillCutoffs}
+              onUpdateUdhariBillCutoff={handleUpdateUdhariBillCutoff}
             />
           </main>
         ) : (

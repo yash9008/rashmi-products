@@ -156,6 +156,7 @@ export interface DbLedgerSettings {
   known_income_parties: string[] | null;
   known_expense_labels: string[] | null;
   known_udhari_customers: string[] | null;
+  udhari_bill_cutoffs?: unknown;
   profiles?: unknown;
   updated_at: string;
   client_updated_at: number | string;

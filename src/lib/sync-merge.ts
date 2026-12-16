@@ -13,6 +13,7 @@ import {
 } from "@/lib/storage";
 import { normalizePartyChannels } from "@/lib/party-channels";
 import { normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
+import { normalizeUdhariBillCutoffs } from "@/lib/udhari";
 import {
   type DayRecord,
   type LedgerEntry,
@@ -250,6 +251,10 @@ export function storeToSyncRows(
     knownUdhariCustomers: [...store.knownUdhariCustomers],
     ...(store.partyChannels && Object.keys(store.partyChannels).length > 0
       ? { partyChannels: { ...store.partyChannels } }
+      : {}),
+    ...(store.udhariBillCutoffs &&
+    Object.keys(store.udhariBillCutoffs).length > 0
+      ? { udhariBillCutoffs: { ...store.udhariBillCutoffs } }
       : {}),
     profiles: normalizeProfiles(store.profiles).map((profile) => ({ ...profile })),
     updatedAt: nowIso,
@@ -562,6 +567,9 @@ export function applySyncOperationToStore(
         ...(op.partyChannels
           ? { partyChannels: normalizePartyChannels(op.partyChannels) }
           : {}),
+        ...(op.udhariBillCutoffs !== undefined
+          ? { udhariBillCutoffs: normalizeUdhariBillCutoffs(op.udhariBillCutoffs) }
+          : {}),
         ...(op.profiles !== undefined
           ? { profiles: normalizeProfiles(op.profiles) }
           : {}),
@@ -795,6 +803,9 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
 
   const settings = changes.settings;
   const partyChannels = normalizePartyChannels(settings?.partyChannels);
+  const udhariBillCutoffs = normalizeUdhariBillCutoffs(
+    settings?.udhariBillCutoffs
+  );
   const maxClientTs = Math.max(
     settings?.clientUpdatedAt ?? 0,
     ...changes.ledgerEntries.map((r) => r.clientUpdatedAt),
@@ -833,6 +844,9 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
       ...derivedCustomers,
     ]),
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
+    ...(Object.keys(udhariBillCutoffs).length > 0
+      ? { udhariBillCutoffs }
+      : {}),
     days,
   };
 }
@@ -864,6 +878,9 @@ export function mergeSyncPullIntoStore(
       knownUdhariCustomers: [...currentStore.knownUdhariCustomers],
       ...(currentStore.partyChannels
         ? { partyChannels: { ...currentStore.partyChannels } }
+        : {}),
+      ...(currentStore.udhariBillCutoffs
+        ? { udhariBillCutoffs: { ...currentStore.udhariBillCutoffs } }
         : {}),
       profiles: normalizeProfiles(currentStore.profiles).map((profile) => ({
         ...profile,
@@ -1075,6 +1092,11 @@ export function mergeSyncPullIntoStore(
             pull.changes.settings.partyChannels
           );
         }
+        if (pull.changes.settings.udhariBillCutoffs !== undefined) {
+          next.udhariBillCutoffs = normalizeUdhariBillCutoffs(
+            pull.changes.settings.udhariBillCutoffs
+          );
+        }
         if (pull.changes.settings.profiles !== undefined) {
           next.profiles = normalizeProfiles(pull.changes.settings.profiles);
         }
@@ -1149,6 +1171,12 @@ export function coalesceOutbox(
   }
 
   if (nextOp.kind === "update_settings" && last.kind === "update_settings") {
+    // Cutoffs are whole-map LWW: `nextOp` wins wholesale even when it clears
+    // the map to `{}`, so a cleared cutoff is never resurrected by merging.
+    const coalescedCutoffs =
+      nextOp.udhariBillCutoffs !== undefined
+        ? nextOp.udhariBillCutoffs
+        : last.udhariBillCutoffs;
     return [
       ...ops.slice(0, -1),
       {
@@ -1173,6 +1201,9 @@ export function coalesceOutbox(
                 ...(nextOp.partyChannels ?? {}),
               },
             }
+          : {}),
+        ...(coalescedCutoffs !== undefined
+          ? { udhariBillCutoffs: coalescedCutoffs }
           : {}),
         ...(nextOp.profiles !== undefined || last.profiles !== undefined
           ? { profiles: nextOp.profiles ?? last.profiles }

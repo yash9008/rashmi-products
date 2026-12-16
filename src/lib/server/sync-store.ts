@@ -18,6 +18,10 @@ import {
   normalizePartyChannels,
 } from "@/lib/party-channels";
 import {
+  isValidUdhariBillCutoffs,
+  normalizeUdhariBillCutoffs,
+} from "@/lib/udhari";
+import {
   isValidProfiles,
   isValidPouchHandedOver,
   normalizeProfiles,
@@ -116,6 +120,13 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
   const partyChannels = normalizePartyChannels(
     (row as DbLedgerSettings & { party_channels?: unknown }).party_channels
   );
+  // Distinguish a pre-migration/null column (preserve the client's cutoffs)
+  // from an explicitly stored map, including `{}` (a cleared map must sync).
+  const rawCutoffs = (
+    row as DbLedgerSettings & { udhari_bill_cutoffs?: unknown }
+  ).udhari_bill_cutoffs;
+  const hasCutoffs = rawCutoffs !== undefined && rawCutoffs !== null;
+  const udhariBillCutoffs = normalizeUdhariBillCutoffs(rawCutoffs);
   // Absent/empty map (pre-migration row) stays `undefined` so the client keeps
   // its own overrides instead of treating the row as an explicit wipe.
   const rawProfiles = (row as DbLedgerSettings & { profiles?: unknown }).profiles;
@@ -126,6 +137,7 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
   return {
     ...mapped,
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
+    ...(hasCutoffs ? { udhariBillCutoffs } : {}),
     ...(profiles !== undefined ? { profiles } : {}),
   };
 }
@@ -263,6 +275,8 @@ function validateOperation(op: unknown): op is SyncOperation {
             /^\d{4}-\d{2}-\d{2}$/.test(candidate.pouchStartDate.trim()))) &&
         (candidate.partyChannels === undefined ||
           isValidPartyChannels(candidate.partyChannels)) &&
+        (candidate.udhariBillCutoffs === undefined ||
+          isValidUdhariBillCutoffs(candidate.udhariBillCutoffs)) &&
         (candidate.profiles === undefined || isValidProfiles(candidate.profiles))
       );
     case "upsert_pouch_settlement": {
@@ -853,6 +867,20 @@ async function applySupabaseOperation(
               (existing as (DbLedgerSettings & { party_channels?: unknown }) | null)
                 ?.party_channels
             );
+      // Same omission rule for cutoffs: older clients omit the map and must
+      // leave the persisted cutoffs untouched.
+      const existingCutoffsRaw = (
+        existing as (DbLedgerSettings & { udhari_bill_cutoffs?: unknown }) | null
+      )?.udhari_bill_cutoffs;
+      const hasExistingCutoffs =
+        existingCutoffsRaw !== undefined && existingCutoffsRaw !== null;
+      const nextUdhariBillCutoffs =
+        op.udhariBillCutoffs !== undefined
+          ? normalizeUdhariBillCutoffs(op.udhariBillCutoffs)
+          : normalizeUdhariBillCutoffs(existingCutoffsRaw);
+      const shouldWriteCutoffs =
+        op.udhariBillCutoffs !== undefined ||
+        (hasExistingCutoffs && Object.keys(nextUdhariBillCutoffs).length > 0);
       const existingProfilesRaw = (
         existing as (DbLedgerSettings & { profiles?: unknown }) | null
       )?.profiles;
@@ -875,6 +903,9 @@ async function applySupabaseOperation(
         ...(op.partyChannels !== undefined ||
         Object.keys(nextPartyChannels).length > 0
           ? { party_channels: nextPartyChannels }
+          : {}),
+        ...(shouldWriteCutoffs
+          ? { udhari_bill_cutoffs: nextUdhariBillCutoffs }
           : {}),
         ...(nextProfiles !== undefined ? { profiles: nextProfiles } : {}),
       };
@@ -1361,6 +1392,29 @@ async function replaceStoreInSupabase(
       rows.settings.partyChannels !== undefined
         ? normalizePartyChannels(rows.settings.partyChannels)
         : preservedPartyChannels;
+    // Same preservation rule for cutoffs: a `replace_store` from a client that
+    // omits the map must not wipe the stored cutoffs.
+    let preservedUdhariBillCutoffs: ReturnType<
+      typeof normalizeUdhariBillCutoffs
+    > | null = null;
+    if (rows.settings.udhariBillCutoffs === undefined) {
+      const { data: existingSettings, error: settingsReadErr } = await supabase
+        .from("ledger_settings")
+        .select("udhari_bill_cutoffs")
+        .eq("id", "default")
+        .maybeSingle();
+      if (!settingsReadErr && existingSettings) {
+        const raw = (existingSettings as { udhari_bill_cutoffs?: unknown })
+          .udhari_bill_cutoffs;
+        if (raw !== undefined && raw !== null) {
+          preservedUdhariBillCutoffs = normalizeUdhariBillCutoffs(raw);
+        }
+      }
+    }
+    const incomingUdhariBillCutoffs =
+      rows.settings.udhariBillCutoffs !== undefined
+        ? normalizeUdhariBillCutoffs(rows.settings.udhariBillCutoffs)
+        : preservedUdhariBillCutoffs;
     // `normalizeStore` seeds default profiles when the client omitted them;
     // only write profiles back when the incoming store actually carried a list
     // (older clients/backups omit it and must preserve the stored column).
@@ -1375,6 +1429,9 @@ async function replaceStoreInSupabase(
         pouch_start_date: rows.settings.pouchStartDate ?? "2026-12-01",
         ...(incomingPartyChannels !== null
           ? { party_channels: incomingPartyChannels }
+          : {}),
+        ...(incomingUdhariBillCutoffs !== null
+          ? { udhari_bill_cutoffs: incomingUdhariBillCutoffs }
           : {}),
         ...(incomingProfiles !== undefined ? { profiles: incomingProfiles } : {}),
       },

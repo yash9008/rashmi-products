@@ -10,6 +10,7 @@ import {
   type UdhariPayment,
 } from "@/types/ledger";
 import { normalizePartyChannels } from "@/lib/party-channels";
+import { normalizeUdhariBillCutoffs } from "@/lib/udhari";
 import { cloneDefaultProfiles, normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
@@ -558,6 +559,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
 
   const pouchSettlements = normalizePouchSettlements(candidate.pouchSettlements);
   const partyChannels = normalizePartyChannels(candidate.partyChannels);
+  const udhariBillCutoffs = normalizeUdhariBillCutoffs(candidate.udhariBillCutoffs);
   const profiles = normalizeProfiles(candidate.profiles);
   const pouchDailyTarget =
     typeof candidate.pouchDailyTarget === "number" &&
@@ -596,6 +598,9 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
     knownUdhariCustomers,
     // Keep existing stores byte-identical when no override exists.
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
+    ...(Object.keys(udhariBillCutoffs).length > 0
+      ? { udhariBillCutoffs }
+      : {}),
     days: normalizedDays,
   };
 }

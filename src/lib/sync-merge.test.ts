@@ -203,3 +203,125 @@ test("3j: storeToSyncRows forwards the map, and omits it when empty", () => {
   const plain = storeToSyncRows(makeStore());
   assert.equal(plain.settings?.partyChannels, undefined);
 });
+
+// --- Per-customer Udhari "Bill sent till" cutoff sync ----------------------
+
+const cutoffFixture = {
+  date: "2026-12-07",
+  createdAt: "2026-12-07T09:00:00.000Z",
+};
+
+test("bill cutoff sync 1: delta pull omitting udhariBillCutoffs preserves local cutoffs", () => {
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    udhariBillCutoffs: { khedekar: cutoffFixture },
+  };
+  const merged = mergeSyncPullIntoStore(
+    store,
+    makePull(
+      makeSettings({ knownIncomeParties: ["दादा"], clientUpdatedAt: 5000 })
+    ),
+    []
+  );
+  assert.deepEqual(merged.udhariBillCutoffs, { khedekar: cutoffFixture });
+});
+
+test("bill cutoff sync 2: delta pull with udhariBillCutoffs applies the remote map", () => {
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    udhariBillCutoffs: { khedekar: cutoffFixture },
+  };
+  const remoteCutoff = {
+    date: "2026-12-09",
+    createdAt: "2026-12-09T11:00:00.000Z",
+  };
+  const merged = mergeSyncPullIntoStore(
+    store,
+    makePull(
+      makeSettings({
+        udhariBillCutoffs: { shahane: remoteCutoff },
+        clientUpdatedAt: 5000,
+      })
+    ),
+    []
+  );
+  assert.deepEqual(merged.udhariBillCutoffs, { shahane: remoteCutoff });
+});
+
+test("bill cutoff sync 3: coalescing set then clear does not resurrect the cutoff", () => {
+  let outbox: SyncOperation[] = [];
+  outbox = coalesceOutbox(
+    outbox,
+    settingsOp({
+      opId: "a",
+      clientTs: 1000,
+      udhariBillCutoffs: { khedekar: cutoffFixture },
+    })
+  );
+  outbox = coalesceOutbox(
+    outbox,
+    settingsOp({ opId: "b", clientTs: 1001, udhariBillCutoffs: {} })
+  );
+  assert.equal(outbox.length, 1);
+  const merged = outbox[0] as Extract<SyncOperation, { kind: "update_settings" }>;
+  assert.deepEqual(merged.udhariBillCutoffs, {});
+
+  const applied = applySyncOperationToStore(
+    { ...createEmptyStore(), udhariBillCutoffs: { khedekar: cutoffFixture } },
+    merged
+  );
+  assert.equal(applied.udhariBillCutoffs?.khedekar, undefined);
+  assert.deepEqual(applied.udhariBillCutoffs ?? {}, {});
+});
+
+test("bill cutoff sync 4: unrelated update_settings preserves queued cutoffs", () => {
+  let outbox: SyncOperation[] = [
+    settingsOp({
+      opId: "a",
+      clientTs: 1000,
+      udhariBillCutoffs: { khedekar: cutoffFixture },
+    }),
+  ];
+  outbox = coalesceOutbox(
+    outbox,
+    settingsOp({ opId: "b", clientTs: 1001, cashBoxMode: "daily-zero" })
+  );
+  const merged = outbox[0] as Extract<SyncOperation, { kind: "update_settings" }>;
+  assert.equal(merged.cashBoxMode, "daily-zero");
+  assert.deepEqual(merged.udhariBillCutoffs, { khedekar: cutoffFixture });
+});
+
+test("bill cutoff sync 5: settings rows forward cutoffs and explicit clears wipe local state", () => {
+  const withCutoffs = createEmptyStore();
+  withCutoffs.udhariBillCutoffs = { khedekar: cutoffFixture };
+  assert.deepEqual(
+    storeToSyncRows(withCutoffs).settings?.udhariBillCutoffs,
+    { khedekar: cutoffFixture }
+  );
+  assert.equal(
+    storeToSyncRows(createEmptyStore()).settings?.udhariBillCutoffs,
+    undefined
+  );
+
+  const cleared = mergeSyncPullIntoStore(
+    withCutoffs,
+    makePull(
+      makeSettings({ udhariBillCutoffs: {}, clientUpdatedAt: 5000 })
+    ),
+    []
+  );
+  assert.equal(Object.keys(cleared.udhariBillCutoffs ?? {}).length, 0);
+
+  const full = mergeSyncPullIntoStore(
+    null,
+    makePull(
+      makeSettings({
+        udhariBillCutoffs: { shahane: cutoffFixture },
+        clientUpdatedAt: 7000,
+      }),
+      "full"
+    ),
+    []
+  );
+  assert.deepEqual(full.udhariBillCutoffs, { shahane: cutoffFixture });
+});
