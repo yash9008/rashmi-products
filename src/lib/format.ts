@@ -100,6 +100,45 @@ export function formatWeekdayShort(dateStr: string): string {
   return `${WEEKDAYS[dt.getUTCDay()]}, ${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}`;
 }
 
+export function formatSidebarDayParts(dateStr: string): {
+  day: number;
+  weekday: string;
+} {
+  const dt = parseISODate(dateStr);
+  return {
+    day: dt.getUTCDate(),
+    weekday: WEEKDAYS[dt.getUTCDay()],
+  };
+}
+
+export function groupSidebarDaysByMonth<T extends { date: string }>(
+  days: T[],
+  referenceDateISO?: string
+): Array<{ yearMonth: string; label: string; days: T[] }> {
+  if (days.length === 0) return [];
+  const referenceYear = (
+    referenceDateISO ||
+    days[0]?.date ||
+    ""
+  ).slice(0, 4);
+  const groups: Array<{ yearMonth: string; label: string; days: T[] }> = [];
+  for (const item of days) {
+    const yearMonth = getYearMonth(item.date);
+    const lastGroup = groups[groups.length - 1];
+    if (lastGroup && lastGroup.yearMonth === yearMonth) {
+      lastGroup.days.push(item);
+      continue;
+    }
+    const { year, month } = parseYearMonthParts(yearMonth);
+    const monthName = FULL_MONTHS[month - 1];
+    const groupYear = yearMonth.slice(0, 4);
+    const label =
+      groupYear === referenceYear ? monthName : `${monthName} ${year}`;
+    groups.push({ yearMonth, label, days: [item] });
+  }
+  return groups;
+}
+
 export function getDateRange(startDate: string, endDate: string): string[] {
   if (!startDate || !endDate || startDate > endDate) return [];
   const dates: string[] = [];
