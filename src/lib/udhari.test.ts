@@ -376,6 +376,97 @@ test("T10: editing an order's date reallocates the same payment", () => {
   assert.equal(after.balance, 200);
 });
 
+// --- Marathi WhatsApp bill wording -----------------------------------------
+
+test("bill wording: natural Marathi format with greeting line and Marathi date/unit/mode", () => {
+  const order: UdhariOrder = {
+    id: "o1",
+    date: "2026-12-07",
+    customer: "Khedekar",
+    productName: "पुरणपोळी",
+    quantity: 1,
+    unit: "pkt",
+    piecesPerPacket: 2,
+    unitRate: 250,
+    amount: 500,
+    createdAt: "2026-12-07T10:00:00.000Z",
+  };
+  const payment: UdhariPayment = {
+    id: "p1",
+    date: "2026-12-08",
+    customer: "Khedekar",
+    amount: 200,
+    mode: "upi",
+    ledgerEntryId: "entry-p1",
+    createdAt: "2026-12-08T10:00:00.000Z",
+  };
+  const [summary] = computeUdhariCustomerSummaries([order], [payment]);
+
+  const bill = buildCustomerWhatsAppBill(summary, "cycle");
+  assert.equal(
+    bill,
+    [
+      "नमस्कार Khedekar जी 🙏",
+      "तुमचा उधारीचा हिशोब खाली दिला आहे, कृपया पाहून घ्या.",
+      "",
+      "*राश्मी प्रोडक्ट्स*",
+      "",
+      "• 7 डिसेंबर — पुरणपोळी, 1 पाकीट (2 नग) × ₹250 = ₹500",
+      "• 8 डिसेंबर — ₹200 मिळाले (जीपे/यूपीआय)",
+      "",
+      "एकूण बिल: ₹500",
+      "जमा: ₹200",
+      "*बाकी रक्कम: ₹300*",
+      "",
+      "कृपया रक्कम भरून द्या आणि कळवा. धन्यवाद! 🙏",
+      "— राश्मी प्रोडक्ट्स",
+    ].join("\n")
+  );
+  assert.ok(bill.startsWith("नमस्कार Khedekar जी 🙏"));
+});
+
+test("bill wording: piece-only order and fully paid state stay Marathi and drop the payment ask", () => {
+  const order: UdhariOrder = {
+    id: "o2",
+    date: "2026-12-10",
+    customer: "Khedekar",
+    productName: "उकडीचे मोदक",
+    quantity: 3,
+    unit: "pc",
+    unitRate: 40,
+    amount: 120,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  };
+  const payment: UdhariPayment = {
+    id: "p2",
+    date: "2026-12-11",
+    customer: "Khedekar",
+    amount: 120,
+    mode: "cash",
+    ledgerEntryId: "entry-p2",
+    createdAt: "2026-12-11T10:00:00.000Z",
+  };
+  const [summary] = computeUdhariCustomerSummaries([order], [payment]);
+
+  const bill = buildCustomerWhatsAppBill(summary, "cycle");
+  assert.match(bill, /• 10 डिसेंबर — उकडीचे मोदक, 3 नग × ₹40 = ₹120/);
+  assert.match(bill, /• 11 डिसेंबर — ₹120 मिळाले \(रोख\)/);
+  assert.match(bill, /एकूण बिल: ₹120\nजमा: ₹120\n\*हिशोब पूर्ण झाला ✅ काही बाकी नाही\.\*/);
+  assert.match(bill, /धन्यवाद! 🙏\n— राश्मी प्रोडक्ट्स$/);
+  assert.doesNotMatch(bill, /कृपया रक्कम भरून द्या/);
+});
+
+test("bill wording: advance state shows credit and no payment ask", () => {
+  const order = makeOrder("A", "2026-12-12", 200);
+  const payment = makePayment("P", "2026-12-13", 300);
+  const [summary] = computeUdhariCustomerSummaries([order], [payment]);
+
+  const bill = buildCustomerWhatsAppBill(summary, "cycle");
+  assert.match(bill, /एकूण बिल: ₹200\nजमा: ₹300\n\*तुमची ₹100 आगाऊ रक्कम जमा आहे\.\*/);
+  assert.match(bill, /धन्यवाद! 🙏\n— राश्मी प्रोडक्ट्स$/);
+  assert.doesNotMatch(bill, /कृपया रक्कम भरून द्या/);
+});
+
 // --- Per-customer "Bill sent till" WhatsApp cutoff -------------------------
 
 function orderItemsForBill(cutoff: UdhariBillCutoff) {
@@ -387,7 +478,7 @@ function orderItemsForBill(cutoff: UdhariBillCutoff) {
   return { summary, cutoff, bill: buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff) };
 }
 
-test("bill cutoff 1: same-day later order stays new while morning order is Previous Balance", () => {
+test("bill cutoff 1: same-day later order stays new while morning order is carry-forward balance", () => {
   const cutoff: UdhariBillCutoff = {
     date: "2026-12-07",
     createdAt: "2026-12-07T09:00:00.000Z",
@@ -405,12 +496,13 @@ test("bill cutoff 1: same-day later order stays new while morning order is Previ
   assert.equal(boundary.previousBalance, 500);
   assert.equal(boundary.cutoffDate, "2026-12-07");
 
-  assert.match(bill, /Previous Balance \(till 7 Dec\): ₹500/);
-  assert.match(bill, /• 7 Dec: 1 pkt Item E × ₹300 = ₹300/);
+  assert.match(bill, /7 डिसेंबरपर्यंतची बाकी: ₹500/);
+  assert.match(bill, /7 डिसेंबरनंतरची नवीन बिले:/);
+  assert.match(bill, /• 7 डिसेंबर — Item E, 1 पाकीट × ₹300 = ₹300/);
   assert.doesNotMatch(bill, /Item M/);
-  assert.match(bill, /Previous Balance: ₹500/);
-  assert.match(bill, /New Billed: ₹300/);
-  assert.match(bill, /\*Balance Due: ₹800\*/);
+  assert.equal(bill.match(/7 डिसेंबरपर्यंतची बाकी/g)?.length, 1);
+  assert.match(bill, /नवीन बिल: ₹300/);
+  assert.match(bill, /\*एकूण बाकी: ₹800\*/);
 });
 
 test("bill cutoff 2: manual date cutoff covers all events on that day regardless of timestamp", () => {
@@ -431,12 +523,13 @@ test("bill cutoff 2: manual date cutoff covers all events on that day regardless
   assert.equal(boundary.previousBalance, 350);
 
   const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
-  assert.match(bill, /Previous Balance \(till 7 Dec\): ₹350/);
+  assert.match(bill, /7 डिसेंबरपर्यंतची बाकी: ₹350/);
   assert.doesNotMatch(bill, /Item D7/);
   assert.doesNotMatch(bill, /Paid ₹100/);
-  assert.match(bill, /• 8 Dec: 1 pkt Item D8 × ₹200 = ₹200/);
-  assert.match(bill, /New Billed: ₹200/);
-  assert.match(bill, /\*Balance Due: ₹550\*/);
+  assert.doesNotMatch(bill, /मिळाले/);
+  assert.match(bill, /• 8 डिसेंबर — Item D8, 1 पाकीट × ₹200 = ₹200/);
+  assert.match(bill, /नवीन बिल: ₹200/);
+  assert.match(bill, /\*एकूण बाकी: ₹550\*/);
 });
 
 test("bill cutoff 3: cutoff is inactive after paying to zero and reordering", () => {
@@ -458,11 +551,11 @@ test("bill cutoff 3: cutoff is inactive after paying to zero and reordering", ()
   assert.equal(boundary.isActive, false);
 
   const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
-  assert.ok(!bill.includes("Previous Balance"));
-  assert.ok(!bill.includes("Previous Advance"));
+  assert.ok(!bill.includes("पर्यंतची बाकी"));
+  assert.ok(!bill.includes("पर्यंतची आगाऊ जमा"));
   assert.doesNotMatch(bill, /Item A/);
-  assert.match(bill, /• 3 Dec: 1 pkt Item B × ₹200 = ₹200/);
-  assert.match(bill, /\*Balance Due: ₹200\*/);
+  assert.match(bill, /• 3 डिसेंबर — Item B, 1 पाकीट × ₹200 = ₹200/);
+  assert.match(bill, /\*बाकी रक्कम: ₹200\*/);
 });
 
 test("bill cutoff 4: partial payment and new order after cutoff reconcile at the paisa", () => {
@@ -486,11 +579,11 @@ test("bill cutoff 4: partial payment and new order after cutoff reconcile at the
   assert.equal(summary.balance, 1034.5);
 
   const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
-  assert.match(bill, /Previous Balance \(till 1 Dec\): ₹1,234\.55/);
-  assert.match(bill, /New Billed: ₹300\.15/);
-  assert.match(bill, /Paid: ₹500\.2/);
+  assert.match(bill, /1 डिसेंबरपर्यंतची बाकी: ₹1,234\.55/);
+  assert.match(bill, /नवीन बिल: ₹300\.15/);
+  assert.match(bill, /जमा: ₹500\.2/);
   // formatINR trims trailing zeros (existing bill convention): ₹1,034.5.
-  assert.match(bill, /\*Balance Due: ₹1,034\.50?\*/);
+  assert.match(bill, /\*एकूण बाकी: ₹1,034\.50?\*/);
 });
 
 test("bill cutoff 5: zero new entries after cutoff lists opening balance and exact due", () => {
@@ -500,14 +593,14 @@ test("bill cutoff 5: zero new entries after cutoff lists opening balance and exa
   assert.ok(cutoff);
 
   const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
-  assert.match(bill, /Previous Balance \(till 7 Dec\): ₹750/);
-  assert.match(bill, /\(No new entries since 7 Dec\)/);
-  assert.match(bill, /Previous Balance: ₹750/);
-  assert.doesNotMatch(bill, /New Billed/);
-  assert.equal(bill.split("\n").at(-1), "*Balance Due: ₹750*");
+  assert.match(bill, /7 डिसेंबरपर्यंतची बाकी: ₹750/);
+  assert.match(bill, /7 डिसेंबरनंतर नवीन बिल नाही\./);
+  assert.match(bill, /\*एकूण बाकी: ₹750\*/);
+  assert.doesNotMatch(bill, /^नवीन बिल: /m);
+  assert.match(bill, /कृपया रक्कम भरून द्या आणि कळवा\. धन्यवाद! 🙏\n— राश्मी प्रोडक्ट्स$/);
 });
 
-test("bill cutoff 6: backdated order before cutoff updates Previous Balance to match Balance Due", () => {
+test("bill cutoff 6: backdated order before cutoff updates carry-forward balance to match total due", () => {
   const orders = [
     makeOrder("A", "2026-12-01", 400, "Khedekar", "2026-12-01T10:00:00.000Z"),
     makeOrder("Back", "2026-11-30", 150, "Khedekar", "2026-12-10T12:00:00.000Z"),
@@ -527,11 +620,11 @@ test("bill cutoff 6: backdated order before cutoff updates Previous Balance to m
   assert.equal(summary.balance, 750);
 
   const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
-  assert.match(bill, /Previous Balance \(till 1 Dec\): ₹550/);
+  assert.match(bill, /1 डिसेंबरपर्यंतची बाकी: ₹550/);
   assert.doesNotMatch(bill, /Item Back/);
-  assert.match(bill, /• 5 Dec: 1 pkt Item New × ₹200 = ₹200/);
-  assert.match(bill, /New Billed: ₹200/);
-  assert.match(bill, /\*Balance Due: ₹750\*/);
+  assert.match(bill, /• 5 डिसेंबर — Item New, 1 पाकीट × ₹200 = ₹200/);
+  assert.match(bill, /नवीन बिल: ₹200/);
+  assert.match(bill, /\*एकूण बाकी: ₹750\*/);
 });
 
 test("bill cutoff helpers validate payloads and move cutoffs on rename", () => {
