@@ -19,7 +19,7 @@ const notoDevanagari = Noto_Sans_Devanagari({
 export const metadata: Metadata = {
   title: "Rashmi Products — Daily Cash Tally",
   description:
-    "Two-column daily cashbook (जमा / नावे) with opening-to-closing cash reconciliation and multi-day trip handoff summary.",
+    "Two-column daily cashbook (जमा / खर्च) with opening-to-closing cash reconciliation and multi-day trip handoff summary.",
 };
 
 // Runs synchronously while the browser parses <head>, before any content is

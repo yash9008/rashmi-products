@@ -2,16 +2,17 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (16 Dec) — Udhari WhatsApp Bill Marathi Copy (`t3/improve-udhari-whatsapp-message`)
-- **Shipped:** Rewrote `buildCustomerWhatsAppBill` in [src/lib/udhari.ts](src/lib/udhari.ts) in natural Marathi — top greeting `नमस्कार <customer> जी 🙏`, Marathi month names, `पाकीट` / `नग` quantities, `रोख` / `जीपे/यूपीआय` modes, polite `कृपया रक्कम भरून द्या आणि कळवा. धन्यवाद! 🙏` closing, and clean paid/advance/cutoff variants (no payment ask when settled or in advance).
-- **Tests:** Updated 6 cutoff wording assertions + added 3 wording tests in `src/lib/udhari.test.ts` (exact Marathi format, piece-only paid state, advance state).
-- **Verification:** `npx tsc --noEmit`, `npm run lint`, `npm test` (96/96), and `npm run build` all green. No money math, schema, or sync changes.
-- **Docs:** Updated `PRODUCT.md` and `PLAN.md`; merged into `main` and pushed to `origin/main` for Vercel deploy.
+## Done This Session (16 Dec) — Daily Cashbook Dark-Mode Polish + `खर्च` Cue (`feature/cashbook-dark-polish`)
+- **Composer Alignment:** Added `compact` mode to `ByProfilePill` (`User` icon, truncated name, `"Person"` fallback, no `By:` prefix) and tightened the meta-row container query (`lg:@max-[420px]`) so Income and Expenses stay on one baseline at `1280px`.
+- **Compact `PouchHandoffStrip`:** Replaced the tall 3-column boxed grid with a horizontal pill strip, fixed past-day copy (`Pouch Handoff` vs `Today's Pouch Handoff`), and auto-collapsed settled past days to a 1-line `✓ Pouch handoff complete` summary bar (`Show`/`Hide`), backed by pure helpers in `src/lib/pouch-handoff-ui.ts` (+6 unit tests).
+- **Dark-Mode Visual Calm:** Removed `ChannelBadge` resting border, replaced `ProfileTag` bordered pill with quiet dot + muted inline text, switched the dark-mode active sidebar nav item to `primary-soft` + inset ring, and softened the TopBar search border.
+- **Marathi Expenses Cue (`नावे` → `खर्च`):** Updated across Web (`LedgerWorkspace`, `DayAuditSheet`, `layout.tsx`, `DESIGN.md`, `PRODUCT.md`) and Android (`CashbookScreen.kt`, `ReconcileSheet.kt`).
+- **Verification:** Web `npx tsc --noEmit`, `npm run lint`, `npm test` (102/102 on merged `main`), `npm run build` all green; Android `./gradlew testDebugUnitTest compileDebugKotlin` green (`BUILD SUCCESSFUL`).
 
 ## Current State & Bugs
-- **Live:** Merged `t3/improve-udhari-whatsapp-message` into `main` and pushed to `origin/main`.
+- **Live:** Merged Web `feature/cashbook-dark-polish` into `main` and pushed to `origin/main` for Vercel deploy; merged Android `feature/expenses-kharch-cue` into local `main`.
 - **Open:** None on Web.
 
 ## Exact Next Step
-1. Verify Vercel deployment reflects `origin/main` and spot-check a Udhari WhatsApp Bill in the browser/mobile preview.
-2. Android parity: port the header scope filter + 4-card cash-box strip + 3-tab nav / Online entry action (`rashmi-products-android`), then ship signed release APK.
+1. Verify Vercel deployment reflects `origin/main` in Dark Mode.
+2. Android parity: port the 3-tab nav + Online entry action (`rashmi-products-android`), then build & install updated APK.

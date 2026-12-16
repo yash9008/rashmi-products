@@ -227,12 +227,15 @@ function SidebarBody({
     cn(
       "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75",
       isActive
-        ? "bg-primary font-medium text-primary-foreground shadow-xs"
+        ? "bg-primary font-medium text-primary-foreground shadow-xs dark:bg-primary-soft dark:text-primary dark:shadow-none dark:ring-1 dark:ring-primary-soft-border dark:ring-inset"
         : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     );
 
   const navIconClass = (isActive: boolean) =>
-    cn("size-4 shrink-0", isActive ? "text-primary-foreground" : "text-[#94A3B8]");
+    cn(
+      "size-4 shrink-0",
+      isActive ? "text-primary-foreground dark:text-primary" : "text-[#94A3B8]"
+    );
 
   return (
     <div className="flex h-full flex-col justify-between bg-sidebar text-sidebar-foreground">
@@ -296,7 +299,9 @@ function SidebarBody({
                 value={totalUdhariPending}
                 className={cn(
                   "shrink-0 text-xs font-medium",
-                  activeView === "udhari" ? "text-primary-foreground" : "text-amber-400"
+                  activeView === "udhari"
+                    ? "text-primary-foreground dark:text-amber-400"
+                    : "text-amber-400"
                 )}
               />
             )}
@@ -321,7 +326,7 @@ function SidebarBody({
               className={cn(
                 "num-tabular shrink-0 whitespace-nowrap text-xs font-normal",
                 activeView === "statements"
-                  ? "text-primary-foreground"
+                  ? "text-primary-foreground dark:text-primary"
                   : "text-[#94A3B8]"
               )}
             >

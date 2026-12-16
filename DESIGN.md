@@ -3,7 +3,7 @@
 ## Visual World
 
 - **Mode:** Operate (Zoho Books–inspired Accounting Ledger, Light & persisted Dark Mode on Web; Android retains Warm Paper & Ink until ported)
-- **Lineage:** Crisp enterprise accounting ledger (Zoho Books / Tally clarity) paired with the two-column Indian *rojmel* (`जमा | नावे`) mental model and English-primary controls
+- **Lineage:** Crisp enterprise accounting ledger (Zoho Books / Tally clarity) paired with the two-column Indian *rojmel* (`जमा | खर्च`) mental model and English-primary controls
 - **Signature Architecture:** Deep slate-navy left sidebar (`#1E2430` light / `#0B1018` dark, `232px`) with Zoho Blue active primary nav pills, crisp `#FFFFFF` (`#1C2536` dark) `56px` top bar, cool `#F4F6F9` (`#0F141D` dark) workspace canvas, structured semantic-accent KPI summary cards (`@utility metric-card` / `metric-label`), crisp `#FFFFFF` (`#161D29` dark) ledger sheets with `#F8FAFC` (`#1C2536` dark) header/footer bands, persisted `"rashmi-theme"` Dark Mode with zero-FOUC `<head>` script, and light-forced `@media print` A4 statements.
 
 ## Color System

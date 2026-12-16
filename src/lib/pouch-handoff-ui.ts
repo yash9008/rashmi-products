@@ -1,0 +1,68 @@
+import type { PocketPersonSummary } from "@/lib/cash-profiles";
+
+/**
+ * Presentation-only state helpers for `PouchHandoffStrip`.
+ *
+ * Kept pure so the date-aware title and the settled-past-day auto-collapse
+ * rules can be unit-tested without mounting React.
+ */
+
+export type PouchHandoffPerson = Pick<
+  PocketPersonSummary,
+  "profileId" | "net"
+>;
+
+export interface PouchHandoffCollapseInput {
+  isToday: boolean;
+  people: ReadonlyArray<PouchHandoffPerson>;
+  handedOver?: Readonly<Record<string, boolean>>;
+  activePersonFilter?: string | null;
+  /** True when the owner explicitly expanded a collapsed past-day strip. */
+  manuallyExpanded?: boolean;
+}
+
+export function pouchHandoffTitle(isToday: boolean): string {
+  return isToday
+    ? "Cash in Pocket · Today's Pouch Handoff"
+    : "Cash in Pocket · Pouch Handoff";
+}
+
+/**
+ * A person is settled when they have nothing to hand over (net ₹0) or their
+ * handoff checkbox is already ticked.
+ */
+export function isPouchHandoffSettled(
+  people: ReadonlyArray<PouchHandoffPerson>,
+  handedOver: Readonly<Record<string, boolean>> = {}
+): boolean {
+  return people.length > 0
+    ? people.every(
+        (person) =>
+          person.net === 0 || handedOver[person.profileId] === true
+      )
+    : false;
+}
+
+/**
+ * Past days collapse to a one-line settled summary once every person with cash
+ * movement is settled — unless the owner expanded it by hand or a person
+ * filter is active for someone in this strip (the filter chip must stay
+ * visible so they can clear it). Today always stays expanded so the evening
+ * handoff checklist is immediately actionable.
+ */
+export function shouldCollapsePouchHandoff({
+  isToday,
+  people,
+  handedOver = {},
+  activePersonFilter = null,
+  manuallyExpanded = false,
+}: PouchHandoffCollapseInput): boolean {
+  if (isToday || manuallyExpanded) return false;
+  if (
+    activePersonFilter &&
+    people.some((person) => person.profileId === activePersonFilter)
+  ) {
+    return false;
+  }
+  return isPouchHandoffSettled(people, handedOver);
+}

@@ -2674,12 +2674,14 @@ export default function DailyCashTallyPage() {
               onOpenReconcile={(target) => openReconcile(target ?? null)}
               pouchHandoff={
                 <PouchHandoffStrip
+                  key={selectedDate}
                   profiles={profiles}
                   entries={currentDay.entries}
                   pouchHandedOver={currentDay.pouchHandedOver}
                   activePersonFilter={personFilter}
                   onToggleHandedOver={handleTogglePouchHandedOver}
                   onSelectPerson={handleSelectPerson}
+                  isToday={selectedDate === todayISO}
                 />
               }
               headerControls={
