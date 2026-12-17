@@ -106,16 +106,22 @@ export function usePartyChannelControls(): PartyChannelControls {
  * Compact `Shop | Direct` segmented control (DESIGN.md: `--muted` track,
  * `p-0.5`, `--radius-sm` inner items, one active segment on `--card`).
  */
+const SEGMENT_ITEM_CLASS =
+  "h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground";
+
 export function ChannelToggle({
   channel,
   onChange,
   ariaLabel = "Party channel",
   className,
+  itemClassName,
 }: {
   channel: CustomerChannel;
   onChange: (next: CustomerChannel) => void;
   ariaLabel?: string;
   className?: string;
+  /** Extra classes for each segment — the composer passes touch-sized mobile rules. */
+  itemClassName?: string;
 }) {
   return (
     <ToggleGroup
@@ -133,13 +139,13 @@ export function ChannelToggle({
     >
       <ToggleGroupItem
         value="wholesale"
-        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+        className={cn(SEGMENT_ITEM_CLASS, itemClassName)}
       >
         {CHANNEL_LABELS.wholesale}
       </ToggleGroupItem>
       <ToggleGroupItem
         value="direct"
-        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+        className={cn(SEGMENT_ITEM_CLASS, itemClassName)}
       >
         {CHANNEL_LABELS.direct}
       </ToggleGroupItem>
@@ -157,11 +163,14 @@ export function PaymentModeToggle({
   onChange,
   ariaLabel = "Payment mode",
   className,
+  itemClassName,
 }: {
   mode: PaymentMode;
   onChange: (next: PaymentMode) => void;
   ariaLabel?: string;
   className?: string;
+  /** Extra classes for each segment — the composer passes touch-sized mobile rules. */
+  itemClassName?: string;
 }) {
   return (
     <ToggleGroup
@@ -179,13 +188,13 @@ export function PaymentModeToggle({
     >
       <ToggleGroupItem
         value="cash"
-        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+        className={cn(SEGMENT_ITEM_CLASS, itemClassName)}
       >
         Cash
       </ToggleGroupItem>
       <ToggleGroupItem
         value="upi"
-        className="h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+        className={cn(SEGMENT_ITEM_CLASS, itemClassName)}
       >
         UPI
       </ToggleGroupItem>
@@ -470,7 +479,7 @@ function QuickAddComposer({
           // Quiet by default: a quick pick is a shortcut, not a state. Only the
           // active chip speaks in the primary tint, so the chips never compete
           // with the `Cash | UPI` / `Shop | Direct` toggles beside them.
-          "shrink-0 rounded-full border px-2.5 py-1 text-xs font-normal whitespace-nowrap transition-colors sm:px-2 sm:py-0.5 sm:text-[11px]",
+          "inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-colors sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
           active
             ? "border-primary bg-primary-soft text-primary"
             : "border-border bg-card text-muted-foreground hover:bg-surface-warm hover:text-foreground"
@@ -480,6 +489,306 @@ function QuickAddComposer({
       </button>
     );
   });
+
+  if (!isSmUp) {
+    return (
+      <>
+        <div className="border-b border-border bg-surface-warm px-3.5 py-3">
+          <div className="flex flex-col gap-2.5">
+            {/* Touch-first compound bar: 48px tall, 16px inputs so iOS never
+                zooms on focus, and a full-height Add target. */}
+            <div className="relative">
+              <div
+                className={cn(
+                  "flex h-12 items-stretch rounded-xl border bg-card transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15",
+                  amountError ? "border-destructive" : "border-input"
+                )}
+              >
+                <div className="relative flex min-w-0 flex-1 items-center rounded-l-[11px]">
+                  <input
+                    ref={partyInputRef}
+                    value={party}
+                    onFocus={() => setDropdownOpen(true)}
+                    onBlur={() => setTimeout(() => setDropdownOpen(false), 120)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if (
+                        next.trim().toLowerCase() !==
+                        party.trim().toLowerCase()
+                      ) {
+                        setChannelOverride(null);
+                      }
+                      setParty(next);
+                      setActiveIndex(0);
+                      setDropdownOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setDropdownOpen(false);
+                        return;
+                      }
+                      if (dropdownOpen && filteredSuggestions.length > 0) {
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault();
+                          setActiveIndex(
+                            (idx) =>
+                              (idx + 1) % filteredSuggestions.length
+                          );
+                          return;
+                        }
+                        if (e.key === "ArrowUp") {
+                          e.preventDefault();
+                          setActiveIndex(
+                            (idx) =>
+                              (idx - 1 + filteredSuggestions.length) %
+                              filteredSuggestions.length
+                          );
+                          return;
+                        }
+                        if (e.key === "Enter" && party.trim().length > 0) {
+                          const picked = filteredSuggestions[activeIndex];
+                          if (
+                            picked &&
+                            picked.toLowerCase() !== party.trim().toLowerCase()
+                          ) {
+                            e.preventDefault();
+                            selectSuggestion(picked);
+                            return;
+                          }
+                        }
+                      }
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        amountInputRef.current?.focus();
+                      }
+                    }}
+                    placeholder={partyPlaceholder}
+                    aria-label={isIncome ? "Income party name" : "Expense label"}
+                    className="h-full w-full min-w-0 bg-transparent px-3 text-base text-foreground outline-none placeholder:text-muted-foreground"
+                  />
+
+                  {dropdownOpen && filteredSuggestions.length > 0 && (
+                    <div
+                      role="listbox"
+                      className="absolute top-full left-0 z-20 mt-1.5 max-h-56 w-[min(300px,calc(100vw-56px))] overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-[0_8px_24px_rgba(15,23,42,0.18)]"
+                    >
+                      {filteredSuggestions.map((option, idx) => (
+                        <button
+                          key={option}
+                          type="button"
+                          role="option"
+                          aria-selected={idx === activeIndex}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            selectSuggestion(option);
+                          }}
+                          className={cn(
+                            "flex min-h-11 w-full items-center justify-between rounded-lg px-3 text-left text-sm",
+                            idx === activeIndex
+                              ? "bg-primary-soft font-medium text-foreground"
+                              : "font-normal text-body-ink hover:bg-surface-warm"
+                          )}
+                        >
+                          <span className="truncate">{option}</span>
+                          <span className="shrink-0 pl-2 text-xs text-muted-foreground">
+                            Pick
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <label
+                  className={cn(
+                    "flex shrink-0 cursor-text items-center justify-end gap-1 border-l border-border pr-2.5 pl-2",
+                    fixedMode ? "w-24" : "w-[92px]"
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "text-sm font-medium",
+                      amountRaw
+                        ? "text-muted-foreground/80"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    ₹
+                  </span>
+                  <input
+                    ref={amountInputRef}
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    value={amountRaw}
+                    aria-invalid={amountError || undefined}
+                    onChange={(e) => {
+                      setAmountRaw(e.target.value);
+                      if (amountError) setAmountError(false);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commit();
+                      }
+                    }}
+                    placeholder={fixedMode ? "Amount" : "0"}
+                    aria-label={isIncome ? "Income amount" : "Expense amount"}
+                    style={{
+                      width: `${amountRaw.length || (fixedMode ? 6 : 1)}ch`,
+                    }}
+                    className="num-tabular h-full min-w-0 bg-transparent text-right text-base font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={commit}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-r-[11px] bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-90"
+                >
+                  <Plus className="size-4" strokeWidth={1.9} />
+                  <span>Add</span>
+                </button>
+              </div>
+            </div>
+
+            {quickPickOptions.length > 0 && fixedMode !== "upi" && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {quickPickChips}
+              </div>
+            )}
+
+            {(!fixedMode || isIncome) && (
+              <div className="flex items-center gap-2">
+                {!fixedMode && (
+                  <PaymentModeToggle
+                    mode={mode}
+                    onChange={setMode}
+                    className="min-w-0 flex-1 rounded-xl p-1"
+                    itemClassName="h-10 min-w-0 flex-1 rounded-[9px] px-3 text-[13px] font-medium"
+                  />
+                )}
+                {isIncome && (
+                  <ChannelToggle
+                    channel={effectiveChannel}
+                    onChange={setChannelOverride}
+                    ariaLabel="Income channel"
+                    className="min-w-0 flex-1 rounded-xl p-1"
+                    itemClassName="h-10 min-w-0 flex-1 rounded-[9px] px-3 text-[13px] font-medium"
+                  />
+                )}
+              </div>
+            )}
+
+            {isIncome &&
+              channelOverride &&
+              channelOverride !== resolvedChannel && (
+                <p className="text-xs text-muted-foreground">
+                  Channel saved for this party on Add
+                </p>
+              )}
+
+            <div
+              className={cn(
+                "grid gap-2",
+                hasUdhariTrigger
+                  ? "grid-cols-2 min-[380px]:grid-cols-3"
+                  : "grid-cols-2"
+              )}
+            >
+              <ByProfilePill
+                valueId={effectiveHandledBy}
+                onChange={setHandledByOverride}
+                touch
+              />
+              <button
+                type="button"
+                aria-pressed={showNote}
+                onClick={() => setShowNote((prev) => !prev)}
+                className={cn(
+                  "inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-[13px] font-medium transition-colors",
+                  showNote
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                )}
+              >
+                <StickyNote className="size-4 shrink-0" strokeWidth={1.6} />
+                <span className="truncate">
+                  {showNote ? "Hide note" : "Add note"}
+                </span>
+              </button>
+              {hasUdhariTrigger && onOpenUdhariDrawer && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenUdhariDrawer(party.trim() || undefined)
+                  }
+                  className="col-span-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-udhari/35 bg-udhari-soft px-2 text-[13px] font-medium text-udhari transition-colors hover:bg-udhari/15 min-[380px]:col-span-1"
+                >
+                  <Plus className="size-4 shrink-0" strokeWidth={1.9} />
+                  <span className="truncate">Udhari</span>
+                </button>
+              )}
+            </div>
+
+            {showNote && (
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    amountInputRef.current?.focus();
+                  }
+                }}
+                placeholder="Add an optional note..."
+                aria-label={
+                  isIncome ? "Income entry note" : "Expense entry note"
+                }
+                className="h-11 rounded-xl bg-card text-base"
+              />
+            )}
+
+            {pendingMatch && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-udhari/30 bg-udhari-soft px-3 py-2.5 text-[13px]">
+                <span className="num-tabular font-medium text-udhari">
+                  {pendingMatch.customer} has{" "}
+                  {formatINR(pendingMatch.balance)} pending Udhari
+                </span>
+                {onOpenCustomerUdhari && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenCustomerUdhari(pendingMatch.customer)
+                    }
+                    className="shrink-0 py-1 font-medium text-primary underline underline-offset-2"
+                  >
+                    Settle in Udhari →
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {fixedMode === "upi" && quickPickOptions.length > 0 && (
+          <>
+            <div className="px-4 pt-2">
+              <span className="text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
+                Quick add
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+              {quickPickChips}
+            </div>
+          </>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -1371,9 +1680,9 @@ export function LedgerWorkspace({
                 variant="ghost"
                 aria-label={`Edit ${entry.party || fallbackName}`}
                 onClick={() => startEditing(entry)}
-                className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
+                className="h-10 w-10 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
               >
-                <Pencil className="size-3.5" strokeWidth={1.6} />
+                <Pencil className="size-4 sm:size-3.5" strokeWidth={1.6} />
               </Button>
               <Button
                 type="button"
@@ -1381,9 +1690,9 @@ export function LedgerWorkspace({
                 variant="ghost"
                 aria-label={`Delete ${entry.party || fallbackName}`}
                 onClick={() => onDeleteEntry(entry.id)}
-                className="h-8 w-8 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
+                className="h-10 w-10 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
               >
-                <Trash2 className="size-3.5" strokeWidth={1.6} />
+                <Trash2 className="size-4 sm:size-3.5" strokeWidth={1.6} />
               </Button>
             </div>
             <CurrencyAmount
@@ -1827,7 +2136,7 @@ export function LedgerWorkspace({
                 variant="ghost"
                 aria-label={`Edit ${entry.party || fallback}`}
                 onClick={() => startEditing(entry)}
-                className="h-8 w-8 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
+                className="h-10 w-10 text-muted-foreground hover:text-foreground sm:h-7 sm:w-7"
               >
                 <Pencil strokeWidth={1.6} />
               </Button>
@@ -1837,7 +2146,7 @@ export function LedgerWorkspace({
                 variant="ghost"
                 aria-label={`Delete ${entry.party || fallback}`}
                 onClick={() => onDeleteEntry(entry.id)}
-                className="h-8 w-8 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
+                className="h-10 w-10 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:h-7 sm:w-7"
               >
                 <Trash2 strokeWidth={1.6} />
               </Button>
@@ -2010,7 +2319,7 @@ export function LedgerWorkspace({
                 if (viewMode !== "split") onViewModeChange("split");
               }}
               className={cn(
-                "num-tabular h-9 rounded-[6px] px-2 text-xs transition-colors",
+                "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
                 viewMode === "split" && mobileColumn === "income"
                   ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
@@ -2027,7 +2336,7 @@ export function LedgerWorkspace({
                 if (viewMode !== "split") onViewModeChange("split");
               }}
               className={cn(
-                "num-tabular h-9 rounded-[6px] px-2 text-xs transition-colors",
+                "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
                 viewMode === "split" && mobileColumn === "expense"
                   ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
@@ -2041,7 +2350,7 @@ export function LedgerWorkspace({
               aria-selected={viewMode === "table"}
               onClick={() => onViewModeChange("table")}
               className={cn(
-                "h-9 rounded-[6px] px-2 text-xs transition-colors",
+                "h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
                 viewMode === "table"
                   ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"

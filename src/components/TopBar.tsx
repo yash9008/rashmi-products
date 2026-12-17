@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FlaskConical,
   Landmark,
   Menu,
   Moon,
@@ -50,6 +51,7 @@ import { type SyncBackend, type SyncStatus } from "@/types/sync";
 
 interface TopBarProps {
   activeView: AppView;
+  demoMode?: boolean;
   selectedDate: string;
   todayISO: string;
   statementMode: "monthly" | "custom";
@@ -89,6 +91,7 @@ interface TopBarProps {
 
 export function TopBar({
   activeView,
+  demoMode = false,
   selectedDate,
   todayISO,
   statementMode,
@@ -441,7 +444,7 @@ export function TopBar({
             size="icon-sm"
             aria-label="Open menu and days"
             onClick={onOpenMobileSidebar}
-            className="relative h-9 w-9 shrink-0 text-foreground md:hidden"
+            className="relative h-10 w-10 shrink-0 text-foreground md:hidden"
           >
             <Menu className="size-[18px]" strokeWidth={1.6} />
             {showMobileSyncDot && (
@@ -454,6 +457,16 @@ export function TopBar({
               />
             )}
           </Button>
+
+          {demoMode && (
+            <span
+              title="Demo mode — sample data only. The live ledger is untouched."
+              className="hidden h-6 shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 text-[10px] font-semibold tracking-wide text-amber-700 uppercase md:inline-flex dark:text-amber-300"
+            >
+              <FlaskConical className="size-3" strokeWidth={1.8} />
+              Demo
+            </span>
+          )}
 
           {activeView === "daily" || activeView === "udhari" ? (
             <>
@@ -497,7 +510,7 @@ export function TopBar({
                   }
                 }}
                 className={cn(
-                  "relative h-9 w-9 shrink-0 sm:hidden",
+                  "relative h-10 w-10 shrink-0 sm:hidden",
                   mobileSearchOpen || search
                     ? "bg-primary-soft text-primary"
                     : "text-muted-foreground"
@@ -534,8 +547,13 @@ export function TopBar({
 
         {(activeView === "daily") && (
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {/* Mobile Web active-profile pill (desktop uses the sidebar pill). */}
-            <ProfileMenu variant="topbar" />
+            {/* Mobile Web active-profile pill (desktop uses the sidebar pill).
+                Hidden on phones: the mobile sidebar drawer owns profile
+                switching, keeping the Cashbook header from crowding the date
+                stepper and search button. */}
+            <div className="hidden sm:block">
+              <ProfileMenu variant="topbar" />
+            </div>
             <div className="flex items-center rounded-lg border bg-card">
               <Button
                 type="button"
@@ -543,7 +561,7 @@ export function TopBar({
                 size="icon-sm"
                 aria-label="Previous day"
                 onClick={() => onShiftDate(-1)}
-                className="h-8 w-8 rounded-r-none text-muted-foreground hover:text-foreground"
+                className="h-10 w-10 rounded-r-none text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
               >
                 <ChevronLeft strokeWidth={1.6} />
               </Button>
@@ -555,7 +573,7 @@ export function TopBar({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-8 rounded-none px-2 text-[13px] font-medium text-foreground sm:px-2.5"
+                      className="h-10 rounded-none px-2 text-sm font-medium text-foreground sm:h-8 sm:px-2.5 sm:text-[13px]"
                     >
                       <CalendarDays
                         data-icon="inline-start"
@@ -622,7 +640,7 @@ export function TopBar({
                 }
                 disabled={Boolean(todayISO) && selectedDate >= todayISO}
                 onClick={() => onShiftDate(1)}
-                className="h-8 w-8 rounded-l-none text-muted-foreground hover:text-foreground"
+                className="h-10 w-10 rounded-l-none text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
               >
                 <ChevronRight strokeWidth={1.6} />
               </Button>
@@ -652,7 +670,7 @@ export function TopBar({
                     ? "Cash shortfall — set opening cash or add float"
                     : "Drawer adjustments"
                 }
-                className="hidden h-8 shrink-0 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground min-[380px]:inline-flex"
+                className="hidden h-8 shrink-0 px-2.5 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:inline-flex"
               >
                 <SlidersHorizontal
                   data-icon="inline-start"
@@ -774,12 +792,20 @@ export function TopBar({
           size="icon-sm"
           onClick={toggleTheme}
           aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-          className="size-8 shrink-0 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring md:hidden"
+          className="size-10 shrink-0 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring md:hidden"
         >
           <Moon className="size-[18px] dark:hidden" strokeWidth={1.6} />
           <Sun className="hidden size-[18px] dark:block" strokeWidth={1.6} />
         </Button>
       </div>
+
+      {/* Mobile demo banner — the header pill is desktop-only */}
+      {demoMode && (
+        <div className="flex items-center justify-center gap-1.5 border-t border-amber-500/20 bg-amber-500/10 px-4 py-1 text-[11px] font-medium text-amber-800 md:hidden dark:text-amber-200">
+          <FlaskConical className="size-3 shrink-0" strokeWidth={1.8} />
+          <span>Demo mode · sample data only — live ledger untouched</span>
+        </div>
+      )}
 
       {/* Mobile Expandable Search Row */}
       {(activeView === "daily" || activeView === "udhari") &&

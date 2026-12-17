@@ -15,6 +15,8 @@ import { cloneDefaultProfiles, normalizeProfiles, normalizePouchHandedOver } fro
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
 export const STORAGE_SYNC_KEY = "rojmel.ledger.sync.v1";
+export const DEMO_STORAGE_KEY = "rojmel.demo.ledger.v1";
+export const DEMO_SESSION_KEY = "rojmel.demo.session.v1";
 export const DEFAULT_POUCH_DAILY_TARGET = 0;
 export const DEFAULT_POUCH_START_DATE = "2026-12-01";
 
@@ -752,6 +754,48 @@ export function loadStore(): LedgerStore {
     return parsed ?? createSampleStore();
   } catch {
     return createSampleStore();
+  }
+}
+
+export function loadDemoStoreRaw(): LedgerStore | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = window.localStorage.getItem(DEMO_STORAGE_KEY);
+    if (!saved) return null;
+    return normalizeStore(JSON.parse(saved));
+  } catch {
+    return null;
+  }
+}
+
+export function saveDemoStore(store: LedgerStore): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore quota errors cleanly.
+  }
+}
+
+export function readDemoSessionMarker(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(DEMO_SESSION_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeDemoSessionMarker(active: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (active) {
+      window.localStorage.setItem(DEMO_SESSION_KEY, "1");
+    } else {
+      window.localStorage.removeItem(DEMO_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage quota issues cleanly.
   }
 }
 

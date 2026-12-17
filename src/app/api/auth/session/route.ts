@@ -21,6 +21,7 @@ export async function GET(request: Request) {
     pinRequired,
     authenticated: !misconfigured && (!pinRequired || session.authenticated),
     deviceLabel: session.deviceLabel,
+    demo: session.demo,
     ...(misconfigured ? { misconfigured: true } : {}),
   };
 

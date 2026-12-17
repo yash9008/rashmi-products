@@ -50,7 +50,7 @@ const metricHelpClass =
 const metricCardClass = "metric-card";
 
 const metricLinkClass =
-  "whitespace-nowrap font-medium text-primary hover:underline hover:underline-offset-2";
+  "inline-flex min-h-10 items-center whitespace-nowrap font-medium text-primary hover:underline hover:underline-offset-2 sm:min-h-0";
 
 /**
  * Compact Cash-vs-UPI breakdown for a KPI sub-line.
