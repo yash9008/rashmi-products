@@ -107,6 +107,7 @@ export interface DbProduct {
   pieces_per_packet: number | null;
   default_packet_rate: number | string | null;
   default_piece_rate: number | string | null;
+  default_kg_rate?: number | string | null;
   sort_order: number | null;
   updated_at: string;
   client_updated_at: number | string;
@@ -124,6 +125,7 @@ export interface DbUdhariOrder {
   unit: string;
   pieces_per_packet: number | null;
   unit_rate: number | string;
+  delivery_charge?: number | string | null;
   amount: number | string;
   note: string | null;
   created_at: string;
@@ -239,24 +241,28 @@ export function dbToDayRow(
   };
 }
 
+function toProductUnit(value: unknown): ProductUnit | null {
+  return value === "pkt" || value === "pc" || value === "kg" ? value : null;
+}
+
 export function dbToProductRow(row: DbProduct): SyncProductRow {
   const marathiName = toOptionalString(row.marathi_name);
   const allowedUnits = Array.isArray(row.allowed_units)
-    ? row.allowed_units.filter(
-        (u): u is ProductUnit => u === "pkt" || u === "pc"
-      )
+    ? row.allowed_units
+        .map((u) => toProductUnit(u))
+        .filter((u): u is ProductUnit => u !== null)
     : [];
   const normalizedAllowed: ProductUnit[] =
     allowedUnits.length > 0 ? Array.from(new Set(allowedUnits)) : ["pkt", "pc"];
+  const mappedDefaultUnit = toProductUnit(row.default_unit);
   const defaultUnit: ProductUnit =
-    row.default_unit === "pc" || row.default_unit === "pkt"
-      ? normalizedAllowed.includes(row.default_unit)
-        ? row.default_unit
-        : normalizedAllowed[0]
+    mappedDefaultUnit && normalizedAllowed.includes(mappedDefaultUnit)
+      ? mappedDefaultUnit
       : normalizedAllowed[0];
   const piecesPerPacket = toOptionalNumber(row.pieces_per_packet);
   const defaultPacketRate = toOptionalNumber(row.default_packet_rate);
   const defaultPieceRate = toOptionalNumber(row.default_piece_rate);
+  const defaultKgRate = toOptionalNumber(row.default_kg_rate);
 
   return {
     id: row.id,
@@ -273,6 +279,9 @@ export function dbToProductRow(row: DbProduct): SyncProductRow {
     ...(defaultPieceRate !== undefined && defaultPieceRate >= 0
       ? { defaultPieceRate }
       : {}),
+    ...(defaultKgRate !== undefined && defaultKgRate >= 0
+      ? { defaultKgRate }
+      : {}),
     sortOrder: toFiniteNumber(row.sort_order, 0),
     updatedAt: row.updated_at,
     clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
@@ -284,6 +293,12 @@ export function dbToOrderRow(row: DbUdhariOrder): SyncUdhariOrderRow {
   const productId = toOptionalString(row.product_id);
   const piecesPerPacket = toOptionalNumber(row.pieces_per_packet);
   const note = toOptionalString(row.note);
+  const mappedUnit = toProductUnit(row.unit) ?? "pkt";
+  const rawDeliveryCharge = toOptionalNumber(row.delivery_charge);
+  const deliveryCharge =
+    rawDeliveryCharge !== undefined && rawDeliveryCharge > 0
+      ? Math.round(rawDeliveryCharge * 100) / 100
+      : undefined;
   return {
     id: row.id,
     date: row.date,
@@ -291,11 +306,16 @@ export function dbToOrderRow(row: DbUdhariOrder): SyncUdhariOrderRow {
     ...(productId !== undefined ? { productId } : {}),
     productName: row.product_name,
     quantity: toFiniteNumber(row.quantity, 0),
-    unit: row.unit === "pc" ? "pc" : "pkt",
-    ...(piecesPerPacket !== undefined && piecesPerPacket > 0
+    unit: mappedUnit,
+    ...(mappedUnit === "pkt" &&
+    piecesPerPacket !== undefined &&
+    piecesPerPacket > 0
       ? { piecesPerPacket: Math.round(piecesPerPacket) }
       : {}),
     unitRate: toFiniteNumber(row.unit_rate, 0),
+    ...(deliveryCharge !== undefined && deliveryCharge > 0
+      ? { deliveryCharge }
+      : {}),
     amount: toFiniteNumber(row.amount, 0),
     ...(note !== undefined ? { note } : {}),
     createdAt: row.created_at,

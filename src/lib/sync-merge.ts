@@ -13,7 +13,7 @@ import {
 } from "@/lib/storage";
 import { normalizePartyChannels } from "@/lib/party-channels";
 import { normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
-import { normalizeUdhariBillCutoffs } from "@/lib/udhari";
+import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
 import {
   type DayRecord,
   type LedgerEntry,
@@ -98,11 +98,26 @@ function stripProductMeta(row: SyncProductRow): ProductItem {
     ...(row.defaultPieceRate !== undefined
       ? { defaultPieceRate: row.defaultPieceRate }
       : {}),
+    ...(row.defaultKgRate !== undefined
+      ? { defaultKgRate: row.defaultKgRate }
+      : {}),
   };
 }
 
+function normalizeOrderForStore(order: UdhariOrder): UdhariOrder {
+  const next: UdhariOrder = { ...order };
+  if (next.unit === "kg") delete next.piecesPerPacket;
+  const deliveryCharge = normalizeDeliveryCharge(next.deliveryCharge);
+  if (deliveryCharge !== undefined) {
+    next.deliveryCharge = deliveryCharge;
+  } else {
+    delete next.deliveryCharge;
+  }
+  return next;
+}
+
 function stripOrderMeta(row: SyncUdhariOrderRow): UdhariOrder {
-  return {
+  return normalizeOrderForStore({
     id: row.id,
     date: row.date,
     customer: row.customer,
@@ -114,10 +129,13 @@ function stripOrderMeta(row: SyncUdhariOrderRow): UdhariOrder {
       ? { piecesPerPacket: row.piecesPerPacket }
       : {}),
     unitRate: row.unitRate,
+    ...(row.deliveryCharge !== undefined
+      ? { deliveryCharge: row.deliveryCharge }
+      : {}),
     amount: row.amount,
     ...(row.note ? { note: row.note } : {}),
     createdAt: row.createdAt,
-  };
+  });
 }
 
 function stripPaymentMeta(row: SyncUdhariPaymentRow): UdhariPayment {
@@ -221,7 +239,7 @@ export function storeToSyncRows(
   }));
 
   const udhariOrders: SyncUdhariOrderRow[] = store.udhariOrders.map((order) => ({
-    ...order,
+    ...normalizeOrderForStore(order),
     updatedAt: nowIso,
     clientUpdatedAt,
     deletedAt: null,
@@ -452,12 +470,13 @@ export function applySyncOperationToStore(
     }
 
     case "upsert_udhari_order": {
-      const exists = store.udhariOrders.some((o) => o.id === op.order.id);
+      const normalizedOrder = normalizeOrderForStore(op.order);
+      const exists = store.udhariOrders.some((o) => o.id === normalizedOrder.id);
       const nextOrders = exists
         ? store.udhariOrders.map((o) =>
-            o.id === op.order.id ? op.order : o
+            o.id === normalizedOrder.id ? normalizedOrder : o
           )
-        : [...store.udhariOrders, op.order];
+        : [...store.udhariOrders, normalizedOrder];
       return {
         ...store,
         updatedAt: Math.max(store.updatedAt ?? 0, op.clientTs),

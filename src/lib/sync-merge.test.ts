@@ -7,11 +7,12 @@ import {
   mergeSyncPullIntoStore,
   storeToSyncRows,
 } from "@/lib/sync-merge";
-import type { LedgerStore, UdhariPayment } from "@/types/ledger";
+import type { LedgerStore, UdhariOrder, UdhariPayment } from "@/types/ledger";
 import type {
   SyncOperation,
   SyncPullResponse,
   SyncSettingsRow,
+  SyncUdhariOrderRow,
   SyncUdhariPaymentRow,
 } from "@/types/sync";
 
@@ -460,4 +461,168 @@ test("orderId sync 4: full and delta pulls preserve orderId through round-trips"
   );
   assert.equal(delta.udhariPayments[0]?.orderId, "order-2");
   assert.equal(delta.udhariPayments[0]?.note, "edited");
+});
+
+// --- kg unit + deliveryCharge sync/storage --------------------------------
+
+function makeOrder(overrides: Partial<UdhariOrder> = {}): UdhariOrder {
+  return {
+    id: "o-kg",
+    date: "2026-12-10",
+    customer: "Customer",
+    productName: "Shakarpali",
+    quantity: 1.5,
+    unit: "kg",
+    unitRate: 333.33,
+    deliveryCharge: 40,
+    amount: 540,
+    createdAt: "2026-12-10T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeOrderRow(
+  overrides: Partial<SyncUdhariOrderRow> = {}
+): SyncUdhariOrderRow {
+  return {
+    ...makeOrder(),
+    updatedAt: "2026-12-10T10:05:00.000Z",
+    clientUpdatedAt: 5000,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+test("kg+delivery sync 1: push rows and full/delta pulls preserve unit kg and deliveryCharge", () => {
+  const order = makeOrder();
+  const pushed = storeToSyncRows({
+    ...createEmptyStore(),
+    udhariOrders: [order],
+  });
+  assert.equal(pushed.udhariOrders[0]?.unit, "kg");
+  assert.equal(pushed.udhariOrders[0]?.deliveryCharge, 40);
+  assert.equal(pushed.udhariOrders[0]?.quantity, 1.5);
+
+  const fullPull = mergeSyncPullIntoStore(
+    null,
+    {
+      ...makePull(makeSettings({ clientUpdatedAt: 5000 }), "full"),
+      changes: {
+        ...makePull(makeSettings({ clientUpdatedAt: 5000 }), "full").changes,
+        udhariOrders: [makeOrderRow({ piecesPerPacket: 2 })],
+      },
+    },
+    []
+  );
+  assert.equal(fullPull.udhariOrders[0]?.unit, "kg");
+  assert.equal(fullPull.udhariOrders[0]?.deliveryCharge, 40);
+  assert.equal(
+    "piecesPerPacket" in (fullPull.udhariOrders[0] ?? {}),
+    false,
+    "kg order must not carry piecesPerPacket"
+  );
+
+  const deltaPull = mergeSyncPullIntoStore(
+    fullPull,
+    {
+      ...makePull(makeSettings({ clientUpdatedAt: 6000 }), "delta"),
+      changes: {
+        ...makePull(makeSettings({ clientUpdatedAt: 6000 }), "delta").changes,
+        udhariOrders: [
+          makeOrderRow({
+            quantity: 2.25,
+            unitRate: 400,
+            deliveryCharge: 60,
+            amount: 960,
+            clientUpdatedAt: 6000,
+            updatedAt: "2026-12-10T11:00:00.000Z",
+          }),
+        ],
+      },
+    },
+    []
+  );
+  assert.equal(deltaPull.udhariOrders[0]?.unit, "kg");
+  assert.equal(deltaPull.udhariOrders[0]?.quantity, 2.25);
+  assert.equal(deltaPull.udhariOrders[0]?.deliveryCharge, 60);
+  assert.equal(deltaPull.udhariOrders[0]?.amount, 960);
+});
+
+test("kg+delivery sync 2: legacy order payload omitting deliveryCharge stays clean without clobbering newer fields", () => {
+  const legacyOrder: UdhariOrder = {
+    id: "legacy",
+    date: "2026-12-09",
+    customer: "Customer",
+    productName: "Telpoli",
+    quantity: 2,
+    unit: "pkt",
+    piecesPerPacket: 2,
+    unitRate: 100,
+    amount: 200,
+    note: "morning",
+    createdAt: "2026-12-09T10:00:00.000Z",
+  };
+  const legacyWithoutField: UdhariOrder = { ...legacyOrder };
+  // Simulate a legacy JSON payload that predates deliveryCharge entirely.
+  delete (legacyWithoutField as { deliveryCharge?: number }).deliveryCharge;
+
+  const pushed = storeToSyncRows({
+    ...createEmptyStore(),
+    udhariOrders: [legacyWithoutField],
+  });
+  assert.equal(
+    "deliveryCharge" in (pushed.udhariOrders[0] ?? {}),
+    false,
+    "legacy push row must not invent deliveryCharge"
+  );
+  assert.equal(pushed.udhariOrders[0]?.unit, "pkt");
+  assert.equal(pushed.udhariOrders[0]?.piecesPerPacket, 2);
+
+  // A store holding a newer kg order with delivery must not lose it when a
+  // legacy order op/l row is replayed or pulled.
+  const newerKg = makeOrder({ id: "newer-kg" });
+  const withLegacy = applySyncOperationToStore(
+    { ...createEmptyStore(), udhariOrders: [newerKg] },
+    {
+      kind: "upsert_udhari_order",
+      opId: "op-legacy",
+      clientTs: 4000,
+      order: legacyWithoutField,
+    }
+  );
+  const appliedLegacy = withLegacy.udhariOrders.find((o) => o.id === "legacy");
+  const appliedNewer = withLegacy.udhariOrders.find((o) => o.id === "newer-kg");
+  assert.ok(appliedLegacy);
+  assert.equal("deliveryCharge" in appliedLegacy, false);
+  assert.equal(appliedLegacy.note, "morning");
+  assert.equal(appliedLegacy.unit, "pkt");
+  assert.equal(appliedNewer?.unit, "kg");
+  assert.equal(appliedNewer?.deliveryCharge, 40);
+
+  // Delta pull with the legacy row updates only that row; the newer kg row
+  // keeps its deliveryCharge and unit intact.
+  const legacyRow = makeOrderRow({
+    ...legacyOrder,
+    updatedAt: "2026-12-11T10:00:00.000Z",
+    clientUpdatedAt: 6000,
+  });
+  delete (legacyRow as { deliveryCharge?: number }).deliveryCharge;
+  const merged = mergeSyncPullIntoStore(
+    withLegacy,
+    {
+      ...makePull(makeSettings({ clientUpdatedAt: 6000 }), "delta"),
+      changes: {
+        ...makePull(makeSettings({ clientUpdatedAt: 6000 }), "delta").changes,
+        udhariOrders: [legacyRow],
+      },
+    },
+    []
+  );
+  const mergedLegacy = merged.udhariOrders.find((o) => o.id === "legacy");
+  const mergedNewer = merged.udhariOrders.find((o) => o.id === "newer-kg");
+  assert.ok(mergedLegacy);
+  assert.equal("deliveryCharge" in mergedLegacy, false);
+  assert.equal(mergedLegacy.note, "morning");
+  assert.equal(mergedNewer?.unit, "kg");
+  assert.equal(mergedNewer?.deliveryCharge, 40);
 });

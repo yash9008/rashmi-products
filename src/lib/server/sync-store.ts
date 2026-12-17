@@ -19,6 +19,7 @@ import {
 } from "@/lib/party-channels";
 import {
   isValidUdhariBillCutoffs,
+  normalizeDeliveryCharge,
   normalizeUdhariBillCutoffs,
 } from "@/lib/udhari";
 import {
@@ -146,6 +147,18 @@ function isValidOptionalOrderId(value: unknown): boolean {
   return value === undefined || value === null || typeof value === "string";
 }
 
+function isValidUnit(value: unknown): boolean {
+  return value === "pkt" || value === "pc" || value === "kg";
+}
+
+function isValidOptionalNonNegativeNumber(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === "number" && Number.isFinite(value) && value >= 0)
+  );
+}
+
 function isValidOptionalLinkedPayment(value: unknown): boolean {
   if (value === undefined) return true;
   if (!value || typeof value !== "object") return false;
@@ -218,14 +231,21 @@ function validateOperation(op: unknown): op is SyncOperation {
           (candidate.pouchHandedOver === undefined ||
             isValidPouchHandedOver(candidate.pouchHandedOver))
       );
-    case "upsert_product":
+    case "upsert_product": {
+      const p = candidate.product;
       return Boolean(
-        candidate.product &&
-          typeof candidate.product.id === "string" &&
-          candidate.product.id.trim() &&
-          typeof candidate.product.name === "string" &&
-          candidate.product.name.trim()
+        p &&
+          typeof p.id === "string" &&
+          p.id.trim() &&
+          typeof p.name === "string" &&
+          p.name.trim() &&
+          isValidUnit(p.defaultUnit) &&
+          Array.isArray(p.allowedUnits) &&
+          p.allowedUnits.length > 0 &&
+          p.allowedUnits.every(isValidUnit) &&
+          isValidOptionalNonNegativeNumber(p.defaultKgRate)
       );
+    }
     case "delete_product":
       return Boolean(typeof candidate.id === "string" && candidate.id.trim());
     case "upsert_udhari_order": {
@@ -245,7 +265,9 @@ function validateOperation(op: unknown): op is SyncOperation {
           o.quantity > 0 &&
           typeof o.amount === "number" &&
           Number.isFinite(o.amount) &&
-          o.amount > 0
+          o.amount > 0 &&
+          isValidUnit(o.unit) &&
+          isValidOptionalNonNegativeNumber(o.deliveryCharge)
       );
     }
     case "delete_udhari_order":
@@ -354,6 +376,22 @@ function isMissingOrderIdColumnError(
     code === "PGRST204" ||
     code === "PGRST205" ||
     msg.includes("order_id") ||
+    msg.includes("schema cache")
+  );
+}
+
+function isMissingColumnError(
+  err: { code?: string | null; message?: string | null } | null | undefined,
+  column: string
+): boolean {
+  if (!err) return false;
+  const code = err.code ?? "";
+  const msg = (err.message ?? "").toLowerCase();
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    code === "PGRST205" ||
+    msg.includes(column.toLowerCase()) ||
     msg.includes("schema cache")
   );
 }
@@ -602,24 +640,34 @@ async function applySupabaseOperation(
         op.product.id
       );
       if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
-        const { error } = await supabase.from("products").upsert(
-          {
-            id: op.product.id,
-            name: op.product.name,
-            marathi_name: op.product.marathiName ?? null,
-            default_unit: op.product.defaultUnit,
-            allowed_units: op.product.allowedUnits,
-            pieces_per_packet: op.product.piecesPerPacket ?? null,
-            default_packet_rate: op.product.defaultPacketRate ?? null,
-            default_piece_rate: op.product.defaultPieceRate ?? null,
-            sort_order: op.sortOrder ?? 0,
-            updated_at: serverNowIso,
-            client_updated_at: op.clientTs,
-            deleted_at: null,
-            updated_by_device: deviceId,
-          },
-          { onConflict: "id" }
-        );
+        const productPayload = {
+          id: op.product.id,
+          name: op.product.name,
+          marathi_name: op.product.marathiName ?? null,
+          default_unit: op.product.defaultUnit,
+          allowed_units: op.product.allowedUnits,
+          pieces_per_packet: op.product.piecesPerPacket ?? null,
+          default_packet_rate: op.product.defaultPacketRate ?? null,
+          default_piece_rate: op.product.defaultPieceRate ?? null,
+          default_kg_rate: op.product.defaultKgRate ?? null,
+          sort_order: op.sortOrder ?? 0,
+          updated_at: serverNowIso,
+          client_updated_at: op.clientTs,
+          deleted_at: null,
+          updated_by_device: deviceId,
+        };
+        let { error } = await supabase
+          .from("products")
+          .upsert(productPayload, { onConflict: "id" });
+        if (error && isMissingColumnError(error, "default_kg_rate")) {
+          const legacyPayload = { ...productPayload };
+          delete (legacyPayload as { default_kg_rate?: number | null })
+            .default_kg_rate;
+          const retry = await supabase
+            .from("products")
+            .upsert(legacyPayload, { onConflict: "id" });
+          error = retry.error;
+        }
         if (error) {
           throw new Error(`[supabase] upsert_product failed: ${error.message}`);
         }
@@ -659,27 +707,37 @@ async function applySupabaseOperation(
         op.order.id
       );
       if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
-        const { error } = await supabase.from("udhari_orders").upsert(
-          {
-            id: op.order.id,
-            date: op.order.date,
-            customer: op.order.customer,
-            product_id: op.order.productId ?? null,
-            product_name: op.order.productName,
-            quantity: op.order.quantity,
-            unit: op.order.unit,
-            pieces_per_packet: op.order.piecesPerPacket ?? null,
-            unit_rate: op.order.unitRate,
-            amount: op.order.amount,
-            note: op.order.note ?? null,
-            created_at: op.order.createdAt || serverNowIso,
-            updated_at: serverNowIso,
-            client_updated_at: op.clientTs,
-            deleted_at: null,
-            updated_by_device: deviceId,
-          },
-          { onConflict: "id" }
-        );
+        const orderPayload = {
+          id: op.order.id,
+          date: op.order.date,
+          customer: op.order.customer,
+          product_id: op.order.productId ?? null,
+          product_name: op.order.productName,
+          quantity: op.order.quantity,
+          unit: op.order.unit,
+          pieces_per_packet:
+            op.order.unit === "kg" ? null : op.order.piecesPerPacket ?? null,
+          unit_rate: op.order.unitRate,
+          delivery_charge: normalizeDeliveryCharge(op.order.deliveryCharge) ?? 0,
+          amount: op.order.amount,
+          note: op.order.note ?? null,
+          created_at: op.order.createdAt || serverNowIso,
+          updated_at: serverNowIso,
+          client_updated_at: op.clientTs,
+          deleted_at: null,
+          updated_by_device: deviceId,
+        };
+        let { error } = await supabase
+          .from("udhari_orders")
+          .upsert(orderPayload, { onConflict: "id" });
+        if (error && isMissingColumnError(error, "delivery_charge")) {
+          const legacyPayload = { ...orderPayload };
+          delete (legacyPayload as { delivery_charge?: number }).delivery_charge;
+          const retry = await supabase
+            .from("udhari_orders")
+            .upsert(legacyPayload, { onConflict: "id" });
+          error = retry.error;
+        }
         if (error) {
           throw new Error(
             `[supabase] upsert_udhari_order failed: ${error.message}`
@@ -1199,24 +1257,36 @@ async function replaceStoreInSupabase(
   ]);
 
   if (rows.products.length > 0) {
-    const { error } = await supabase.from("products").upsert(
-      rows.products.map((p) => ({
-        id: p.id,
-        name: p.name,
-        marathi_name: p.marathiName ?? null,
-        default_unit: p.defaultUnit,
-        allowed_units: p.allowedUnits,
-        pieces_per_packet: p.piecesPerPacket ?? null,
-        default_packet_rate: p.defaultPacketRate ?? null,
-        default_piece_rate: p.defaultPieceRate ?? null,
-        sort_order: p.sortOrder,
-        updated_at: serverNowIso,
-        client_updated_at: clientTs,
-        deleted_at: null,
-        updated_by_device: deviceId,
-      })),
-      { onConflict: "id" }
-    );
+    const productRows = rows.products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      marathi_name: p.marathiName ?? null,
+      default_unit: p.defaultUnit,
+      allowed_units: p.allowedUnits,
+      pieces_per_packet: p.piecesPerPacket ?? null,
+      default_packet_rate: p.defaultPacketRate ?? null,
+      default_piece_rate: p.defaultPieceRate ?? null,
+      default_kg_rate: p.defaultKgRate ?? null,
+      sort_order: p.sortOrder,
+      updated_at: serverNowIso,
+      client_updated_at: clientTs,
+      deleted_at: null,
+      updated_by_device: deviceId,
+    }));
+    let { error } = await supabase
+      .from("products")
+      .upsert(productRows, { onConflict: "id" });
+    if (error && isMissingColumnError(error, "default_kg_rate")) {
+      const legacyRows = productRows.map((row) => {
+        const rest = { ...row };
+        delete (rest as { default_kg_rate?: number | null }).default_kg_rate;
+        return rest;
+      });
+      const retry = await supabase
+        .from("products")
+        .upsert(legacyRows, { onConflict: "id" });
+      error = retry.error;
+    }
     if (error) throw new Error(`[supabase] products upsert failed: ${error.message}`);
   }
 
@@ -1321,27 +1391,40 @@ async function replaceStoreInSupabase(
   }
 
   if (rows.udhariOrders.length > 0) {
-    const { error } = await supabase.from("udhari_orders").upsert(
-      rows.udhariOrders.map((o) => ({
-        id: o.id,
-        date: o.date,
-        customer: o.customer,
-        product_id: o.productId ?? null,
-        product_name: o.productName,
-        quantity: o.quantity,
-        unit: o.unit,
-        pieces_per_packet: o.piecesPerPacket ?? null,
-        unit_rate: o.unitRate,
-        amount: o.amount,
-        note: o.note ?? null,
-        created_at: o.createdAt,
-        updated_at: serverNowIso,
-        client_updated_at: clientTs,
-        deleted_at: null,
-        updated_by_device: deviceId,
-      })),
-      { onConflict: "id" }
-    );
+    const orderRows = rows.udhariOrders.map((o) => ({
+      id: o.id,
+      date: o.date,
+      customer: o.customer,
+      product_id: o.productId ?? null,
+      product_name: o.productName,
+      quantity: o.quantity,
+      unit: o.unit,
+      pieces_per_packet:
+        o.unit === "pkt" ? o.piecesPerPacket ?? null : null,
+      unit_rate: o.unitRate,
+      delivery_charge: normalizeDeliveryCharge(o.deliveryCharge) ?? 0,
+      amount: o.amount,
+      note: o.note ?? null,
+      created_at: o.createdAt,
+      updated_at: serverNowIso,
+      client_updated_at: clientTs,
+      deleted_at: null,
+      updated_by_device: deviceId,
+    }));
+    let { error } = await supabase
+      .from("udhari_orders")
+      .upsert(orderRows, { onConflict: "id" });
+    if (error && isMissingColumnError(error, "delivery_charge")) {
+      const legacyRows = orderRows.map((row) => {
+        const rest = { ...row };
+        delete (rest as { delivery_charge?: number }).delivery_charge;
+        return rest;
+      });
+      const retry = await supabase
+        .from("udhari_orders")
+        .upsert(legacyRows, { onConflict: "id" });
+      error = retry.error;
+    }
     if (error) {
       throw new Error(
         `[supabase] udhari_orders upsert failed: ${error.message}`

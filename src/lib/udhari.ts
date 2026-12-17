@@ -13,6 +13,25 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** Positive delivery charges are rounded to paise; 0/invalid/absent become `undefined`. */
+export function normalizeDeliveryCharge(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  const rounded = roundMoney(value);
+  return rounded > 0 ? rounded : undefined;
+}
+
+/** Full billed total of an order: quantity × rate + optional delivery charge. */
+export function computeUdhariOrderAmount(
+  quantity: number,
+  unitRate: number,
+  deliveryCharge?: number
+): number {
+  const q = Number.isFinite(quantity) ? quantity : 0;
+  const r = Number.isFinite(unitRate) ? unitRate : 0;
+  const d = normalizeDeliveryCharge(deliveryCharge) ?? 0;
+  return roundMoney(q * r + d);
+}
+
 export function normalizeCustomerKey(name: string): string {
   return name.trim().toLowerCase();
 }
@@ -20,6 +39,9 @@ export function normalizeCustomerKey(name: string): string {
 export function formatOrderQtyLabel(
   order: Pick<UdhariOrder, "quantity" | "unit" | "piecesPerPacket">
 ): string {
+  if (order.unit === "kg") {
+    return `${order.quantity} kg`;
+  }
   if (order.unit === "pkt") {
     const qtyLabel = `${order.quantity} pkt`;
     if (order.piecesPerPacket && order.piecesPerPacket > 1) {
@@ -393,6 +415,9 @@ export function getRememberedUnitRate(
   if (unit === "pc" && typeof product.defaultPieceRate === "number" && product.defaultPieceRate > 0) {
     return product.defaultPieceRate;
   }
+  if (unit === "kg" && typeof product.defaultKgRate === "number" && product.defaultKgRate > 0) {
+    return product.defaultKgRate;
+  }
 
   return null;
 }
@@ -636,14 +661,19 @@ export function buildCustomerWhatsAppBill(
       const o = item.order;
       scopeBilled = roundMoney(scopeBilled + o.amount);
       const qtyDetail =
-        o.unit === "pkt"
-          ? o.piecesPerPacket && o.piecesPerPacket > 1
-            ? `${o.quantity} पाकीट (${o.quantity * o.piecesPerPacket} नग)`
-            : `${o.quantity} पाकीट`
-          : `${o.quantity} नग`;
+        o.unit === "kg"
+          ? `${o.quantity} किलो`
+          : o.unit === "pkt"
+            ? o.piecesPerPacket && o.piecesPerPacket > 1
+              ? `${o.quantity} पाकीट (${o.quantity * o.piecesPerPacket} नग)`
+              : `${o.quantity} पाकीट`
+            : `${o.quantity} नग`;
       const rateDetail = o.unitRate > 0 ? ` × ${formatINR(o.unitRate)}` : "";
+      const delivery = normalizeDeliveryCharge(o.deliveryCharge);
+      const deliveryDetail =
+        delivery !== undefined ? ` + डिलिव्हरी ${formatINR(delivery)}` : "";
       lines.push(
-        `• ${formatMarathiShortDate(o.date)} — ${o.productName}, ${qtyDetail}${rateDetail} = ${formatINR(o.amount)}`
+        `• ${formatMarathiShortDate(o.date)} — ${o.productName}, ${qtyDetail}${rateDetail}${deliveryDetail} = ${formatINR(o.amount)}`
       );
     } else {
       const p = item.payment;

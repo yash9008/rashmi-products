@@ -34,7 +34,7 @@ export interface PouchSettlement {
   createdAt: string;
 }
 
-export type ProductUnit = "pkt" | "pc";
+export type ProductUnit = "pkt" | "pc" | "kg";
 
 export interface ProductItem {
   id: string;
@@ -45,6 +45,7 @@ export interface ProductItem {
   piecesPerPacket?: number;
   defaultPacketRate?: number;
   defaultPieceRate?: number;
+  defaultKgRate?: number;
 }
 
 export interface UdhariOrder {
@@ -57,6 +58,8 @@ export interface UdhariOrder {
   unit: ProductUnit;
   piecesPerPacket?: number;
   unitRate: number;
+  /** Present only when > 0; already included in `amount`. */
+  deliveryCharge?: number;
   amount: number;
   note?: string;
   createdAt: string;

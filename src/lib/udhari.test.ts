@@ -5,14 +5,19 @@ import {
   buildCustomerWhatsAppBill,
   canEditOrderToAmount,
   computeUdhariCustomerSummaries,
+  computeUdhariOrderAmount,
   createManualDateCutoff,
+  formatOrderQtyLabel,
   getLatestTimelineCutoff,
+  getRememberedUnitRate,
   isValidUdhariBillCutoffs,
   moveUdhariBillCutoff,
+  normalizeDeliveryCharge,
   normalizeUdhariBillCutoffs,
   planCustomerRename,
   resolveBillCutoffBoundary,
 } from "@/lib/udhari";
+import { createEmptyStore, normalizeStore } from "@/lib/storage";
 import {
   type UdhariBillCutoff,
   type UdhariCustomerSummary,
@@ -846,4 +851,182 @@ test("T15: fractional paisa targeted payments round cleanly without drift or dou
   assert.equal(summary.totalPaid, 100);
   assert.equal(summary.balance, -0.01);
   assert.equal(summary.status, "advance");
+});
+
+// --- kg unit support + optional deliveryCharge -----------------------------
+
+test("T16: fractional kg Shakarpali + delivery charge rounds to ₹525, settles hybrid with spill, and bills in Marathi", () => {
+  const orderAmount = computeUdhariOrderAmount(1.5, 333.33, 25);
+  assert.equal(orderAmount, 525);
+
+  const kgOrder: UdhariOrder = {
+    id: "shakarpali-kg",
+    date: "2026-12-10",
+    customer: "Khedekar",
+    productId: "shakarpali",
+    productName: "शंकरपाळी",
+    quantity: 1.5,
+    unit: "kg",
+    unitRate: 333.33,
+    deliveryCharge: 25,
+    amount: orderAmount,
+    createdAt: "2026-12-10T10:00:00.000Z",
+  };
+  const secondOrder: UdhariOrder = {
+    ...makeOrder(
+      "telpoli",
+      "2026-12-11",
+      300,
+      "Khedekar",
+      "2026-12-11T10:00:00.000Z"
+    ),
+    productName: "तेलपोळी",
+  };
+  const payment: UdhariPayment = {
+    ...makePayment(
+      "p-kg",
+      "2026-12-12",
+      600,
+      "Khedekar",
+      "2026-12-12T10:00:00.000Z"
+    ),
+    orderId: "shakarpali-kg",
+  };
+
+  const [summary] = computeUdhariCustomerSummaries(
+    [kgOrder, secondOrder],
+    [payment]
+  );
+  const kgItem = orderItem(summary, "shakarpali-kg");
+  const secondItem = orderItem(summary, "telpoli");
+  assert.equal(kgItem.order.unit, "kg");
+  assert.equal(kgItem.order.deliveryCharge, 25);
+  assert.equal(kgItem.paidToward, 525);
+  assert.equal(kgItem.remaining, 0);
+  assert.equal(secondItem.paidToward, 75);
+  assert.equal(secondItem.remaining, 225);
+  assert.equal(summary.totalBilled, 825);
+  assert.equal(summary.totalPaid, 600);
+  assert.equal(summary.balance, 225);
+
+  assert.equal(formatOrderQtyLabel(kgOrder), "1.5 kg");
+  const bill = buildCustomerWhatsAppBill(summary, "cycle");
+  assert.ok(
+    bill.includes(
+      "• 10 डिसेंबर — शंकरपाळी, 1.5 किलो × ₹333.33 + डिलिव्हरी ₹25 = ₹525"
+    ),
+    `unexpected bill line in:\n${bill}`
+  );
+  // Second order has no delivery charge, so its line stays clean.
+  assert.ok(
+    bill.includes("• 11 डिसेंबर — तेलपोळी, 1 पाकीट × ₹300 = ₹300")
+  );
+  assert.equal(bill.match(/डिलिव्हरी/g)?.length, 1);
+});
+
+test("T17: pkt→kg normalization strips piecesPerPacket and zero/negative/NaN deliveryCharge sanitizes away", () => {
+  const base = createEmptyStore();
+  const rawOrder = (overrides: Partial<UdhariOrder>): UdhariOrder => ({
+    id: "o-default",
+    date: "2026-12-10",
+    customer: "Khedekar",
+    productName: "Shakarpali",
+    quantity: 2,
+    unit: "kg",
+    unitRate: 400,
+    amount: 800,
+    createdAt: "2026-12-10T10:00:00.000Z",
+    ...overrides,
+  });
+
+  const normalized = normalizeStore({
+    ...base,
+    udhariOrders: [
+      rawOrder({ id: "kg", piecesPerPacket: 2 }),
+      rawOrder({ id: "zero", deliveryCharge: 0 }),
+      rawOrder({ id: "negative", deliveryCharge: -15 }),
+      rawOrder({ id: "nan", deliveryCharge: Number.NaN }),
+      rawOrder({ id: "keep", unit: "pkt", piecesPerPacket: 2, deliveryCharge: 40 }),
+      rawOrder({ id: "fractional", quantity: 1.5 }),
+    ],
+  });
+  assert.ok(normalized);
+  const byId = new Map(normalized.udhariOrders.map((o) => [o.id, o]));
+
+  const kg = byId.get("kg");
+  assert.equal(kg?.unit, "kg");
+  assert.equal("piecesPerPacket" in (kg ?? {}), false);
+  assert.equal(formatOrderQtyLabel(kg!), "2 kg");
+
+  for (const id of ["zero", "negative", "nan"]) {
+    const o = byId.get(id);
+    assert.ok(o, `order ${id} missing`);
+    assert.equal("deliveryCharge" in o, false, `${id} kept deliveryCharge`);
+  }
+
+  const kept = byId.get("keep");
+  assert.equal(kept?.unit, "pkt");
+  assert.equal(kept?.piecesPerPacket, 2);
+  assert.equal(kept?.deliveryCharge, 40);
+
+  const fractional = byId.get("fractional");
+  assert.equal(formatOrderQtyLabel(fractional!), "1.5 kg");
+
+  assert.equal(normalizeDeliveryCharge(0), undefined);
+  assert.equal(normalizeDeliveryCharge(-5), undefined);
+  assert.equal(normalizeDeliveryCharge(Number.NaN), undefined);
+  assert.equal(normalizeDeliveryCharge(25), 25);
+
+  // Zero / negative charges must never render a Marathi delivery clause.
+  for (const deliveryCharge of [0, -10, Number.NaN]) {
+    const order = rawOrder({
+      id: `no-delivery-${String(deliveryCharge)}`,
+      quantity: 2,
+      unitRate: 400,
+      amount: 800,
+      deliveryCharge,
+    });
+    const [summary] = computeUdhariCustomerSummaries([order], []);
+    const bill = buildCustomerWhatsAppBill(summary, "cycle");
+    assert.ok(!bill.includes("डिलिव्हरी"), `bill unexpectedly printed delivery:\n${bill}`);
+    assert.ok(!bill.includes("+ डिलिव्हरी ₹0"));
+  }
+});
+
+test("T17b: remembered kg rate is per-customer and falls back to defaultKgRate", () => {
+  const products = [
+    {
+      id: "shakarpali",
+      name: "Shakarpali",
+      defaultUnit: "kg" as const,
+      allowedUnits: ["kg" as const],
+      defaultKgRate: 420,
+    },
+  ];
+  const orders: UdhariOrder[] = [
+    {
+      id: "o1",
+      date: "2026-12-10",
+      customer: "Khedekar",
+      productId: "shakarpali",
+      productName: "Shakarpali",
+      quantity: 1.5,
+      unit: "kg",
+      unitRate: 400,
+      amount: 600,
+      createdAt: "2026-12-10T10:00:00.000Z",
+    },
+  ];
+  assert.equal(
+    getRememberedUnitRate(orders, products, "Khedekar", "shakarpali", "kg"),
+    400
+  );
+  assert.equal(
+    getRememberedUnitRate(orders, products, "Other", "shakarpali", "kg"),
+    400
+  );
+  assert.equal(
+    getRememberedUnitRate([], products, "Other", "shakarpali", "kg"),
+    420
+  );
 });

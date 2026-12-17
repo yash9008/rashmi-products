@@ -30,7 +30,12 @@ import {
   getTodayISO,
   shiftDate,
 } from "@/lib/format";
-import { canEditOrderToAmount, getRememberedUnitRate } from "@/lib/udhari";
+import {
+  canEditOrderToAmount,
+  computeUdhariOrderAmount,
+  getRememberedUnitRate,
+  normalizeDeliveryCharge,
+} from "@/lib/udhari";
 import {
   normalizePartyKey,
   resolvePartyChannel,
@@ -51,10 +56,18 @@ export interface UdhariOrderPayload {
   unit: ProductUnit;
   piecesPerPacket?: number;
   unitRate: number;
+  /** Included in `amount`; omitted when absent or 0. */
+  deliveryCharge?: number;
   amount: number;
   note?: string;
   /** Set only when the channel was explicitly toggled in the sheet. */
   channel?: CustomerChannel;
+}
+
+function parseDeliveryChargeInput(raw: string): number | undefined {
+  const trimmed = raw.replace(/,/g, "").trim();
+  if (!trimmed) return undefined;
+  return normalizeDeliveryCharge(Number(trimmed));
 }
 
 interface UdhariOrderSheetProps {
@@ -149,11 +162,21 @@ export function UdhariOrderSheet({
   const [amountRaw, setAmountRaw] = React.useState(
     editOrder ? String(editOrder.amount) : ""
   );
+  const initialDelivery = editOrder
+    ? normalizeDeliveryCharge(editOrder.deliveryCharge)
+    : undefined;
+  const [deliveryOpen, setDeliveryOpen] = React.useState(
+    initialDelivery !== undefined
+  );
+  const [deliveryRaw, setDeliveryRaw] = React.useState(
+    initialDelivery !== undefined ? String(initialDelivery) : ""
+  );
   const [note, setNote] = React.useState(editOrder?.note ?? "");
 
   const customerRef = React.useRef<HTMLInputElement>(null);
   const qtyRef = React.useRef<HTMLInputElement>(null);
   const customInputRef = React.useRef<HTMLInputElement>(null);
+  const deliveryRef = React.useRef<HTMLInputElement>(null);
 
   const selectedProduct = React.useMemo(
     () =>
@@ -217,13 +240,18 @@ export function UdhariOrderSheet({
         setRateRaw(String(remembered));
         const q = Number(qtyStr.replace(/,/g, "").trim());
         if (Number.isFinite(q) && q > 0) {
-          setAmountRaw(String(Math.round(q * remembered * 100) / 100));
+          const delivery = deliveryOpen
+            ? parseDeliveryChargeInput(deliveryRaw)
+            : undefined;
+          setAmountRaw(
+            String(computeUdhariOrderAmount(q, remembered, delivery))
+          );
         }
       } else {
         setRateRaw("");
       }
     },
-    [allUdhariOrders, products]
+    [allUdhariOrders, products, deliveryOpen, deliveryRaw]
   );
 
   React.useEffect(() => {
@@ -276,8 +304,11 @@ export function UdhariOrderSheet({
     setQtyRaw(val);
     const q = Number(val.replace(/,/g, "").trim());
     const r = Number(rateRaw.replace(/,/g, "").trim());
+    const delivery = deliveryOpen
+      ? parseDeliveryChargeInput(deliveryRaw)
+      : undefined;
     if (Number.isFinite(q) && q > 0 && Number.isFinite(r) && r > 0) {
-      setAmountRaw(String(Math.round(q * r * 100) / 100));
+      setAmountRaw(String(computeUdhariOrderAmount(q, r, delivery)));
     }
   };
 
@@ -286,8 +317,11 @@ export function UdhariOrderSheet({
     setRateManual(true);
     const q = Number(qtyRaw.replace(/,/g, "").trim());
     const r = Number(val.replace(/,/g, "").trim());
+    const delivery = deliveryOpen
+      ? parseDeliveryChargeInput(deliveryRaw)
+      : undefined;
     if (Number.isFinite(q) && q > 0 && Number.isFinite(r) && r > 0) {
-      setAmountRaw(String(Math.round(q * r * 100) / 100));
+      setAmountRaw(String(computeUdhariOrderAmount(q, r, delivery)));
     }
   };
 
@@ -295,8 +329,38 @@ export function UdhariOrderSheet({
     setAmountRaw(val);
     const q = Number(qtyRaw.replace(/,/g, "").trim());
     const a = Number(val.replace(/,/g, "").trim());
-    if (Number.isFinite(q) && q > 0 && Number.isFinite(a) && a > 0) {
-      setRateRaw(String(Math.round((a / q) * 100) / 100));
+    const delivery = deliveryOpen
+      ? (parseDeliveryChargeInput(deliveryRaw) ?? 0)
+      : 0;
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(a) && a > delivery) {
+      setRateRaw(
+        String(Math.round(((a - delivery) / q) * 100) / 100)
+      );
+    }
+  };
+
+  const handleDeliveryChange = (val: string) => {
+    setDeliveryRaw(val);
+    const q = Number(qtyRaw.replace(/,/g, "").trim());
+    const r = Number(rateRaw.replace(/,/g, "").trim());
+    const delivery = parseDeliveryChargeInput(val);
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(r) && r > 0) {
+      setAmountRaw(String(computeUdhariOrderAmount(q, r, delivery)));
+    }
+  };
+
+  const handleToggleDelivery = () => {
+    if (deliveryOpen) {
+      setDeliveryOpen(false);
+      setDeliveryRaw("");
+      const q = Number(qtyRaw.replace(/,/g, "").trim());
+      const r = Number(rateRaw.replace(/,/g, "").trim());
+      if (Number.isFinite(q) && q > 0 && Number.isFinite(r) && r > 0) {
+        setAmountRaw(String(computeUdhariOrderAmount(q, r, undefined)));
+      }
+    } else {
+      setDeliveryOpen(true);
+      requestAnimationFrame(() => deliveryRef.current?.focus());
     }
   };
 
@@ -326,11 +390,14 @@ export function UdhariOrderSheet({
 
     const r = Number(rateRaw.replace(/,/g, "").trim());
     const a = Number(amountRaw.replace(/,/g, "").trim());
+    const delivery = deliveryOpen
+      ? parseDeliveryChargeInput(deliveryRaw)
+      : undefined;
     const resolvedAmount =
       Number.isFinite(a) && a > 0
         ? Math.round(a * 100) / 100
         : Number.isFinite(r) && r > 0
-          ? Math.round(q * r * 100) / 100
+          ? computeUdhariOrderAmount(q, r, delivery)
           : NaN;
 
     if (!Number.isFinite(resolvedAmount) || resolvedAmount <= 0) {
@@ -341,7 +408,10 @@ export function UdhariOrderSheet({
     const resolvedRate =
       Number.isFinite(r) && r > 0
         ? Math.round(r * 100) / 100
-        : Math.round((resolvedAmount / q) * 100) / 100;
+        : Math.max(
+            0,
+            Math.round(((resolvedAmount - (delivery ?? 0)) / q) * 100) / 100
+          );
 
     const payload: UdhariOrderPayload = {
       date: orderDate || defaultDate,
@@ -355,6 +425,7 @@ export function UdhariOrderSheet({
           ? selectedProduct?.piecesPerPacket ?? 2
           : undefined,
       unitRate: resolvedRate,
+      ...(delivery !== undefined ? { deliveryCharge: delivery } : {}),
       amount: resolvedAmount,
       note: note.trim() || undefined,
       ...(channelOverride ? { channel: effectiveChannel } : {}),
@@ -384,6 +455,8 @@ export function UdhariOrderSheet({
     if (keepOpenForAnother) {
       setQtyRaw("");
       setAmountRaw("");
+      setDeliveryRaw("");
+      setDeliveryOpen(false);
       setNote("");
       setCustomProductName("");
       setRateManual(false);
@@ -602,12 +675,18 @@ export function UdhariOrderSheet({
                   prod.id,
                   displayUnit
                 );
+                const unitSummary = prod.allowedUnits.includes("pkt")
+                  ? `${prod.piecesPerPacket ?? 2} pcs/pkt`
+                  : prod.allowedUnits.includes("pc") &&
+                      prod.allowedUnits.includes("kg")
+                    ? "Piece / Kg"
+                    : prod.allowedUnits.includes("kg")
+                      ? "Kg only"
+                      : "Piece only";
                 const subLabel =
                   rememberedRate !== null && rememberedRate > 0
-                    ? `${formatINR(rememberedRate)}/${displayUnit} · ${prod.allowedUnits.includes("pkt") ? `${prod.piecesPerPacket ?? 2} pcs/pkt` : "Piece only"}`
-                    : prod.allowedUnits.includes("pkt")
-                      ? `${prod.piecesPerPacket ?? 2} pcs/pkt · Enter rate`
-                      : "Piece only · Enter rate";
+                    ? `${formatINR(rememberedRate)}/${displayUnit} · ${unitSummary}`
+                    : `${unitSummary} · Enter rate`;
 
                 return (
                   <button
@@ -695,14 +774,19 @@ export function UdhariOrderSheet({
 
               {selectedProduct && selectedProduct.allowedUnits.length === 1 ? (
                 <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                  Unit: Piece
+                  Unit:{" "}
+                  {effectiveUnit === "pkt"
+                    ? "Packet"
+                    : effectiveUnit === "kg"
+                      ? "Kg"
+                      : "Piece"}
                 </span>
               ) : (
                 <ToggleGroup
                   value={[effectiveUnit]}
                   onValueChange={(vals) => {
                     const next = vals[vals.length - 1];
-                    if (next === "pkt" || next === "pc") {
+                    if (next === "pkt" || next === "pc" || next === "kg") {
                       handleSelectUnit(next);
                     }
                   }}
@@ -710,18 +794,26 @@ export function UdhariOrderSheet({
                   className="rounded-lg bg-muted p-0.5 dark:bg-background"
                   aria-label="Unit"
                 >
-                  <ToggleGroupItem
-                    value="pkt"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    Packet ({selectedProduct?.piecesPerPacket ?? 2} pcs)
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="pc"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
-                  >
-                    Piece
-                  </ToggleGroupItem>
+                  {(selectedProduct
+                    ? selectedProduct.allowedUnits
+                    : (["pkt", "pc", "kg"] as ProductUnit[])
+                  ).map((option) => (
+                    <ToggleGroupItem
+                      key={option}
+                      value={option}
+                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                    >
+                      {option === "pkt"
+                        ? selectedProduct
+                          ? `Packet (${selectedProduct.piecesPerPacket ?? 2} pcs)`
+                          : "Pkt"
+                        : option === "pc"
+                          ? selectedProduct
+                            ? "Piece"
+                            : "Pc"
+                          : "Kg"}
+                    </ToggleGroupItem>
+                  ))}
                 </ToggleGroup>
               )}
             </div>
@@ -797,6 +889,55 @@ export function UdhariOrderSheet({
                   />
                 </div>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-start gap-2.5">
+              <button
+                type="button"
+                onClick={handleToggleDelivery}
+                aria-expanded={deliveryOpen}
+                aria-controls={
+                  deliveryOpen ? "udhari-sheet-delivery-wrap" : undefined
+                }
+                className={cn(
+                  "h-8 shrink-0 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                  deliveryOpen
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                )}
+              >
+                {deliveryOpen ? "− Delivery" : "+ Delivery"}
+              </button>
+              {deliveryOpen && (
+                <div
+                  id="udhari-sheet-delivery-wrap"
+                  className="min-w-0 flex-1 space-y-1"
+                >
+                  <label
+                    htmlFor="udhari-sheet-delivery"
+                    className="block text-[11px] font-medium text-muted-foreground"
+                  >
+                    Delivery charge
+                  </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
+                      ₹
+                    </span>
+                    <Input
+                      id="udhari-sheet-delivery"
+                      ref={deliveryRef}
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                      value={deliveryRaw}
+                      onChange={(e) => handleDeliveryChange(e.target.value)}
+                      placeholder="0"
+                      className="num-tabular h-8 bg-card pl-6 text-right text-xs"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
