@@ -81,6 +81,7 @@ import {
   computeUdhariTotals,
   moveUdhariBillCutoff,
   normalizeCustomerKey,
+  normalizeDeliveryCharge,
   planCustomerRename,
 } from "@/lib/udhari";
 import {
@@ -1603,6 +1604,7 @@ export default function DailyCashTallyPage() {
 
   const handleAddUdhariOrder = (payload: UdhariOrderPayload) => {
     const orderDate = payload.date || selectedDate;
+    const normalizedDelivery = normalizeDeliveryCharge(payload.deliveryCharge);
     const newOrder: UdhariOrder = {
       id: `uord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       date: orderDate,
@@ -1611,8 +1613,13 @@ export default function DailyCashTallyPage() {
       productName: payload.productName.trim(),
       quantity: payload.quantity,
       unit: payload.unit,
-      ...(payload.piecesPerPacket ? { piecesPerPacket: payload.piecesPerPacket } : {}),
+      ...(payload.unit === "pkt" && payload.piecesPerPacket
+        ? { piecesPerPacket: payload.piecesPerPacket }
+        : {}),
       unitRate: payload.unitRate,
+      ...(normalizedDelivery !== undefined
+        ? { deliveryCharge: normalizedDelivery }
+        : {}),
       amount: payload.amount,
       ...(payload.note ? { note: payload.note } : {}),
       createdAt: new Date().toISOString(),
@@ -1679,6 +1686,7 @@ export default function DailyCashTallyPage() {
     const existing = storeRef.current.udhariOrders.find((o) => o.id === id);
     if (!existing) return false;
 
+    const normalizedDelivery = normalizeDeliveryCharge(payload.deliveryCharge);
     const updated: UdhariOrder = {
       // Identity and provenance survive an edit: the id and createdAt are kept,
       // so the order stays the same row. A date edit does re-sort the timeline
@@ -1691,10 +1699,13 @@ export default function DailyCashTallyPage() {
       productName: payload.productName.trim(),
       quantity: payload.quantity,
       unit: payload.unit,
-      ...(payload.piecesPerPacket
+      ...(payload.unit === "pkt" && payload.piecesPerPacket
         ? { piecesPerPacket: payload.piecesPerPacket }
         : {}),
       unitRate: payload.unitRate,
+      ...(normalizedDelivery !== undefined
+        ? { deliveryCharge: normalizedDelivery }
+        : {}),
       amount: payload.amount,
       ...(payload.note ? { note: payload.note } : {}),
       createdAt: existing.createdAt,

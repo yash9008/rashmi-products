@@ -10,7 +10,7 @@ import {
   type UdhariPayment,
 } from "@/types/ledger";
 import { normalizePartyChannels } from "@/lib/party-channels";
-import { normalizeUdhariBillCutoffs } from "@/lib/udhari";
+import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
 import { cloneDefaultProfiles, normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
@@ -76,6 +76,20 @@ export const DEFAULT_PRODUCTS: ProductItem[] = [
     defaultUnit: "pkt",
     allowedUnits: ["pkt", "pc"],
     piecesPerPacket: 2,
+  },
+  {
+    id: "shakarpali",
+    name: "Shakarpali",
+    marathiName: "शंकरपाळी",
+    defaultUnit: "kg",
+    allowedUnits: ["kg"],
+  },
+  {
+    id: "ladu",
+    name: "Ladu",
+    marathiName: "लाडू",
+    defaultUnit: "pc",
+    allowedUnits: ["pc", "kg"],
   },
 ];
 
@@ -236,8 +250,12 @@ export function createEmptyStore(): LedgerStore {
   };
 }
 
+function isValidUnit(value: unknown): value is ProductUnit {
+  return value === "pkt" || value === "pc" || value === "kg";
+}
+
 function normalizeUnit(value: unknown, fallback: ProductUnit = "pkt"): ProductUnit {
-  return value === "pc" || value === "pkt" ? value : fallback;
+  return isValidUnit(value) ? value : fallback;
 }
 
 function normalizeProducts(raw: unknown): ProductItem[] {
@@ -255,9 +273,7 @@ function normalizeProducts(raw: unknown): ProductItem[] {
     seenIds.add(id);
 
     const rawAllowed = Array.isArray(candidate.allowedUnits)
-      ? candidate.allowedUnits.filter(
-          (u): u is ProductUnit => u === "pkt" || u === "pc"
-        )
+      ? candidate.allowedUnits.filter((u): u is ProductUnit => isValidUnit(u))
       : [];
     const allowedUnits: ProductUnit[] =
       rawAllowed.length > 0 ? Array.from(new Set(rawAllowed)) : ["pkt", "pc"];
@@ -290,10 +306,27 @@ function normalizeProducts(raw: unknown): ProductItem[] {
       candidate.defaultPieceRate >= 0
         ? { defaultPieceRate: candidate.defaultPieceRate }
         : {}),
+      ...(typeof candidate.defaultKgRate === "number" &&
+      Number.isFinite(candidate.defaultKgRate) &&
+      candidate.defaultKgRate >= 0
+        ? { defaultKgRate: candidate.defaultKgRate }
+        : {}),
     };
     result.push(normalized);
   }
-  return result.length > 0 ? result : cloneDefaultProducts();
+  if (result.length === 0) return cloneDefaultProducts();
+
+  // Existing stores predate newly seeded products: append only ones missing by
+  // id so user-edited products and their order are never overwritten.
+  for (const defaultProduct of DEFAULT_PRODUCTS) {
+    if (!seenIds.has(defaultProduct.id)) {
+      result.push({
+        ...defaultProduct,
+        allowedUnits: [...defaultProduct.allowedUnits],
+      });
+    }
+  }
+  return result;
 }
 
 function normalizeUdhariOrders(raw: unknown): UdhariOrder[] {
@@ -318,6 +351,7 @@ function normalizeUdhariOrders(raw: unknown): UdhariOrder[] {
       typeof o.unitRate === "number" && Number.isFinite(o.unitRate) && o.unitRate >= 0
         ? o.unitRate
         : 0;
+    const deliveryCharge = normalizeDeliveryCharge(o.deliveryCharge);
 
     result.push({
       id,
@@ -329,12 +363,14 @@ function normalizeUdhariOrders(raw: unknown): UdhariOrder[] {
       productName,
       quantity: o.quantity,
       unit,
-      ...(typeof o.piecesPerPacket === "number" &&
+      ...(unit === "pkt" &&
+      typeof o.piecesPerPacket === "number" &&
       Number.isFinite(o.piecesPerPacket) &&
       o.piecesPerPacket > 0
         ? { piecesPerPacket: Math.round(o.piecesPerPacket) }
         : {}),
       unitRate,
+      ...(deliveryCharge !== undefined ? { deliveryCharge } : {}),
       amount: o.amount,
       ...(typeof o.note === "string" && o.note.trim() ? { note: o.note.trim() } : {}),
       createdAt:

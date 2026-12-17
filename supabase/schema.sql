@@ -55,11 +55,12 @@ create table if not exists public.products (
   id text primary key,
   name text not null,
   marathi_name text,
-  default_unit text not null default 'pkt' check (default_unit in ('pkt', 'pc')),
+  default_unit text not null default 'pkt' check (default_unit in ('pkt', 'pc', 'kg')),
   allowed_units text[] not null default array['pkt','pc']::text[],
   pieces_per_packet integer check (pieces_per_packet is null or pieces_per_packet > 0),
   default_packet_rate numeric(12,2) check (default_packet_rate is null or default_packet_rate >= 0),
   default_piece_rate numeric(12,2) check (default_piece_rate is null or default_piece_rate >= 0),
+  default_kg_rate numeric(12,2) check (default_kg_rate is null or default_kg_rate >= 0),
   sort_order integer not null default 0,
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
@@ -78,9 +79,10 @@ create table if not exists public.udhari_orders (
   product_id text,
   product_name text not null,
   quantity numeric(12,3) not null check (quantity > 0),
-  unit text not null default 'pkt' check (unit in ('pkt', 'pc')),
+  unit text not null default 'pkt' check (unit in ('pkt', 'pc', 'kg')),
   pieces_per_packet integer check (pieces_per_packet is null or pieces_per_packet > 0),
   unit_rate numeric(12,2) not null default 0 check (unit_rate >= 0),
+  delivery_charge numeric(12,2) not null default 0 check (delivery_charge >= 0),
   amount numeric(12,2) not null check (amount > 0),
   note text,
   created_at timestamptz not null default now(),
@@ -200,6 +202,23 @@ alter table public.day_reconciliations
 
 alter table public.ledger_settings
   add column if not exists profiles jsonb not null default '[]'::jsonb;
+
+-- kg unit support + optional Udhari delivery charge (additive, idempotent)
+alter table public.products
+  add column if not exists default_kg_rate numeric(12,2) check (default_kg_rate is null or default_kg_rate >= 0);
+
+alter table public.udhari_orders
+  add column if not exists delivery_charge numeric(12,2) not null default 0 check (delivery_charge >= 0);
+
+alter table public.products
+  drop constraint if exists products_default_unit_check;
+alter table public.products
+  add constraint products_default_unit_check check (default_unit in ('pkt', 'pc', 'kg'));
+
+alter table public.udhari_orders
+  drop constraint if exists udhari_orders_unit_check;
+alter table public.udhari_orders
+  add constraint udhari_orders_unit_check check (unit in ('pkt', 'pc', 'kg'));
 
 -- Enable Row Level Security with no anon/authenticated policies:
 -- Only the Next.js server using SUPABASE_SERVICE_ROLE_KEY may access these tables.

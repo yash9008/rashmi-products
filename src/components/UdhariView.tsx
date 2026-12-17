@@ -403,10 +403,11 @@ export function UdhariView({
   const [newProdName, setNewProdName] = React.useState("");
   const [newProdMarathi, setNewProdMarathi] = React.useState("");
   const [newProdUnitType, setNewProdUnitType] = React.useState<
-    "pkt-pc" | "pc-only"
+    "pkt-pc" | "pc-only" | "pc-kg" | "kg-only"
   >("pkt-pc");
   const [newProdPktRate, setNewProdPktRate] = React.useState("");
   const [newProdPcRate, setNewProdPcRate] = React.useState("");
+  const [newProdKgRate, setNewProdKgRate] = React.useState("");
 
   const filteredSummaries = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -739,24 +740,53 @@ export function UdhariView({
     }
     const pktRate = Number(newProdPktRate.trim());
     const pcRate = Number(newProdPcRate.trim());
-    const isPcOnly = newProdUnitType === "pc-only";
+    const kgRate = Number(newProdKgRate.trim());
+    const unitConfig: Record<
+      typeof newProdUnitType,
+      Pick<ProductItem, "defaultUnit" | "allowedUnits" | "piecesPerPacket">
+    > = {
+      "pkt-pc": {
+        defaultUnit: "pkt",
+        allowedUnits: ["pkt", "pc"],
+        piecesPerPacket: 2,
+      },
+      "pc-only": { defaultUnit: "pc", allowedUnits: ["pc"] },
+      "pc-kg": { defaultUnit: "pc", allowedUnits: ["pc", "kg"] },
+      "kg-only": { defaultUnit: "kg", allowedUnits: ["kg"] },
+    };
+    const config = unitConfig[newProdUnitType];
 
     onAddProduct({
       name,
       marathiName: newProdMarathi.trim() || undefined,
-      defaultUnit: isPcOnly ? "pc" : "pkt",
-      allowedUnits: isPcOnly ? ["pc"] : ["pkt", "pc"],
-      piecesPerPacket: isPcOnly ? undefined : 2,
+      defaultUnit: config.defaultUnit,
+      allowedUnits: config.allowedUnits,
+      piecesPerPacket: config.piecesPerPacket,
       defaultPacketRate:
-        !isPcOnly && Number.isFinite(pktRate) && pktRate > 0 ? pktRate : undefined,
+        config.allowedUnits.includes("pkt") &&
+        Number.isFinite(pktRate) &&
+        pktRate > 0
+          ? pktRate
+          : undefined,
       defaultPieceRate:
-        Number.isFinite(pcRate) && pcRate > 0 ? pcRate : undefined,
+        config.allowedUnits.includes("pc") &&
+        Number.isFinite(pcRate) &&
+        pcRate > 0
+          ? pcRate
+          : undefined,
+      defaultKgRate:
+        config.allowedUnits.includes("kg") &&
+        Number.isFinite(kgRate) &&
+        kgRate > 0
+          ? kgRate
+          : undefined,
     });
 
     setNewProdName("");
     setNewProdMarathi("");
     setNewProdPktRate("");
     setNewProdPcRate("");
+    setNewProdKgRate("");
     setNewProdUnitType("pkt-pc");
   };
 
@@ -1596,6 +1626,14 @@ export function UdhariView({
                                       </span>
                                     </>
                                   ) : null}
+                                  {o.deliveryCharge && o.deliveryCharge > 0 ? (
+                                    <>
+                                      {" "}
+                                      <span className="whitespace-nowrap">
+                                        · + {formatINR(o.deliveryCharge)} delivery
+                                      </span>
+                                    </>
+                                  ) : null}
                                 </p>
                                 {o.note && (
                                   <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
@@ -1829,6 +1867,12 @@ export function UdhariView({
                                           × {formatINR(o.unitRate)}/{o.unit}
                                         </span>
                                       )}
+                                      {o.deliveryCharge !== undefined &&
+                                        o.deliveryCharge > 0 && (
+                                          <span className="num-tabular whitespace-nowrap">
+                                            + {formatINR(o.deliveryCharge)} delivery
+                                          </span>
+                                        )}
                                       {o.note && (
                                         <span className="min-w-0">
                                           · {o.note}
@@ -2038,8 +2082,8 @@ export function UdhariView({
               Products &amp; Rates
             </SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground">
-              Packet items default to 2 pcs per packet. Customer-specific rates
-              are remembered automatically.
+              Packet items default to 2 pcs per packet; Kg items accept decimal
+              weights. Customer-specific rates are remembered automatically.
             </SheetDescription>
           </SheetHeader>
 
@@ -2047,6 +2091,15 @@ export function UdhariView({
             <div className="flex flex-col gap-3">
               {store.products.map((prod) => {
                 const allowsPkt = prod.allowedUnits.includes("pkt");
+                const allowsPc = prod.allowedUnits.includes("pc");
+                const allowsKg = prod.allowedUnits.includes("kg");
+                const unitDescription = allowsPkt
+                  ? `Packet (${prod.piecesPerPacket ?? 2} pcs/pkt)${allowsPc ? " or Piece" : ""}${allowsKg ? " or Kg" : ""}`
+                  : allowsPc && allowsKg
+                    ? "Piece or Kg"
+                    : allowsKg
+                      ? "Kg only"
+                      : "Piece only";
                 return (
                   <div
                     key={prod.id}
@@ -2063,9 +2116,7 @@ export function UdhariView({
                           )}
                         </div>
                         <div className="text-[11px] text-muted-foreground">
-                          {allowsPkt
-                            ? `Packet (${prod.piecesPerPacket ?? 2} pcs/pkt) or Piece`
-                            : "Piece only"}
+                          {unitDescription}
                         </div>
                       </div>
 
@@ -2119,38 +2170,75 @@ export function UdhariView({
                         </div>
                       )}
 
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[11px] font-medium text-muted-foreground">
-                          Piece Rate (₹)
-                        </label>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="any"
-                          placeholder="Optional"
-                          value={
-                            prod.defaultPieceRate !== undefined
-                              ? String(prod.defaultPieceRate)
-                              : ""
-                          }
-                          onChange={(e) => {
-                            const raw = e.target.value.trim();
-                            if (!raw) {
-                              onUpdateProduct(prod.id, {
-                                defaultPieceRate: undefined,
-                              });
-                              return;
+                      {allowsPc && (
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[11px] font-medium text-muted-foreground">
+                            Piece Rate (₹)
+                          </label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="Optional"
+                            value={
+                              prod.defaultPieceRate !== undefined
+                                ? String(prod.defaultPieceRate)
+                                : ""
                             }
-                            const num = Number(raw);
-                            if (Number.isFinite(num) && num >= 0) {
-                              onUpdateProduct(prod.id, {
-                                defaultPieceRate: num,
-                              });
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              if (!raw) {
+                                onUpdateProduct(prod.id, {
+                                  defaultPieceRate: undefined,
+                                });
+                                return;
+                              }
+                              const num = Number(raw);
+                              if (Number.isFinite(num) && num >= 0) {
+                                onUpdateProduct(prod.id, {
+                                  defaultPieceRate: num,
+                                });
+                              }
+                            }}
+                            className="num-tabular h-8 bg-card text-right text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {allowsKg && (
+                        <div className="flex flex-col gap-1">
+                          <label className="text-[11px] font-medium text-muted-foreground">
+                            Kg Rate (₹)
+                          </label>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="Optional"
+                            value={
+                              prod.defaultKgRate !== undefined
+                                ? String(prod.defaultKgRate)
+                                : ""
                             }
-                          }}
-                          className="num-tabular h-8 bg-card text-right text-xs"
-                        />
-                      </div>
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              if (!raw) {
+                                onUpdateProduct(prod.id, {
+                                  defaultKgRate: undefined,
+                                });
+                                return;
+                              }
+                              const num = Number(raw);
+                              if (Number.isFinite(num) && num >= 0) {
+                                onUpdateProduct(prod.id, {
+                                  defaultKgRate: num,
+                                });
+                              }
+                            }}
+                            className="num-tabular h-8 bg-card text-right text-xs"
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -2186,25 +2274,42 @@ export function UdhariView({
                 value={[newProdUnitType]}
                 onValueChange={(vals) => {
                   const next = vals[vals.length - 1];
-                  if (next === "pkt-pc" || next === "pc-only") {
+                  if (
+                    next === "pkt-pc" ||
+                    next === "pc-only" ||
+                    next === "pc-kg" ||
+                    next === "kg-only"
+                  ) {
                     setNewProdUnitType(next);
                   }
                 }}
                 spacing={0}
-                className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
+                className="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted p-0.5 dark:bg-background"
                 aria-label="Unit type"
               >
                 <ToggleGroupItem
                   value="pkt-pc"
-                  className="h-7.5 flex-1 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                 >
-                  Packet (2 pcs) &amp; Piece
+                  Packet &amp; Piece
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="pc-only"
-                  className="h-7.5 flex-1 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
                 >
                   Piece only
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="pc-kg"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                >
+                  Piece &amp; Kg
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="kg-only"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                >
+                  Kg only
                 </ToggleGroupItem>
               </ToggleGroup>
 
@@ -2220,15 +2325,31 @@ export function UdhariView({
                     className="num-tabular h-8 bg-card text-right text-xs"
                   />
                 )}
-                <Input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={newProdPcRate}
-                  onChange={(e) => setNewProdPcRate(e.target.value)}
-                  placeholder="Piece ₹ (optional)"
-                  className="num-tabular h-8 bg-card text-right text-xs"
-                />
+                {(newProdUnitType === "pkt-pc" ||
+                  newProdUnitType === "pc-only" ||
+                  newProdUnitType === "pc-kg") && (
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={newProdPcRate}
+                    onChange={(e) => setNewProdPcRate(e.target.value)}
+                    placeholder="Piece ₹ (optional)"
+                    className="num-tabular h-8 bg-card text-right text-xs"
+                  />
+                )}
+                {(newProdUnitType === "pc-kg" ||
+                  newProdUnitType === "kg-only") && (
+                  <Input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={newProdKgRate}
+                    onChange={(e) => setNewProdKgRate(e.target.value)}
+                    placeholder="Kg ₹ (optional)"
+                    className="num-tabular h-8 bg-card text-right text-xs"
+                  />
+                )}
               </div>
 
               <Button type="submit" size="sm" className="h-8.5 text-xs font-medium">
