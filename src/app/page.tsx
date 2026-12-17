@@ -54,11 +54,15 @@ import {
   createSampleStore,
   DEFAULT_EXPENSE_LABELS,
   DEFAULT_INCOME_PARTIES,
+  loadDemoStoreRaw,
   loadLocalStoreRaw,
   normalizeStore,
+  readDemoSessionMarker,
+  saveDemoStore,
   saveStore,
   stampStore,
   STORAGE_KEY,
+  writeDemoSessionMarker,
 } from "@/lib/storage";
 import {
   createSyncOp,
@@ -155,6 +159,7 @@ function extractUdhariPaymentNote(entryNote?: string): string | undefined {
 export default function DailyCashTallyPage() {
   const [authState, setAuthState] = React.useState<AuthState>("checking");
   const [pinRequired, setPinRequired] = React.useState(false);
+  const [demoMode, setDemoMode] = React.useState(false);
   const [syncBackend, setSyncBackend] = React.useState<SyncBackend | null>(null);
   const [syncStatus, setSyncStatus] = React.useState<SyncStatus>("idle");
   const [lastSyncedAt, setLastSyncedAt] = React.useState<number | null>(null);
@@ -284,6 +289,7 @@ export default function DailyCashTallyPage() {
   const expenseInputRef = React.useRef<HTMLInputElement>(null);
   const storeRef = React.useRef<LedgerStore>(store);
   const deviceIdRef = React.useRef<string>("web");
+  const demoModeRef = React.useRef(false);
   const modalOpenRef = React.useRef(false);
   const syncInFlightRef = React.useRef(false);
   const resyncRequestedRef = React.useRef(false);
@@ -303,6 +309,9 @@ export default function DailyCashTallyPage() {
 
   const syncOutboxAndPull = React.useCallback(
     async (opts?: { pullAfter?: boolean; manual?: boolean }) => {
+      // Demo mode is a browser-only sample sandbox: never read or write the
+      // real outbox or talk to live sync routes.
+      if (demoModeRef.current) return;
       if (syncInFlightRef.current) {
         resyncRequestedRef.current = true;
         return;
@@ -472,6 +481,15 @@ export default function DailyCashTallyPage() {
       );
       const stamped = stampStore(next, maxOpTs - 1);
       storeRef.current = stamped;
+
+      if (demoModeRef.current) {
+        // Persist only inside the demo namespace; never queue to the live
+        // outbox and never touch the real ledger snapshot.
+        saveDemoStore(stamped);
+        setStore(stamped);
+        return;
+      }
+
       saveStore(stamped, { dirty: true });
       setStore(stamped);
 
@@ -626,16 +644,41 @@ export default function DailyCashTallyPage() {
   const hydrateAndSync = React.useCallback(async () => {
     deviceIdRef.current = getOrCreateDeviceId();
     const today = getTodayISO();
-    const localStore = loadLocalStoreRaw();
-    const clientMeta = readClientSyncMeta();
-    const outbox = readOutbox();
+
+    const activateDemoWorkspace = () => {
+      const savedDemo = loadDemoStoreRaw();
+      const demoStore = savedDemo ?? stampStore(createSampleStore());
+      if (!savedDemo) saveDemoStore(demoStore);
+      demoModeRef.current = true;
+      setDemoMode(true);
+      writeDemoSessionMarker(true);
+      storeRef.current = demoStore;
+      setStore(demoStore);
+      setPinRequired(true);
+      setSyncBackend("local");
+      setSyncStatus("idle");
+      setPendingSyncCount(0);
+      setLastSyncedAt(null);
+      setAuthState("unlocked");
+      initializeWorkspaceDates(today);
+      setHydrated(true);
+    };
 
     const session = await fetchAuthSession();
-    setPendingSyncCount(outbox.length);
-    setLastSyncedAt(clientMeta.lastSyncedAt);
 
-    // Server unreachable — allow offline access only if device previously authenticated (or local mode)
+    // Server unreachable — allow offline access only if device previously
+    // authenticated (or local mode). A remembered demo session stays in its
+    // own sandbox and never falls back to the live offline cache.
     if (!session) {
+      if (readDemoSessionMarker()) {
+        activateDemoWorkspace();
+        return;
+      }
+      const localStore = loadLocalStoreRaw();
+      const clientMeta = readClientSyncMeta();
+      const outbox = readOutbox();
+      setPendingSyncCount(outbox.length);
+      setLastSyncedAt(clientMeta.lastSyncedAt);
       if (
         (clientMeta.wasAuthenticated || clientMeta.backend === "local") &&
         localStore
@@ -653,6 +696,22 @@ export default function DailyCashTallyPage() {
       setAuthState("locked");
       return;
     }
+
+    // Demo PIN session: isolated browser sample store, no live sync at all.
+    if (session.demo) {
+      activateDemoWorkspace();
+      return;
+    }
+
+    demoModeRef.current = false;
+    setDemoMode(false);
+    writeDemoSessionMarker(false);
+
+    const localStore = loadLocalStoreRaw();
+    const clientMeta = readClientSyncMeta();
+    const outbox = readOutbox();
+    setPendingSyncCount(outbox.length);
+    setLastSyncedAt(clientMeta.lastSyncedAt);
 
     setPinRequired(session.pinRequired);
     setSyncBackend(session.backend);
@@ -766,7 +825,7 @@ export default function DailyCashTallyPage() {
   }, [hydrateAndSync]);
 
   React.useEffect(() => {
-    if (!hydrated || authState !== "unlocked") return;
+    if (!hydrated || authState !== "unlocked" || demoMode) return;
 
     const flushIfPending = () => {
       if (debounceTimerRef.current) {
@@ -837,7 +896,7 @@ export default function DailyCashTallyPage() {
       window.removeEventListener("online", resyncOnActive);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [hydrated, authState, syncOutboxAndPull]);
+  }, [hydrated, authState, demoMode, syncOutboxAndPull]);
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2499,15 +2558,22 @@ export default function DailyCashTallyPage() {
   };
 
   const handleManualSync = () => {
+    if (demoModeRef.current) return;
     void syncOutboxAndPull({ pullAfter: true, manual: true });
   };
 
   const handleLockSession = async () => {
-    if (readOutbox().length > 0) {
-      await syncOutboxAndPull({ pullAfter: false });
+    if (demoModeRef.current) {
+      demoModeRef.current = false;
+      setDemoMode(false);
+      writeDemoSessionMarker(false);
+    } else {
+      if (readOutbox().length > 0) {
+        await syncOutboxAndPull({ pullAfter: false });
+      }
+      writeClientSyncMeta({ wasAuthenticated: false });
     }
     await logoutSession();
-    writeClientSyncMeta({ wasAuthenticated: false });
     setHydrated(false);
     setAuthState("locked");
   };
@@ -2612,6 +2678,7 @@ export default function DailyCashTallyPage() {
         mobileOpen={mobileSidebarOpen}
         onMobileOpenChange={setMobileSidebarOpen}
         activeView={activeView}
+        demoMode={demoMode}
         onChangeView={setActiveView}
         selectedDate={selectedDate}
         todayISO={todayISO}
@@ -2637,6 +2704,7 @@ export default function DailyCashTallyPage() {
       <div className="flex min-w-0 flex-1 flex-col pb-24 md:pb-0 lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible print:pb-0">
         <TopBar
           activeView={activeView}
+          demoMode={demoMode}
           statementIsEmpty={activeStatement.activeDaysCount === 0}
           selectedDate={selectedDate}
           todayISO={todayISO}

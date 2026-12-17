@@ -87,6 +87,7 @@ export function ByProfilePill({
   onChange,
   allowUnassigned = false,
   compact = false,
+  touch = false,
   className,
 }: {
   valueId: string | null;
@@ -94,15 +95,19 @@ export function ByProfilePill({
   allowUnassigned?: boolean;
   /** Composer variant: avatar-led, `By:`-free and width-capped to keep the meta row on one line. */
   compact?: boolean;
+  /** Mobile composer tile: 44px target, full tile width and a clear "By ..." label. */
+  touch?: boolean;
   className?: string;
 }) {
   const { profiles } = useProfileControls();
   const [open, setOpen] = React.useState(false);
   const selected = profiles.find((profile) => profile.id === valueId);
   const displayName = selected?.name ?? (valueId ? valueId : "Unassigned");
-  const triggerText = compact
-    ? (selected?.name ?? (valueId || "Person"))
-    : `By: ${displayName}`;
+  const triggerText = touch
+    ? `By ${selected?.name ?? (valueId || "Person")}`
+    : compact
+      ? (selected?.name ?? (valueId || "Person"))
+      : `By: ${displayName}`;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -112,12 +117,23 @@ export function ByProfilePill({
             type="button"
             aria-label={`Handled by ${displayName}`}
             className={cn(
-              "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border border-border bg-card px-2 text-[11px] font-normal whitespace-nowrap text-body-ink transition-colors hover:border-primary/40 hover:text-foreground",
-              compact && "px-1.5",
+              "inline-flex shrink-0 items-center rounded-full border border-border bg-card font-normal whitespace-nowrap text-body-ink transition-colors hover:border-primary/40 hover:text-foreground",
+              touch
+                ? "h-11 w-full min-w-0 justify-between gap-1 rounded-xl px-2.5 text-[13px]"
+                : "h-6 gap-1 px-2 text-[11px]",
+              compact && !touch && "px-1.5",
               className
             )}
           >
-            {compact ? (
+            {touch ? (
+              <>
+                <span className="truncate">{triggerText}</span>
+                <ChevronDown
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  strokeWidth={1.6}
+                />
+              </>
+            ) : compact ? (
               <>
                 <User
                   aria-hidden="true"
@@ -125,14 +141,20 @@ export function ByProfilePill({
                   strokeWidth={1.6}
                 />
                 <span className="max-w-[84px] truncate">{triggerText}</span>
+                <ChevronDown
+                  className="size-3 shrink-0 text-muted-foreground"
+                  strokeWidth={1.6}
+                />
               </>
             ) : (
-              <span>{triggerText}</span>
+              <>
+                <span>{triggerText}</span>
+                <ChevronDown
+                  className="size-3 shrink-0 text-muted-foreground"
+                  strokeWidth={1.6}
+                />
+              </>
             )}
-            <ChevronDown
-              className="size-3 shrink-0 text-muted-foreground"
-              strokeWidth={1.6}
-            />
           </button>
         }
       />

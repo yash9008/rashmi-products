@@ -8,6 +8,7 @@ export const NO_STORE_HEADERS = { "cache-control": "no-store" } as const;
 
 const PIN_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const PIN_RATE_LIMIT_MAX_FAILURES = 10;
+const DEFAULT_DEMO_PIN = "0000";
 
 interface RateLimitEntry {
   failures: number;
@@ -22,6 +23,16 @@ function sha256Hex(input: string): string {
 
 function getConfiguredPin(): string {
   return process.env.APP_PIN?.trim() ?? "";
+}
+
+/**
+ * The demo PIN opens a browser-isolated sample ledger. It never grants access
+ * to the live sync/ledger APIs. `APP_DEMO_PIN=0000` is the zero-config default;
+ * setting it to an empty string disables demo unlock.
+ */
+function getConfiguredDemoPin(): string {
+  if (process.env.APP_DEMO_PIN === undefined) return DEFAULT_DEMO_PIN;
+  return process.env.APP_DEMO_PIN.trim();
 }
 
 function getSessionSecret(): string {
@@ -54,17 +65,32 @@ export function isPinRequired(): boolean {
   return getConfiguredPin().length > 0 || isProductionPinMisconfigured();
 }
 
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const aHash = crypto.createHash("sha256").update(a, "utf8").digest();
+  const bHash = crypto.createHash("sha256").update(b, "utf8").digest();
+  return crypto.timingSafeEqual(aHash, bHash);
+}
+
 export function verifyPin(candidatePin: string): boolean {
   const expected = getConfiguredPin();
   if (!expected) return false;
   const candidateTrimmed = candidatePin.trim();
   if (!candidateTrimmed) return false;
-  const expectedBuf = crypto.createHash("sha256").update(expected, "utf8").digest();
-  const candidateBuf = crypto
-    .createHash("sha256")
-    .update(candidateTrimmed, "utf8")
-    .digest();
-  return crypto.timingSafeEqual(expectedBuf, candidateBuf);
+  return timingSafeStringEqual(expected, candidateTrimmed);
+}
+
+export function isDemoPinEnabled(): boolean {
+  return getConfiguredDemoPin().length > 0;
+}
+
+export function verifyDemoPin(candidatePin: string): boolean {
+  const expected = getConfiguredDemoPin();
+  if (!expected) return false;
+  const candidateTrimmed = candidatePin.trim();
+  if (!candidateTrimmed) return false;
+  // A configured live PIN always wins if someone picks the same digits.
+  if (verifyPin(candidateTrimmed)) return false;
+  return timingSafeStringEqual(expected, candidateTrimmed);
 }
 
 export function getClientIp(request: Request): string {
@@ -125,6 +151,8 @@ interface SessionPayload {
   deviceLabel: string;
   pinPrefix: string;
   exp: number;
+  /** Present only on browser-isolated sample-mode sessions. */
+  demo?: true;
 }
 
 function signPayload(payloadB64: string): string {
@@ -134,17 +162,22 @@ function signPayload(payloadB64: string): string {
     .digest("base64url");
 }
 
-export function createSessionToken(deviceLabel: string): {
+export function createSessionToken(
+  deviceLabel: string,
+  opts?: { demo?: boolean }
+): {
   token: string;
   expiresAt: number;
 } {
   const cleanLabel = deviceLabel.trim().slice(0, 64) || "Device";
   const expiresAt = Date.now() + SESSION_MAX_AGE_SEC * 1000;
+  const isDemo = opts?.demo === true;
   const payload: SessionPayload = {
     v: 1,
     deviceLabel: cleanLabel,
     pinPrefix: getPinHashPrefix(),
     exp: expiresAt,
+    ...(isDemo ? { demo: true as const } : {}),
   };
   const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString(
     "base64url"
@@ -159,7 +192,7 @@ export function createSessionToken(deviceLabel: string): {
 export function verifySessionToken(
   token: string
 ):
-  | { valid: true; deviceLabel: string; expiresAt: number }
+  | { valid: true; deviceLabel: string; expiresAt: number; demo: boolean }
   | { valid: false } {
   if (!token || typeof token !== "string") return { valid: false };
   const parts = token.split(".");
@@ -187,10 +220,15 @@ export function verifySessionToken(
     ) {
       return { valid: false };
     }
+    const isDemo = parsed.demo === true;
+    if (isDemo && !isDemoPinEnabled()) {
+      return { valid: false };
+    }
     return {
       valid: true,
       deviceLabel: parsed.deviceLabel,
       expiresAt: parsed.exp,
+      demo: isDemo,
     };
   } catch {
     return { valid: false };
@@ -200,12 +238,13 @@ export function verifySessionToken(
 export async function getRequestSession(request?: Request): Promise<{
   authenticated: boolean;
   deviceLabel: string | null;
+  demo: boolean;
 }> {
   if (!isPinRequired()) {
-    return { authenticated: true, deviceLabel: "Local" };
+    return { authenticated: true, deviceLabel: "Local", demo: false };
   }
   if (isProductionPinMisconfigured()) {
-    return { authenticated: false, deviceLabel: null };
+    return { authenticated: false, deviceLabel: null, demo: false };
   }
 
   const authHeader = request?.headers.get("authorization");
@@ -213,7 +252,11 @@ export async function getRequestSession(request?: Request): Promise<{
     const bearerToken = authHeader.slice(7).trim();
     const verified = verifySessionToken(bearerToken);
     if (verified.valid) {
-      return { authenticated: true, deviceLabel: verified.deviceLabel };
+      return {
+        authenticated: true,
+        deviceLabel: verified.deviceLabel,
+        demo: verified.demo,
+      };
     }
   }
 
@@ -223,14 +266,18 @@ export async function getRequestSession(request?: Request): Promise<{
     if (cookieToken) {
       const verified = verifySessionToken(cookieToken);
       if (verified.valid) {
-        return { authenticated: true, deviceLabel: verified.deviceLabel };
+        return {
+          authenticated: true,
+          deviceLabel: verified.deviceLabel,
+          demo: verified.demo,
+        };
       }
     }
   } catch {
     // Ignore cookie access outside request context (e.g. unit tests)
   }
 
-  return { authenticated: false, deviceLabel: null };
+  return { authenticated: false, deviceLabel: null, demo: false };
 }
 
 export async function requireSyncAuth(
@@ -260,6 +307,18 @@ export async function requireSyncAuth(
       response: Response.json(
         { error: "PIN authentication required" },
         { status: 401, headers: NO_STORE_HEADERS }
+      ),
+    };
+  }
+
+  // Defense in depth: a demo PIN session is intentionally isolated from the
+  // live Supabase/local ledger. Never let it reach sync or ledger writes.
+  if (session.demo) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Demo mode is sample-only — live ledger is untouched" },
+        { status: 403, headers: NO_STORE_HEADERS }
       ),
     };
   }

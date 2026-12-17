@@ -10,6 +10,7 @@ import {
   recordPinFailure,
   SESSION_COOKIE_NAME,
   SESSION_MAX_AGE_SEC,
+  verifyDemoPin,
   verifyPin,
 } from "@/lib/server/auth";
 
@@ -72,7 +73,9 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!verifyPin(candidatePin)) {
+  const isLivePin = verifyPin(candidatePin);
+  const isDemoPin = !isLivePin && verifyDemoPin(candidatePin);
+  if (!isLivePin && !isDemoPin) {
     recordPinFailure(ip);
     return Response.json(
       { error: "Incorrect PIN" },
@@ -81,7 +84,9 @@ export async function POST(request: Request) {
   }
 
   clearPinFailures(ip);
-  const { token, expiresAt } = createSessionToken(deviceLabel);
+  const { token, expiresAt } = createSessionToken(deviceLabel, {
+    demo: isDemoPin,
+  });
 
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
@@ -93,7 +98,7 @@ export async function POST(request: Request) {
   });
 
   return Response.json(
-    { ok: true, token, expiresAt, deviceLabel },
+    { ok: true, token, expiresAt, deviceLabel, demo: isDemoPin },
     { status: 200, headers: NO_STORE_HEADERS }
   );
 }

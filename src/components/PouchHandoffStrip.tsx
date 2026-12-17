@@ -103,7 +103,7 @@ export function PouchHandoffStrip({
             type="button"
             aria-expanded={false}
             onClick={() => setExpanded(true)}
-            className="ml-auto inline-flex min-h-6 items-center px-1 text-[11px] font-medium text-primary hover:underline hover:underline-offset-2"
+            className="ml-auto inline-flex min-h-10 items-center px-2 text-xs font-medium text-primary hover:underline hover:underline-offset-2 sm:min-h-6 sm:px-1 sm:text-[11px]"
           >
             Show
           </button>
@@ -139,7 +139,7 @@ export function PouchHandoffStrip({
               type="button"
               aria-expanded={true}
               onClick={() => setExpanded(false)}
-              className="inline-flex min-h-6 items-center px-1 text-[11px] font-medium text-primary hover:underline hover:underline-offset-2"
+              className="inline-flex min-h-10 items-center px-2 text-xs font-medium text-primary hover:underline hover:underline-offset-2 sm:min-h-6 sm:px-1 sm:text-[11px]"
             >
               Hide
             </button>
@@ -170,7 +170,7 @@ export function PouchHandoffStrip({
                 onSelectPerson(person.profileId);
               }}
               className={cn(
-                "flex w-full min-w-0 items-center gap-2 rounded-lg border px-2 py-1.5 transition-colors sm:w-auto",
+                "flex w-full min-w-0 items-center gap-2 rounded-lg border px-3 py-2 transition-colors sm:w-auto sm:px-2 sm:py-1.5",
                 isActive
                   ? "border-primary bg-primary-soft"
                   : "border-border bg-card hover:border-primary/40"
@@ -236,7 +236,7 @@ export function PouchHandoffStrip({
                     aria-label={`${toggleLabel} — ${person.name}`}
                     onClick={() => onToggleHandedOver(person.profileId)}
                     className={cn(
-                      "inline-flex h-6 shrink-0 items-center justify-center rounded-full border px-2 text-[11px] font-medium whitespace-nowrap transition-colors",
+                      "inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors sm:h-6 sm:px-2 sm:text-[11px] min-[360px]:px-3 min-[360px]:text-[13px]",
                       handedOver
                         ? "border-income/30 bg-income-soft text-income"
                         : "border-border bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"

@@ -9,6 +9,7 @@ import {
   CloudOff,
   DatabaseBackup,
   Download,
+  FlaskConical,
   HandCoins,
   HardDrive,
   Lock,
@@ -46,6 +47,7 @@ export type AppView = "daily" | "udhari" | "statements";
 
 interface SidebarBodyProps {
   activeView: AppView;
+  demoMode?: boolean;
   onChangeView: (view: AppView) => void;
   selectedDate: string;
   todayISO: string;
@@ -98,6 +100,7 @@ const railUtilityClass =
 
 function SidebarBody({
   activeView,
+  demoMode = false,
   onChangeView,
   selectedDate,
   todayISO,
@@ -127,6 +130,18 @@ function SidebarBody({
   >(null);
 
   const syncDisplay = React.useMemo(() => {
+    if (demoMode) {
+      return {
+        label: "Demo · Sample data",
+        icon: (
+          <FlaskConical
+            data-icon="inline-start"
+            strokeWidth={1.6}
+            className="text-amber-400"
+          />
+        ),
+      };
+    }
     if (syncStatus === "syncing") {
       return {
         label: "Syncing…",
@@ -186,7 +201,7 @@ function SidebarBody({
         />
       ),
     };
-  }, [syncStatus, syncBackend, pendingSyncCount]);
+  }, [demoMode, syncStatus, syncBackend, pendingSyncCount]);
 
   const sidebarDayItems = React.useMemo(() => {
     const items: Array<{
@@ -470,12 +485,21 @@ function SidebarBody({
           <PopoverContent align="start" side="top" className="w-60 p-2.5">
             <PopoverHeader className="px-1 pb-1.5">
               <PopoverTitle className="text-xs font-semibold">
-                {syncBackend === "supabase"
-                  ? "Supabase Cloud Sync"
-                  : "Local File Sync"}
+                {demoMode
+                  ? "Demo Mode · Sample Data"
+                  : syncBackend === "supabase"
+                    ? "Supabase Cloud Sync"
+                    : "Local File Sync"}
               </PopoverTitle>
             </PopoverHeader>
             <div className="flex flex-col gap-2 px-1 pb-2 text-xs text-muted-foreground">
+              {demoMode ? (
+                <p className="leading-relaxed">
+                  Sample data stays in this browser only. The live ledger and
+                  database are never touched.
+                </p>
+              ) : (
+                <>
               <div className="flex items-center justify-between">
                 <span>Last synced</span>
                 <span className="num-tabular font-medium text-foreground">
@@ -488,26 +512,30 @@ function SidebarBody({
                   {pendingSyncCount}
                 </span>
               </div>
+                </>
+              )}
             </div>
             <div className="flex flex-col gap-0.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={syncStatus === "syncing"}
-                className="justify-start"
-                onClick={() => {
-                  onManualSync();
-                  setSyncOpen(false);
-                }}
-              >
-                <RefreshCw
-                  data-icon="inline-start"
-                  strokeWidth={1.6}
-                  className={cn(syncStatus === "syncing" && "animate-spin")}
-                />
-                Sync Now
-              </Button>
+              {!demoMode && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={syncStatus === "syncing"}
+                  className="justify-start"
+                  onClick={() => {
+                    onManualSync();
+                    setSyncOpen(false);
+                  }}
+                >
+                  <RefreshCw
+                    data-icon="inline-start"
+                    strokeWidth={1.6}
+                    className={cn(syncStatus === "syncing" && "animate-spin")}
+                  />
+                  Sync Now
+                </Button>
+              )}
               {pinRequired && (
                 <Button
                   type="button"

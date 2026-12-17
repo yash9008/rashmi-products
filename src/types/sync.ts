@@ -217,5 +217,7 @@ export interface AuthSessionResponse {
   pinRequired: boolean;
   authenticated: boolean;
   deviceLabel: string | null;
+  /** True when unlocked with the demo PIN — browser-only sample ledger. */
+  demo?: boolean;
   misconfigured?: boolean;
 }

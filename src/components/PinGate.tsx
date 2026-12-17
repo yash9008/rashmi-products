@@ -154,6 +154,10 @@ export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
             <p className="text-center text-[11px] text-muted-foreground">
               Stays signed in on this device for 90 days.
             </p>
+            <p className="border-t border-border pt-3 text-center text-[11px] text-muted-foreground">
+              Demo mode: enter <span className="font-semibold text-foreground">0000</span>{" "}
+              for sample data — the live ledger is never touched.
+            </p>
           </form>
         )}
       </div>
