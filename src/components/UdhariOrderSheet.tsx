@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarDays, Check, Plus } from "lucide-react";
+import { CalendarDays, Check, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
@@ -33,7 +33,9 @@ import {
 import {
   canEditOrderToAmount,
   computeUdhariOrderAmount,
+  formatOrderQtyLabel,
   getRememberedUnitRate,
+  normalizeCustomerKey,
   normalizeDeliveryCharge,
 } from "@/lib/udhari";
 import {
@@ -242,10 +244,45 @@ export function UdhariOrderSheet({
       .slice(0, 6);
   }, [allCustomerSuggestions, customer]);
 
-  const frequentCustomerChips = React.useMemo(
-    () => allCustomerSuggestions.slice(0, 4),
-    [allCustomerSuggestions]
-  );
+  const frequentCustomerChips = React.useMemo(() => {
+    const recent: string[] = [];
+    const seen = new Set<string>();
+    const sortedOrders = [...allUdhariOrders].sort((a, b) =>
+      `${b.date}T${b.createdAt ?? ""}`.localeCompare(
+        `${a.date}T${a.createdAt ?? ""}`
+      )
+    );
+    for (const order of sortedOrders) {
+      const name = order.customer.trim();
+      const key = normalizeCustomerKey(name);
+      if (!name || !key || seen.has(key)) continue;
+      seen.add(key);
+      recent.push(name);
+      if (recent.length >= 4) break;
+    }
+    for (const name of allCustomerSuggestions) {
+      const key = normalizeCustomerKey(name);
+      if (!name.trim() || !key || seen.has(key)) continue;
+      seen.add(key);
+      recent.push(name);
+      if (recent.length >= 4) break;
+    }
+    return recent;
+  }, [allUdhariOrders, allCustomerSuggestions]);
+
+  const lastCustomerOrder = React.useMemo(() => {
+    const key = normalizeCustomerKey(customer);
+    if (!key || isEditMode) return null;
+    return (
+      [...allUdhariOrders]
+        .filter((o) => normalizeCustomerKey(o.customer) === key)
+        .sort((a, b) =>
+          `${b.date}T${b.createdAt ?? ""}`.localeCompare(
+            `${a.date}T${a.createdAt ?? ""}`
+          )
+        )[0] ?? null
+    );
+  }, [allUdhariOrders, customer, isEditMode]);
 
   // A brand-new Udhari customer is a shop account (`Shop`); an existing Khata
   // follows its saved channel. An explicit tap wins until the name changes.
@@ -323,6 +360,40 @@ export function UdhariOrderSheet({
     setUnit(prod.defaultUnit);
     applyRememberedRate(customer, prod, prod.defaultUnit, qtyRaw);
     qtyRef.current?.focus();
+  };
+
+  const handleRepeatLastOrder = () => {
+    if (!lastCustomerOrder) return;
+    const matched = lastCustomerOrder.productId
+      ? products.find((p) => p.id === lastCustomerOrder.productId)
+      : undefined;
+    const byName = matched
+      ? matched
+      : products.find(
+          (p) =>
+            p.name.trim().toLowerCase() ===
+            lastCustomerOrder.productName.trim().toLowerCase()
+        );
+    setRateManual(true);
+    setDeliveryOpen(false);
+    setDeliveryRaw("");
+    setQtyRaw(String(lastCustomerOrder.quantity));
+    setRateRaw(String(lastCustomerOrder.unitRate));
+    setAmountRaw(String(lastCustomerOrder.amount));
+    if (byName) {
+      setProductId(byName.id);
+      setUnit(
+        byName.allowedUnits.includes(lastCustomerOrder.unit)
+          ? lastCustomerOrder.unit
+          : byName.defaultUnit
+      );
+      setCustomProductName("");
+    } else {
+      setProductId("custom");
+      setCustomProductName(lastCustomerOrder.productName);
+    }
+    setNote(lastCustomerOrder.note ?? "");
+    requestAnimationFrame(() => qtyRef.current?.focus());
   };
 
   const handleSelectUnit = (nextUnit: ProductUnit) => {
@@ -507,13 +578,13 @@ export function UdhariOrderSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:sm:max-w-[440px]"
+        className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[440px]"
       >
         <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
-          <SheetTitle className="text-base font-semibold tracking-[-0.015em] text-foreground">
+          <SheetTitle className="pr-8 text-base font-semibold tracking-[-0.015em] text-foreground">
             {isEditMode ? "Edit Udhari Order" : "New Udhari Order"}
           </SheetTitle>
-          <SheetDescription className="text-xs text-muted-foreground">
+          <SheetDescription className="pr-8 text-xs text-muted-foreground">
             {isEditMode
               ? "Correct this credit order — the Khata updates, cash in hand does not."
               : "Logs credit to customer Khata without changing cash in hand."}
@@ -526,7 +597,7 @@ export function UdhariOrderSheet({
             e.preventDefault();
             commitOrder(false);
           }}
-          className="flex-1 space-y-5 overflow-y-auto bg-card px-5 py-5"
+          className="flex-1 space-y-5 overflow-y-auto bg-card px-4 py-4 sm:px-5 sm:py-5"
         >
           {/* Customer & Date */}
           <div className="space-y-2.5">
@@ -565,7 +636,7 @@ export function UdhariOrderSheet({
                     setCustomerDropdown(true);
                   }}
                   placeholder="Customer or shop..."
-                  className="h-9 bg-card text-[13px]"
+                  className="h-11 bg-card text-base sm:h-9 sm:text-[13px]"
                 />
                 {customerDropdown && filteredCustomerOptions.length > 0 && (
                   <div
@@ -602,7 +673,7 @@ export function UdhariOrderSheet({
                       <Button
                         type="button"
                         variant="outline"
-                        className="h-9 w-full justify-start gap-2 bg-card px-2.5 text-[13px] font-normal text-foreground"
+                        className="h-11 w-full justify-start gap-2 bg-card px-3 text-base font-normal text-foreground sm:h-9 sm:px-2.5 sm:text-[13px]"
                       >
                         <CalendarDays
                           className="size-3.5 text-muted-foreground"
@@ -679,7 +750,7 @@ export function UdhariOrderSheet({
                       type="button"
                       onClick={() => handleSelectCustomer(chip)}
                       className={cn(
-                        "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+                        "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:px-2.5 sm:py-1",
                         active
                           ? "border-primary bg-primary-soft text-primary"
                           : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
@@ -690,6 +761,29 @@ export function UdhariOrderSheet({
                   );
                 })}
               </div>
+            )}
+
+            {lastCustomerOrder && (
+              <button
+                type="button"
+                onClick={handleRepeatLastOrder}
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-dashed border-primary/40 bg-primary-soft/50 px-3 py-2 text-left transition-colors hover:bg-primary-soft"
+              >
+                <span className="flex min-w-0 items-center gap-2 text-xs text-body-ink">
+                  <RotateCcw
+                    className="size-4 shrink-0 text-primary"
+                    strokeWidth={1.7}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    Repeat last: {formatOrderQtyLabel(lastCustomerOrder)} ·{" "}
+                    {lastCustomerOrder.productName}
+                  </span>
+                </span>
+                <span className="num-tabular shrink-0 text-xs font-semibold text-primary">
+                  {formatINR(lastCustomerOrder.amount)}
+                </span>
+              </button>
             )}
           </div>
 
@@ -726,7 +820,7 @@ export function UdhariOrderSheet({
                     type="button"
                     onClick={() => handleSelectProduct(prod)}
                     className={cn(
-                      "relative flex flex-col items-start rounded-lg border px-3 py-2.5 text-left transition-colors",
+                      "relative flex min-h-[68px] flex-col items-start rounded-xl border px-3 py-3 text-left transition-colors sm:min-h-0 sm:rounded-lg sm:px-3 sm:py-2.5",
                       active
                         ? "border-primary bg-primary-soft ring-1 ring-primary/20"
                         : "border-border bg-card hover:border-input hover:bg-surface-warm"
@@ -868,7 +962,7 @@ export function UdhariOrderSheet({
                   value={qtyRaw}
                   onChange={(e) => handleQtyChange(e.target.value)}
                   placeholder="0"
-                  className="num-tabular h-9 bg-card text-right text-sm font-semibold"
+                  className="num-tabular h-11 bg-card text-right text-base font-semibold sm:h-9 sm:text-sm"
                 />
               </div>
 
@@ -892,7 +986,7 @@ export function UdhariOrderSheet({
                     value={rateRaw}
                     onChange={(e) => handleRateChange(e.target.value)}
                     placeholder="0"
-                    className="num-tabular h-9 bg-card pl-6 text-right text-sm"
+                    className="num-tabular h-11 bg-card pl-6 text-right text-base sm:h-9 sm:text-sm"
                   />
                 </div>
               </div>
@@ -917,7 +1011,7 @@ export function UdhariOrderSheet({
                     value={amountRaw}
                     onChange={(e) => handleAmountChange(e.target.value)}
                     placeholder="0"
-                    className="num-tabular h-9 bg-surface-warm pl-6 text-right text-sm font-semibold text-foreground"
+                    className="num-tabular h-11 bg-surface-warm pl-6 text-right text-base font-semibold text-foreground sm:h-9 sm:text-sm"
                   />
                 </div>
               </div>
@@ -932,7 +1026,7 @@ export function UdhariOrderSheet({
                   deliveryOpen ? "udhari-sheet-delivery-wrap" : undefined
                 }
                 className={cn(
-                  "h-8 shrink-0 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                  "h-10 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2.5",
                   deliveryOpen
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
@@ -986,7 +1080,7 @@ export function UdhariOrderSheet({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Morning delivery, crate details..."
-              className="h-9 bg-card text-xs"
+              className="h-11 bg-card text-base sm:h-9 sm:text-xs"
             />
           </div>
           {/* Live Order Summary Preview — calm borderless surface */}
@@ -1010,14 +1104,14 @@ export function UdhariOrderSheet({
           </div>
         </form>
 
-        <SheetFooter className="flex-row items-center justify-end gap-2 border-t border-border bg-surface-warm px-5 py-3.5">
+        <SheetFooter className="flex-row items-center justify-end gap-2 border-t border-border bg-surface-warm px-4 py-3 sm:px-5 sm:py-3.5">
           {!isEditMode && (
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => commitOrder(true)}
-              className="h-9 px-3 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground"
+              className="h-11 flex-1 px-3 text-[13px] font-medium text-body-ink hover:bg-muted hover:text-foreground sm:h-9 sm:flex-none sm:text-xs"
             >
               Save &amp; Add Another
             </Button>
@@ -1026,7 +1120,7 @@ export function UdhariOrderSheet({
             type="submit"
             form="udhari-order-form"
             size="sm"
-            className="h-9 px-4 text-xs font-medium"
+            className="h-11 flex-1 px-4 text-[13px] font-semibold sm:h-9 sm:flex-none sm:text-xs"
           >
             <Check data-icon="inline-start" />
             <span>{isEditMode ? "Save Changes" : "Save Order"}</span>

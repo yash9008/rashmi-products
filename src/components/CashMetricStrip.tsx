@@ -428,31 +428,91 @@ export function CashMetricStrip({
         )}
       </div>
 
-      {/* Compact two-tier KPI cards below lg (640–1023px tablets stay readable) */}
+      {/* Compact phone summary — one card keeps the composer close to the
+          fold while preserving the cash-box hero + three P&L figures. */}
       <div className="mt-2.5 flex flex-col gap-2 lg:hidden">
-        {/* Hero: the physical pouch — closing cash and exactly what to add. */}
-        <div className={cn(metricCardClass, "relative overflow-hidden px-3.5 py-3")}>
+        <div className={cn(metricCardClass, "relative overflow-hidden px-3.5 py-2.5")}>
           <AccentBar tone="primary" />
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span className={metricLabelClass}>Closing cash</span>
-            {/* In a shortfall the drawer is negative; a green pouch pill beside
-                a red closing figure reads as a contradiction. The footer's
-                `Drawer shortfall` line describes the state instead. */}
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className={metricLabelClass}>Closing cash</span>
+              <CurrencyAmount
+                value={summary.closingCash}
+                variant="hero"
+                className={cn(
+                  "mt-0.5 block text-[28px] leading-none font-semibold tracking-[-0.025em]",
+                  closingTone
+                )}
+              />
+            </div>
             {!summary.hasCashShortfall && (
               <CashForBoxPill value={summary.cashDayNet} />
             )}
           </div>
-          <CurrencyAmount
-            value={summary.closingCash}
-            variant="hero"
-            className={cn(
-              "mt-1 text-[30px] leading-tight font-semibold tracking-[-0.025em]",
-              closingTone
-            )}
-          />
+
+          <div className="mt-2 grid grid-cols-3 gap-2 border-t border-border pt-2">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                Income
+              </span>
+              <CurrencyAmount
+                value={summary.totalIncome}
+                className={cn(
+                  "text-sm font-semibold",
+                  summary.totalIncome > 0
+                    ? "text-income"
+                    : "text-muted-foreground"
+                )}
+              />
+              <ModeSplitLines
+                cash={summary.cashIncome}
+                upi={summary.upiIncome}
+                emptyLabel="No income"
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                Expenses
+              </span>
+              <CurrencyAmount
+                value={summary.totalExpenses}
+                className={cn(
+                  "text-sm font-semibold",
+                  summary.totalExpenses > 0
+                    ? "text-expense"
+                    : "text-muted-foreground"
+                )}
+              />
+              <ModeSplitLines
+                cash={summary.cashExpenses}
+                upi={summary.upiExpenses}
+                emptyLabel="No expenses"
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                Day net
+              </span>
+              <span
+                className={cn(
+                  "inline-flex min-w-0 items-center gap-0.5 text-sm font-semibold",
+                  summary.dayNet < 0 ? "text-expense" : "text-foreground"
+                )}
+              >
+                <FlowArrow value={summary.dayNet} className="size-3 shrink-0" />
+                <CurrencyAmount value={summary.dayNet} signed />
+              </span>
+              <ModeNetLines
+                cashNet={cashNet}
+                upiNet={upiNet}
+                hasCash={hasCashActivity}
+                hasUpi={hasUpiActivity}
+              />
+            </div>
+          </div>
 
           {summary.hasCashShortfall ? (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border pt-1.5 text-xs">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-border pt-1 text-xs">
               <span className="font-medium whitespace-nowrap text-expense">
                 Drawer shortfall
               </span>
@@ -474,7 +534,7 @@ export function CashMetricStrip({
               </button>
             </div>
           ) : (
-            <div className="mt-1 flex flex-col gap-1 border-t border-border pt-1.5 text-xs">
+            <div className="mt-1.5 flex flex-col gap-0.5 border-t border-border pt-1 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                   <button
@@ -510,76 +570,6 @@ export function CashMetricStrip({
         </div>
 
         {!isLgUp && pouchHandoff}
-
-        <div className="grid grid-cols-3 gap-2">
-          <div
-            className={cn(
-              metricCardClass,
-              "flex min-w-0 flex-col gap-1 p-2.5"
-            )}
-          >
-            <span className={metricLabelClass}>Income</span>
-            <CurrencyAmount
-              value={summary.totalIncome}
-              className={cn(
-                "text-[15px] font-semibold",
-                summary.totalIncome > 0 ? "text-income" : "text-muted-foreground"
-              )}
-            />
-            <ModeSplitLines
-              cash={summary.cashIncome}
-              upi={summary.upiIncome}
-              emptyLabel="No income"
-            />
-          </div>
-
-          <div
-            className={cn(
-              metricCardClass,
-              "flex min-w-0 flex-col gap-1 p-2.5"
-            )}
-          >
-            <span className={metricLabelClass}>Expenses</span>
-            <CurrencyAmount
-              value={summary.totalExpenses}
-              className={cn(
-                "text-[15px] font-semibold",
-                summary.totalExpenses > 0
-                  ? "text-expense"
-                  : "text-muted-foreground"
-              )}
-            />
-            <ModeSplitLines
-              cash={summary.cashExpenses}
-              upi={summary.upiExpenses}
-              emptyLabel="No expenses"
-            />
-          </div>
-
-          <div
-            className={cn(
-              metricCardClass,
-              "flex min-w-0 flex-col gap-1 p-2.5"
-            )}
-          >
-            <span className={metricLabelClass}>Day net</span>
-            <span
-              className={cn(
-                "inline-flex min-w-0 items-center gap-0.5 text-[15px] font-semibold",
-                summary.dayNet < 0 ? "text-expense" : "text-foreground"
-              )}
-            >
-              <FlowArrow value={summary.dayNet} className="size-3 shrink-0" />
-              <CurrencyAmount value={summary.dayNet} signed />
-            </span>
-            <ModeNetLines
-              cashNet={cashNet}
-              upiNet={upiNet}
-              hasCash={hasCashActivity}
-              hasUpi={hasUpiActivity}
-            />
-          </div>
-        </div>
       </div>
 
       {/* Desktop KPI Summary Cards — one hero cash box + three P&L cards. */}

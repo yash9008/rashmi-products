@@ -3,10 +3,12 @@
 import * as React from "react";
 import {
   Check,
+  ChevronDown,
   ChevronRight,
   Package,
   Pencil,
   Plus,
+  RotateCcw,
   StickyNote,
   Trash2,
   X,
@@ -338,6 +340,51 @@ function computeDraftLineAmount(quantity: number, unitRate: number): number {
   return Math.round((qtyMilli * ratePaise) / 1000) / 100;
 }
 
+function findLastSaleItemsForParty(
+  party: string,
+  allDays?: Record<string, DayRecord>,
+  allUdhariOrders?: UdhariOrder[]
+): SaleLineItem[] {
+  const key = party.trim().toLowerCase();
+  if (!key) return [];
+  let bestTs = "";
+  let bestItems: SaleLineItem[] = [];
+  for (const day of Object.values(allDays ?? {})) {
+    for (const entry of day.entries) {
+      if (entry.type !== "income" || !entry.items?.length) continue;
+      if (entry.party.trim().toLowerCase() !== key) continue;
+      const timePart = entry.createdAt?.slice(11) ?? "00:00:00.000Z";
+      const ts = `${day.date}T${timePart}`;
+      if (ts >= bestTs) {
+        bestTs = ts;
+        bestItems = entry.items;
+      }
+    }
+  }
+  for (const order of allUdhariOrders ?? []) {
+    if (order.customer.trim().toLowerCase() !== key) continue;
+    const timePart = order.createdAt?.slice(11) ?? "00:00:00.000Z";
+    const ts = `${order.date}T${timePart}`;
+    if (ts >= bestTs) {
+      bestTs = ts;
+      bestItems = [
+        {
+          productId: order.productId,
+          productName: order.productName,
+          quantity: order.quantity,
+          unit: order.unit,
+          ...(order.piecesPerPacket
+            ? { piecesPerPacket: order.piecesPerPacket }
+            : {}),
+          unitRate: order.unitRate,
+          amount: computeDraftLineAmount(order.quantity, order.unitRate),
+        },
+      ];
+    }
+  }
+  return bestItems;
+}
+
 function findProductForItem(
   item: SaleLineItem,
   products: ProductItem[]
@@ -391,6 +438,10 @@ interface SaleItemsStripProps {
   onItemsChange: (items: SaleLineItem[]) => void;
   onOpenShopRates?: (party?: string) => void;
   onEnter?: (items?: SaleLineItem[]) => void;
+  /** Focus the first product's quantity when the strip opens from party pick. */
+  autoFocusFirstQty?: boolean;
+  /** Mobile composer already renders its own Items summary above the strip. */
+  hideHeaderOnMobile?: boolean;
   /** Manual amount override in the composer: rendered inside the strip footer. */
   overrideSummary?: {
     itemsTotal: number;
@@ -409,8 +460,16 @@ function SaleItemsStrip({
   onItemsChange,
   onOpenShopRates,
   onEnter,
+  autoFocusFirstQty = false,
+  hideHeaderOnMobile = false,
   overrideSummary,
 }: SaleItemsStripProps) {
+  const firstQtyRef = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    if (autoFocusFirstQty) {
+      firstQtyRef.current?.focus();
+    }
+  }, [autoFocusFirstQty]);
   const initialSeed = React.useMemo(
     () => buildInitialItemDraft(initialItems, products),
     // Seed only on mount; edits flow outward through `onItemsChange`.
@@ -427,6 +486,11 @@ function SaleItemsStrip({
     () => new Set()
   );
   const [moreOpen, setMoreOpen] = React.useState(false);
+
+  const lastOrderItems = React.useMemo(
+    () => findLastSaleItemsForParty(party, allDays, allUdhariOrders),
+    [party, allDays, allUdhariOrders]
+  );
 
   const { daily, extras } = React.useMemo(
     () => partitionDailyProducts(products),
@@ -577,6 +641,36 @@ function SaleItemsStrip({
     });
   };
 
+  const applyLastOrder = () => {
+    if (lastOrderItems.length === 0) return;
+    const nextDraft: Record<string, ComposeItemDraft> = {};
+    const nextUnmatched: SaleLineItem[] = [];
+    const nextExtraIds = new Set<string>();
+    for (const item of lastOrderItems) {
+      const product = findProductForItem(item, products);
+      if (!product || nextDraft[product.id]) {
+        if (!product) nextUnmatched.push(item);
+        continue;
+      }
+      const unit = product.allowedUnits.includes(item.unit)
+        ? item.unit
+        : product.defaultUnit;
+      nextDraft[product.id] = {
+        qty: String(item.quantity),
+        unit,
+        rateManual: true,
+        rate: String(item.unitRate),
+      };
+      if (extras.some((p) => p.id === product.id)) {
+        nextExtraIds.add(product.id);
+      }
+    }
+    setDraft(nextDraft);
+    setUnmatched(nextUnmatched);
+    setExtraIds(nextExtraIds);
+    setMoreOpen(nextExtraIds.size > 0);
+  };
+
   const clearItems = () => {
     setDraft({});
     setUnmatched([]);
@@ -609,7 +703,12 @@ function SaleItemsStrip({
 
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-2.5 py-1.5 sm:px-3">
+      <div
+        className={cn(
+          "items-center justify-between gap-2 border-b border-border bg-surface-warm px-2.5 py-1.5 sm:flex sm:px-3",
+          hideHeaderOnMobile ? "hidden" : "flex"
+        )}
+      >
         <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
           Products
         </span>
@@ -622,6 +721,28 @@ function SaleItemsStrip({
         </button>
       </div>
 
+      {lastOrderItems.length > 0 && (
+        <button
+          type="button"
+          onClick={applyLastOrder}
+          className="flex min-h-10 w-full items-center justify-between gap-2 border-b border-border bg-primary-soft/40 px-3 py-2 text-left transition-colors hover:bg-primary-soft/70"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+            <RotateCcw
+              className="size-3.5 shrink-0 text-primary"
+              strokeWidth={1.7}
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              Last for {party.trim()}: {formatSaleLineItemSummary(lastOrderItems)}
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full border border-primary/30 bg-card px-2.5 py-1 text-[10px] font-semibold text-primary">
+            Repeat
+          </span>
+        </button>
+      )}
+
       <div className="hidden grid-cols-[minmax(0,1fr)_auto_68px_84px_76px] items-center gap-2 border-b border-border/70 bg-surface-warm/50 px-3 py-1.5 text-[10px] font-medium tracking-[0.04em] text-muted-foreground uppercase sm:grid">
         <span>Product</span>
         <span className="w-[72px]">Unit</span>
@@ -631,7 +752,7 @@ function SaleItemsStrip({
       </div>
 
       <ul className="divide-y divide-border">
-        {shownProducts.map((product) => {
+        {shownProducts.map((product, productIndex) => {
           const d = draft[product.id];
           const unit =
             d?.unit && product.allowedUnits.includes(d.unit)
@@ -751,6 +872,11 @@ function SaleItemsStrip({
 
                 <div className="flex h-11 min-w-0 flex-1 items-center overflow-hidden rounded-lg border border-input bg-card transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 sm:contents">
                   <input
+                    ref={
+                      productIndex === 0 && autoFocusFirstQty
+                        ? firstQtyRef
+                        : undefined
+                    }
                     type="number"
                     inputMode="decimal"
                     min="0"
@@ -1002,7 +1128,11 @@ function QuickAddComposer({
   const [note, setNote] = React.useState("");
   const [showNote, setShowNote] = React.useState(false);
   const [amountRaw, setAmountRaw] = React.useState("");
-  const [mode, setMode] = React.useState<PaymentMode>(fixedMode ?? "cash");
+  // `null` = follow the party default (Cash for shops / counter). A manual
+  // tap on Cash|UPI overrides only this entry; picking another party resets it.
+  const [modeOverride, setModeOverride] = React.useState<PaymentMode | null>(
+    null
+  );
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [amountError, setAmountError] = React.useState(false);
@@ -1088,7 +1218,7 @@ function QuickAddComposer({
     React.useState<CustomerChannel | null>(null);
 
   const amountInputRef = React.useRef<HTMLInputElement>(null);
-  const activeMode = fixedMode ?? mode;
+  const activeMode = fixedMode ?? modeOverride ?? "cash";
 
   const resolvedChannel: CustomerChannel = isIncome
     ? resolvePartyChannel(party, partyChannels, udhariPartyKeys)
@@ -1111,12 +1241,17 @@ function QuickAddComposer({
 
   const selectSuggestion = (value: string) => {
     setParty(value);
-    // The toggle belongs to the name it was tapped for: picking a different
-    // party re-derives the channel instead of reclassifying the new one.
+    // The toggles belong to the name they were tapped for: picking a different
+    // party re-derives Shop/Direct + Cash instead of carrying the old override.
     setChannelOverride(null);
+    setModeOverride(null);
     setActiveIndex(0);
     setDropdownOpen(false);
-    amountInputRef.current?.focus();
+    if (showItemsControl) {
+      if (!itemsOpen) setItemsOpen(true);
+    } else {
+      amountInputRef.current?.focus();
+    }
   };
 
   const commit = (itemsOverride?: SaleLineItem[]) => {
@@ -1137,13 +1272,6 @@ function QuickAddComposer({
       ? currentItemsTotal
       : Number(amountRaw.replace(/,/g, "").trim());
     const rounded = Math.round(parsed * 100) / 100;
-    // Validate the rounded value: a sub-paisa amount would persist as ₹0,
-    // which the server rejects (400 on the whole outbox batch).
-    if (!Number.isFinite(parsed) || rounded < 0.01) {
-      setAmountError(true);
-      amountInputRef.current?.focus();
-      return;
-    }
     // Every new entry names its party — a blank row is no longer a "walk-in"
     // by accident, it is an unattributable entry. Historical unnamed rows keep
     // their Walk-in labels; only new writes are gated.
@@ -1157,10 +1285,35 @@ function QuickAddComposer({
       partyInputRef.current?.focus();
       return;
     }
+    // Product items are mandatory on fresh income entries so the ledger always
+    // records what the money was received for.
+    if (showItemsControl && currentItems.length === 0) {
+      toast.error("Add at least one product", {
+        description: "Choose the products delivered for this income entry.",
+      });
+      setItemsOpen(true);
+      return;
+    }
+    if (
+      showItemsControl &&
+      currentItems.length > 0 &&
+      currentItemsTotal < 0.01
+    ) {
+      toast.error("Enter an item rate", {
+        description: "Add quantity and rate for at least one product.",
+      });
+      setItemsOpen(true);
+      return;
+    }
+    // Validate the rounded value: a sub-paisa amount would persist as ₹0,
+    // which the server rejects (400 on the whole outbox batch).
+    if (!Number.isFinite(parsed) || rounded < 0.01) {
+      setAmountError(true);
+      amountInputRef.current?.focus();
+      return;
+    }
     const entryItems =
-      showItemsControl && itemsOpen && currentItems.length > 0
-        ? currentItems
-        : undefined;
+      showItemsControl && currentItems.length > 0 ? currentItems : undefined;
     onAddEntry({
       type,
       party: trimmedParty,
@@ -1175,7 +1328,7 @@ function QuickAddComposer({
     setNote("");
     setShowNote(false);
     setAmountRaw("");
-    setMode(fixedMode ?? "cash");
+    setModeOverride(null);
     setAmountError(false);
     setChannelOverride(null);
     setHandledByOverride(null);
@@ -1267,6 +1420,8 @@ function QuickAddComposer({
         onItemsChange={handleComposerItemsChange}
         onOpenShopRates={onOpenShopRates}
         onEnter={(items) => commit(items)}
+        autoFocusFirstQty
+        hideHeaderOnMobile={!isSmUp}
         overrideSummary={
           amountOverrideDiffers
             ? {
@@ -1320,7 +1475,13 @@ function QuickAddComposer({
                     ref={partyInputRef}
                     value={party}
                     onFocus={() => setDropdownOpen(true)}
-                    onBlur={() => setTimeout(() => setDropdownOpen(false), 120)}
+                    onBlur={(e) => {
+                      const value = e.target.value.trim();
+                      setTimeout(() => setDropdownOpen(false), 120);
+                      if (showItemsControl && value.length > 0) {
+                        setItemsOpen(true);
+                      }
+                    }}
                     onChange={(e) => {
                       const next = e.target.value;
                       if (
@@ -1328,6 +1489,7 @@ function QuickAddComposer({
                         party.trim().toLowerCase()
                       ) {
                         setChannelOverride(null);
+                        setModeOverride(null);
                       }
                       setParty(next);
                       setActiveIndex(0);
@@ -1371,12 +1533,17 @@ function QuickAddComposer({
                       }
                       if (e.key === "Enter") {
                         e.preventDefault();
-                        amountInputRef.current?.focus();
+                        if (showItemsControl) {
+                          if (!itemsOpen) setItemsOpen(true);
+                          else amountInputRef.current?.focus();
+                        } else {
+                          amountInputRef.current?.focus();
+                        }
                       }
                     }}
                     placeholder={partyPlaceholder}
                     aria-label={isIncome ? "Income party name" : "Expense label"}
-                    className="h-full w-full min-w-0 bg-transparent px-3 text-base text-foreground outline-none placeholder:text-muted-foreground"
+                    className="h-full w-full min-w-0 bg-transparent px-3 pr-8 text-base text-foreground outline-none placeholder:text-muted-foreground"
                   />
 
                   {dropdownOpen && filteredSuggestions.length > 0 && (
@@ -1408,6 +1575,28 @@ function QuickAddComposer({
                         </button>
                       ))}
                     </div>
+                  )}
+                  {party && (
+                    <button
+                      type="button"
+                      aria-label="Clear party"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setParty("");
+                        setChannelOverride(null);
+                        setModeOverride(null);
+                        setItemsOpen(false);
+                        setComposerItems([]);
+                        setAutoSumPaused(false);
+                        setAmountRaw("");
+                        setAmountError(false);
+                        setDropdownOpen(false);
+                        partyInputRef.current?.focus();
+                      }}
+                      className="absolute top-1/2 right-1 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    >
+                      <X className="size-4" strokeWidth={1.6} />
+                    </button>
                   )}
                 </div>
 
@@ -1463,18 +1652,20 @@ function QuickAddComposer({
               </div>
             </div>
 
-            {quickPickOptions.length > 0 && fixedMode !== "upi" && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {quickPickChips}
-              </div>
-            )}
+            {quickPickOptions.length > 0 &&
+              fixedMode !== "upi" &&
+              !party.trim() && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {quickPickChips}
+                </div>
+              )}
 
             {(!fixedMode || isIncome) && (
               <div className="flex items-center gap-2">
                 {!fixedMode && (
                   <PaymentModeToggle
-                    mode={mode}
-                    onChange={setMode}
+                    mode={activeMode}
+                    onChange={setModeOverride}
                     className="min-w-0 flex-1 rounded-xl p-1"
                     itemClassName="h-10 min-w-0 flex-1 rounded-[9px] px-3 text-[13px] font-medium"
                   />
@@ -1499,57 +1690,89 @@ function QuickAddComposer({
                 </p>
               )}
 
+            {/* Items is the main income input: pick a party above, add the
+                products delivered here, and the ₹ amount fills itself. */}
+            {showItemsControl && (
+              <button
+                type="button"
+                aria-expanded={itemsOpen}
+                onClick={toggleItemsStrip}
+                className={cn(
+                  "flex min-h-[52px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors",
+                  itemsOpen || composerItems.length > 0 || party.trim()
+                    ? "border-primary/35 bg-primary-soft/60 dark:bg-primary-soft/40"
+                    : "border-input bg-card"
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className={cn(
+                      "flex size-8 shrink-0 items-center justify-center rounded-lg",
+                      composerItems.length > 0
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-primary/10 text-primary"
+                    )}
+                  >
+                    <Package className="size-4" strokeWidth={1.8} />
+                  </span>
+                  <span className="flex min-w-0 flex-col leading-tight">
+                    <span className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+                      Items
+                      {composerItems.length === 0 && (
+                        <span className="rounded-full bg-muted px-1.5 py-px text-[9px] font-medium tracking-wide text-muted-foreground uppercase">
+                          Required
+                        </span>
+                      )}
+                    </span>
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      {composerItems.length > 0
+                        ? `${composerItems.length} ${
+                            composerItems.length === 1 ? "item" : "items"
+                          } · ${formatINR(composerItemsTotal)}`
+                        : party.trim()
+                          ? `Choose products for ${party.trim()}`
+                          : "Pick a party, add items"}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                  {itemsOpen
+                    ? "Hide"
+                    : composerItems.length > 0
+                      ? "Edit"
+                      : "Add"}
+                  <ChevronDown
+                    className={cn(
+                      "size-3.5 transition-transform",
+                      itemsOpen && "rotate-180"
+                    )}
+                    strokeWidth={1.8}
+                  />
+                </span>
+              </button>
+            )}
+
+            {itemsStrip}
+
             <div
               className={cn(
                 "grid gap-2",
-                showItemsControl && hasUdhariTrigger
-                  ? "grid-cols-2 min-[380px]:grid-cols-4"
-                  : hasUdhariTrigger || showItemsControl
-                    ? "grid-cols-2 min-[380px]:grid-cols-3"
-                    : "grid-cols-2"
+                hasUdhariTrigger
+                  ? "grid-cols-2 min-[380px]:grid-cols-3"
+                  : "grid-cols-2"
               )}
             >
               <ByProfilePill
                 valueId={effectiveHandledBy}
                 onChange={setHandledByOverride}
                 touch
-                className={
-                  showItemsControl && hasUdhariTrigger
-                    ? "px-2 text-xs"
-                    : undefined
-                }
               />
-              {showItemsControl && (
-                <button
-                  type="button"
-                  aria-pressed={itemsOpen}
-                  onClick={toggleItemsStrip}
-                  className={cn(
-                    "inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-[13px] font-medium transition-colors",
-                    showItemsControl &&
-                      hasUdhariTrigger &&
-                      "px-1.5 text-xs",
-                    itemsOpen || composerItems.length > 0
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
-                  )}
-                >
-                  <Package className="size-4 shrink-0" strokeWidth={1.6} />
-                  <span className="truncate">
-                    {composerItems.length > 0
-                      ? `Items (${composerItems.length})`
-                      : "Items"}
-                  </span>
-                </button>
-              )}
               <button
                 type="button"
                 aria-pressed={showNote}
                 onClick={() => setShowNote((prev) => !prev)}
                 className={cn(
                   "inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-[13px] font-medium transition-colors",
-                  showItemsControl && "max-[379px]:col-span-2",
-                  showItemsControl && hasUdhariTrigger && "px-1.5 text-xs",
                   showNote
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
@@ -1566,18 +1789,13 @@ function QuickAddComposer({
                   onClick={() =>
                     onOpenUdhariDrawer(party.trim() || undefined)
                   }
-                  className={cn(
-                    "col-span-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-udhari/35 bg-udhari-soft px-2 text-[13px] font-medium text-udhari transition-colors hover:bg-udhari/15 min-[380px]:col-span-1",
-                    showItemsControl && hasUdhariTrigger && "px-1.5 text-xs"
-                  )}
+                  className="col-span-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-udhari/35 bg-udhari-soft px-2 text-[13px] font-medium text-udhari transition-colors hover:bg-udhari/15 min-[380px]:col-span-1"
                 >
                   <Plus className="size-4 shrink-0" strokeWidth={1.9} />
                   <span className="truncate">Udhari</span>
                 </button>
               )}
             </div>
-
-            {itemsStrip}
 
             {showNote && (
               <Input
@@ -1652,7 +1870,13 @@ function QuickAddComposer({
               ref={partyInputRef}
               value={party}
               onFocus={() => setDropdownOpen(true)}
-              onBlur={() => setTimeout(() => setDropdownOpen(false), 120)}
+              onBlur={(e) => {
+                const value = e.target.value.trim();
+                setTimeout(() => setDropdownOpen(false), 120);
+                if (showItemsControl && value.length > 0) {
+                  setItemsOpen(true);
+                }
+              }}
               onChange={(e) => {
                 const next = e.target.value;
                 // Free-typed edits are party changes too: a tap must never
@@ -1661,6 +1885,7 @@ function QuickAddComposer({
                   next.trim().toLowerCase() !== party.trim().toLowerCase()
                 ) {
                   setChannelOverride(null);
+                  setModeOverride(null);
                 }
                 setParty(next);
                 setActiveIndex(0);
@@ -1706,7 +1931,12 @@ function QuickAddComposer({
                 }
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  amountInputRef.current?.focus();
+                  if (showItemsControl) {
+                    if (!itemsOpen) setItemsOpen(true);
+                    else amountInputRef.current?.focus();
+                  } else {
+                    amountInputRef.current?.focus();
+                  }
                 }
               }}
               placeholder={partyPlaceholder}
@@ -1827,7 +2057,12 @@ function QuickAddComposer({
             mobile composer is untouched. */}
         <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:@max-[420px]:min-h-[56.5px] lg:@max-[420px]:items-start">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-            {!fixedMode && <PaymentModeToggle mode={mode} onChange={setMode} />}
+            {!fixedMode && (
+              <PaymentModeToggle
+                mode={activeMode}
+                onChange={setModeOverride}
+              />
+            )}
             {!fixedMode && isIncome && (
               <span aria-hidden="true" className="h-4 w-px bg-border" />
             )}
@@ -2613,7 +2848,7 @@ export function LedgerWorkspace({
               <span
                 title={entry.party || undefined}
                 className={cn(
-                  "truncate",
+                  "line-clamp-2 break-words sm:line-clamp-1 sm:truncate",
                   entry.party
                     ? "font-normal text-foreground"
                     : "italic font-normal text-muted-foreground"
@@ -2645,7 +2880,7 @@ export function LedgerWorkspace({
                     strokeWidth={1.6}
                     aria-hidden="true"
                   />
-                  <span className="num-tabular min-w-0 truncate">
+                  <span className="num-tabular line-clamp-2 min-w-0 break-words sm:line-clamp-1 sm:truncate">
                     {formatSaleLineItemSummary(entry.items)}
                   </span>
                 </span>
@@ -2803,7 +3038,7 @@ export function LedgerWorkspace({
                       ? "Enter a walk-in GPay amount or party above."
                       : "Enter an online expense label and amount above."
                     : isIncome
-                      ? "Pick a shop above or enter an amount directly."
+                      ? "Pick a shop above, add the items delivered, then press Add."
                       : "Enter a label and amount above."}
               </p>
             </div>
@@ -3100,7 +3335,7 @@ export function LedgerWorkspace({
                     strokeWidth={1.6}
                     aria-hidden="true"
                   />
-                  <span className="num-tabular min-w-0 truncate">
+                  <span className="num-tabular line-clamp-2 min-w-0 break-words sm:line-clamp-1 sm:truncate">
                     {formatSaleLineItemSummary(entry.items)}
                   </span>
                 </span>
