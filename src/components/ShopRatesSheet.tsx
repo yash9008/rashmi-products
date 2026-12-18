@@ -374,7 +374,7 @@ export function ShopRatesSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:sm:max-w-[460px]"
+        className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[460px]"
       >
         <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
           <SheetTitle className="text-base font-semibold tracking-[-0.015em] text-foreground">
