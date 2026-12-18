@@ -2924,7 +2924,7 @@ export default function DailyCashTallyPage() {
         onOpenShopRates={() => openShopRates()}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col pb-24 md:pb-0 lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible print:pb-0">
+      <div className="pb-mobile-nav flex min-w-0 flex-1 flex-col lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible print:pb-0">
         <TopBar
           activeView={activeView}
           demoMode={demoMode}

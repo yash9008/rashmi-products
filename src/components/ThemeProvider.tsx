@@ -7,6 +7,8 @@ export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "rashmi-theme";
 const THEME_EVENT = "rashmi-theme-change";
+const THEME_COLOR_LIGHT = "#f4f6f9";
+const THEME_COLOR_DARK = "#0f141d";
 
 interface ThemeContextValue {
   theme: Theme;
@@ -61,6 +63,24 @@ function applyTheme(theme: Theme) {
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
+
+  // Keep every <meta name="theme-color"> (the server emits light/dark media
+  // variants) in sync with the active theme so iOS standalone status bar
+  // updates immediately when toggling Light/Dark.
+  const color = theme === "dark" ? THEME_COLOR_DARK : THEME_COLOR_LIGHT;
+  const themeColorMetas = document.querySelectorAll<HTMLMetaElement>(
+    'meta[name="theme-color"]'
+  );
+  if (themeColorMetas.length > 0) {
+    themeColorMetas.forEach((meta) => {
+      meta.setAttribute("content", color);
+    });
+  } else {
+    const meta = document.createElement("meta");
+    meta.setAttribute("name", "theme-color");
+    meta.setAttribute("content", color);
+    document.head.appendChild(meta);
+  }
 }
 
 function subscribe(onStoreChange: () => void) {

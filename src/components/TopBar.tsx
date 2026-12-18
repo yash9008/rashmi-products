@@ -434,7 +434,7 @@ export function TopBar({
   );
 
   return (
-    <header className="no-print sticky top-0 z-20 w-full border-b border-border bg-card dark:bg-surface-warm">
+    <header className="no-print pt-safe sticky top-0 z-20 w-full border-b border-border bg-card dark:bg-surface-warm">
       <div className="flex h-14 w-full items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           {/* Mobile menu button — sync dot shown ONLY on cloud error/offline */}

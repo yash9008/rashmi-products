@@ -248,6 +248,73 @@
   line-height: 1.25;
 }
 
+/* iOS standalone / notch-safe layout. Scoped to screen so print geometry stays
+   untouched; env() is 0 in normal desktop browsers. */
+@media screen {
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Mobile workspace scroll area clears the fixed bottom tab bar plus the
+     iPhone home indicator. At md the tab bar is gone, so only the inset stays;
+     desktop (lg) returns to zero. */
+  .pb-mobile-nav {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (min-width: 768px) {
+    .pb-mobile-nav {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .pb-mobile-nav {
+      padding-bottom: 0;
+    }
+  }
+
+  /* Edge-docked sheets/drawers sit under the status bar / home indicator on
+     iPhone standalone; pad their container so headers and footer actions stay
+     clear of both. */
+  [data-slot="sheet-content"][data-side="left"],
+  [data-slot="sheet-content"][data-side="right"] {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  [data-slot="sheet-content"][data-side="bottom"] {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  [data-slot="sheet-content"][data-side="top"] {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+}
+
+/* Installed PWA polish: stop rubber-band bounce behind the fixed workspace
+   chrome and suppress the grey tap flash on touch controls. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  a,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
 @media print {
   @page {
     size: A4;
