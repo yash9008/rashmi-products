@@ -72,7 +72,7 @@ function modeSplitLabel(cash: number, upi: number, emptyLabel: string): string {
  */
 function SplitStack({ cash, upi }: { cash: string; upi: string }) {
   return (
-    <span className="num-tabular flex flex-col gap-0.5 text-[10px] leading-tight text-muted-foreground">
+    <span className="num-tabular flex flex-col gap-0.5 text-[11px] leading-tight text-muted-foreground">
       <span className="tracking-[-0.01em] whitespace-nowrap">{cash}</span>
       {/*
        * JSX drops the newline between the two stacked spans, so their text ran
@@ -145,7 +145,7 @@ function ModeSplitLines({
   emptyLabel: string;
 }) {
   const className =
-    "num-tabular flex flex-col gap-0.5 text-[10px] leading-tight text-muted-foreground";
+    "num-tabular flex flex-col gap-0.5 text-[11px] leading-tight text-muted-foreground";
   if (cash <= 0 && upi <= 0) {
     return <span className={className}>{emptyLabel}</span>;
   }
@@ -196,7 +196,7 @@ function ModeNetLines({
 }) {
   if (!hasCash || !hasUpi) {
     const className =
-      "num-tabular flex flex-col gap-0.5 text-[10px] leading-tight text-muted-foreground";
+      "num-tabular flex flex-col gap-0.5 text-[11px] leading-tight text-muted-foreground";
     return (
       <span className={className}>
         {dayNetSplitLabel(cashNet, upiNet, hasCash, hasUpi)}
@@ -288,11 +288,11 @@ function CashForBoxPill({
         className
       )}
     >
-      <span className="text-[9px] leading-none font-semibold tracking-wider uppercase">
+      <span className="text-[10px] leading-none font-semibold tracking-wider uppercase">
         Cash for box
       </span>
-      <FlowArrow value={value} className="size-3 shrink-0" />
-      <span className="num-tabular text-[11px] leading-none font-semibold">
+      <FlowArrow value={value} className="size-3.5 shrink-0" />
+      <span className="num-tabular text-[12px] leading-none font-semibold">
         <CurrencyAmount value={value} signed />
       </span>
     </span>
@@ -440,7 +440,7 @@ export function CashMetricStrip({
                 value={summary.closingCash}
                 variant="hero"
                 className={cn(
-                  "mt-0.5 block text-[28px] leading-none font-semibold tracking-[-0.025em]",
+                  "mt-0.5 block text-[30px] leading-none font-semibold tracking-[-0.025em]",
                   closingTone
                 )}
               />
@@ -452,13 +452,13 @@ export function CashMetricStrip({
 
           <div className="mt-2 grid grid-cols-3 gap-2 border-t border-border pt-2">
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              <span className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                 Income
               </span>
               <CurrencyAmount
                 value={summary.totalIncome}
                 className={cn(
-                  "text-sm font-semibold",
+                  "text-[15px] font-semibold",
                   summary.totalIncome > 0
                     ? "text-income"
                     : "text-muted-foreground"
@@ -471,13 +471,13 @@ export function CashMetricStrip({
               />
             </div>
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              <span className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                 Expenses
               </span>
               <CurrencyAmount
                 value={summary.totalExpenses}
                 className={cn(
-                  "text-sm font-semibold",
+                  "text-[15px] font-semibold",
                   summary.totalExpenses > 0
                     ? "text-expense"
                     : "text-muted-foreground"
@@ -490,12 +490,12 @@ export function CashMetricStrip({
               />
             </div>
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              <span className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                 Day net
               </span>
               <span
                 className={cn(
-                  "inline-flex min-w-0 items-center gap-0.5 text-sm font-semibold",
+                  "inline-flex min-w-0 items-center gap-0.5 text-[15px] font-semibold",
                   summary.dayNet < 0 ? "text-expense" : "text-foreground"
                 )}
               >
@@ -534,7 +534,7 @@ export function CashMetricStrip({
               </button>
             </div>
           ) : (
-            <div className="mt-1.5 flex flex-col gap-0.5 border-t border-border pt-1 text-xs">
+            <div className="mt-1.5 flex flex-col gap-0.5 border-t border-border pt-1 text-[13px]">
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                   <button
@@ -548,7 +548,7 @@ export function CashMetricStrip({
                     <span>Opening</span>
                     <CurrencyAmount value={summary.openingCash} />
                   </button>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-[12px] text-muted-foreground">
                     {openingOrigin}
                   </span>
                 </span>
@@ -561,7 +561,7 @@ export function CashMetricStrip({
                 </button>
               </div>
               {adjustmentSummary && (
-                <span className="num-tabular text-[10px] whitespace-nowrap text-muted-foreground">
+                <span className="num-tabular text-[11px] whitespace-nowrap text-muted-foreground">
                   {adjustmentSummary}
                 </span>
               )}
