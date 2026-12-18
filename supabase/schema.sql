@@ -11,6 +11,7 @@ create table if not exists public.ledger_entries (
   amount numeric(12,2) not null check (amount > 0),
   mode text not null default 'cash' check (mode in ('cash', 'upi')),
   udhari_payment_id text,
+  items jsonb,
   handled_by text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -147,6 +148,7 @@ create table if not exists public.ledger_settings (
   known_expense_labels text[] not null default '{}'::text[],
   known_udhari_customers text[] not null default '{}'::text[],
   party_channels jsonb not null default '{}'::jsonb,
+  party_rates jsonb not null default '{}'::jsonb,
   udhari_bill_cutoffs jsonb,
   profiles jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now(),
@@ -192,7 +194,13 @@ alter table public.ledger_settings
   add column if not exists party_channels jsonb not null default '{}'::jsonb;
 
 alter table public.ledger_settings
+  add column if not exists party_rates jsonb not null default '{}'::jsonb;
+
+alter table public.ledger_settings
   add column if not exists udhari_bill_cutoffs jsonb;
+
+alter table public.ledger_entries
+  add column if not exists items jsonb;
 
 alter table public.ledger_entries
   add column if not exists handled_by text;

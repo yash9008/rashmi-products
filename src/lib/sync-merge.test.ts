@@ -7,7 +7,12 @@ import {
   mergeSyncPullIntoStore,
   storeToSyncRows,
 } from "@/lib/sync-merge";
-import type { LedgerStore, UdhariOrder, UdhariPayment } from "@/types/ledger";
+import type {
+  LedgerStore,
+  SaleLineItem,
+  UdhariOrder,
+  UdhariPayment,
+} from "@/types/ledger";
 import type {
   SyncOperation,
   SyncPullResponse,
@@ -625,4 +630,221 @@ test("kg+delivery sync 2: legacy order payload omitting deliveryCharge stays cle
   assert.equal(mergedLegacy.note, "morning");
   assert.equal(mergedNewer?.unit, "kg");
   assert.equal(mergedNewer?.deliveryCharge, 40);
+});
+
+// --- Cashbook product line items + per-shop rate cards sync ----------------
+
+function saleItem(overrides: Partial<SaleLineItem> = {}): SaleLineItem {
+  return {
+    productId: "puranpoli",
+    productName: "Puranpoli",
+    quantity: 10,
+    unit: "pkt",
+    piecesPerPacket: 2,
+    unitRate: 36,
+    amount: 360,
+    ...overrides,
+  };
+}
+
+test("products sync 1: update_settings without partyRates preserves existing map across apply/merge/coalesce", () => {
+  const saved = { "anand sweets": { puranpoli: { pkt: 36 } } };
+  const store: LedgerStore = { ...createEmptyStore(), partyRates: saved };
+
+  const applied = applySyncOperationToStore(
+    store,
+    settingsOp({ cashBoxMode: "monthly-reset" })
+  );
+  assert.deepEqual(applied.partyRates, saved);
+  assert.equal(applied.cashBoxMode, "monthly-reset");
+
+  const merged = mergeSyncPullIntoStore(
+    store,
+    makePull(
+      makeSettings({ knownIncomeParties: ["दादा"], clientUpdatedAt: 5000 })
+    ),
+    []
+  );
+  assert.deepEqual(merged.partyRates, saved);
+
+  let outbox: SyncOperation[] = [];
+  outbox = coalesceOutbox(
+    outbox,
+    settingsOp({ opId: "a", clientTs: 1000, partyRates: saved })
+  );
+  outbox = coalesceOutbox(
+    outbox,
+    settingsOp({ opId: "b", clientTs: 1001, cashBoxMode: "daily-zero" })
+  );
+  assert.equal(outbox.length, 1);
+  const coalesced = outbox[0] as Extract<
+    SyncOperation,
+    { kind: "update_settings" }
+  >;
+  assert.deepEqual(coalesced.partyRates, saved);
+
+  const replayed = applySyncOperationToStore(createEmptyStore(), coalesced);
+  assert.deepEqual(replayed.partyRates, saved);
+});
+
+test("products sync 2: explicit partyRates replaces stored map; storeToSyncRows forwards/omits it", () => {
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    partyRates: { "anand sweets": { puranpoli: { pkt: 36 } } },
+  };
+  assert.deepEqual(
+    storeToSyncRows(store).settings?.partyRates,
+    store.partyRates
+  );
+  assert.equal(
+    storeToSyncRows(createEmptyStore()).settings?.partyRates,
+    undefined
+  );
+
+  const pulled = mergeSyncPullIntoStore(
+    store,
+    makePull(
+      makeSettings({
+        partyRates: { tatke: { telpoli: { pkt: 30 } } },
+        clientUpdatedAt: 5000,
+      })
+    ),
+    []
+  );
+  assert.deepEqual(pulled.partyRates, { tatke: { telpoli: { pkt: 30 } } });
+
+  const cleared = mergeSyncPullIntoStore(
+    store,
+    makePull(makeSettings({ partyRates: {}, clientUpdatedAt: 5000 })),
+    []
+  );
+  assert.equal(Object.keys(cleared.partyRates ?? {}).length, 0);
+});
+
+test("products sync 3: upsert_entry with items omitted preserves existing items; explicit [] clears", () => {
+  const base = applySyncOperationToStore(createEmptyStore(), {
+    kind: "upsert_entry",
+    opId: "op-1",
+    clientTs: 1000,
+    date: "2026-12-10",
+    entry: {
+      id: "e1",
+      type: "income",
+      party: "Anand Sweets",
+      amount: 360,
+      mode: "cash",
+      items: [saleItem()],
+      createdAt: "2026-12-10T10:00:00.000Z",
+    },
+  });
+  assert.deepEqual(base.days["2026-12-10"].entries[0].items, [saleItem()]);
+
+  // Older Android client edits amount and omits items entirely.
+  const legacyEdited = applySyncOperationToStore(base, {
+    kind: "upsert_entry",
+    opId: "op-2",
+    clientTs: 2000,
+    date: "2026-12-10",
+    entry: {
+      id: "e1",
+      type: "income",
+      party: "Anand Sweets",
+      amount: 350,
+      mode: "cash",
+      createdAt: "2026-12-10T10:00:00.000Z",
+    },
+  });
+  const editedEntry = legacyEdited.days["2026-12-10"].entries[0];
+  assert.equal(editedEntry.amount, 350);
+  assert.deepEqual(editedEntry.items, [saleItem()]);
+
+  // Web client explicitly clears items via [].
+  const cleared = applySyncOperationToStore(legacyEdited, {
+    kind: "upsert_entry",
+    opId: "op-3",
+    clientTs: 3000,
+    date: "2026-12-10",
+    entry: {
+      id: "e1",
+      type: "income",
+      party: "Anand Sweets",
+      amount: 350,
+      mode: "cash",
+      items: [],
+      createdAt: "2026-12-10T10:00:00.000Z",
+    },
+  });
+  assert.equal("items" in cleared.days["2026-12-10"].entries[0], false);
+});
+
+test("products sync 4: pull preserves entry items and strips them from expense/udhari-linked rows", () => {
+  const basePull = makePull(
+    makeSettings({ clientUpdatedAt: 5000 }),
+    "full"
+  );
+  const pull: SyncPullResponse = {
+    ...basePull,
+    changes: {
+      ...basePull.changes,
+      ledgerEntries: [
+        {
+          id: "sale",
+          date: "2026-12-10",
+          type: "income",
+          party: "Anand Sweets",
+          amount: 360,
+          mode: "cash",
+          items: [saleItem()],
+          createdAt: "2026-12-10T10:00:00.000Z",
+          updatedAt: "2026-12-10T10:01:00.000Z",
+          clientUpdatedAt: 5000,
+          deletedAt: null,
+        },
+        {
+          id: "expense",
+          date: "2026-12-10",
+          type: "expense",
+          party: "डाल",
+          amount: 100,
+          mode: "cash",
+          items: [
+            saleItem({
+              productName: "Dal",
+              quantity: 1,
+              unitRate: 100,
+              amount: 100,
+            }),
+          ],
+          createdAt: "2026-12-10T10:02:00.000Z",
+          updatedAt: "2026-12-10T10:03:00.000Z",
+          clientUpdatedAt: 5000,
+          deletedAt: null,
+        },
+        {
+          id: "udhari-pay",
+          date: "2026-12-10",
+          type: "income",
+          party: "Anand Sweets",
+          amount: 360,
+          mode: "cash",
+          udhariPaymentId: "up-1",
+          items: [saleItem()],
+          createdAt: "2026-12-10T10:04:00.000Z",
+          updatedAt: "2026-12-10T10:05:00.000Z",
+          clientUpdatedAt: 5000,
+          deletedAt: null,
+        },
+      ],
+    },
+  };
+
+  const store = mergeSyncPullIntoStore(null, pull, []);
+  const entries = store.days["2026-12-10"].entries;
+  const sale = entries.find((e) => e.id === "sale");
+  const expense = entries.find((e) => e.id === "expense");
+  const udhariPay = entries.find((e) => e.id === "udhari-pay");
+  assert.ok(sale && expense && udhariPay);
+  assert.deepEqual(sale.items, [saleItem()]);
+  assert.equal("items" in expense, false);
+  assert.equal("items" in udhariPay, false);
 });

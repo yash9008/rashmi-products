@@ -48,6 +48,22 @@ export interface ProductItem {
   defaultKgRate?: number;
 }
 
+export interface SaleLineItem {
+  productId?: string;
+  productName: string;
+  quantity: number;
+  unit: ProductUnit;
+  piecesPerPacket?: number;
+  unitRate: number;
+  amount: number; // roundMoney(quantity * unitRate)
+}
+
+/** Keyed by normalizePartyKey(party) -> productKey (productId or normalized name) -> unit -> rate */
+export type PartyRateMap = Record<
+  string,
+  Record<string, Partial<Record<ProductUnit, number>>>
+>;
+
 export interface UdhariOrder {
   id: string;
   date: string; // YYYY-MM-DD
@@ -122,6 +138,8 @@ export interface LedgerEntry {
   amount: number;
   mode: PaymentMode;
   udhariPaymentId?: string;
+  /** Product line items; only meaningful on `type === "income"` without `udhariPaymentId`. */
+  items?: SaleLineItem[];
   /** Profile id of the person who handled this entry. */
   handledBy?: string;
   createdAt: string;
@@ -158,6 +176,8 @@ export interface LedgerStore {
   knownUdhariCustomers: string[];
   /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
   partyChannels?: Record<string, CustomerChannel>;
+  /** Per-shop saved product rates keyed by `normalizePartyKey(party)`. */
+  partyRates?: PartyRateMap;
   /** Last WhatsApp bill sent per customer, keyed by `normalizeCustomerKey(name)`. */
   udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
   /** Synced cashbook profiles (seeded with Yash / Rashmi / Vinod when absent). */

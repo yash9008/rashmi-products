@@ -12,6 +12,7 @@ import {
   FlaskConical,
   HandCoins,
   HardDrive,
+  IndianRupee,
   Lock,
   Moon,
   RefreshCw,
@@ -66,6 +67,7 @@ interface SidebarBodyProps {
   onImportJSON: (file: File) => void;
   onResetSample: () => void;
   onClearAll: () => void;
+  onOpenShopRates?: () => void;
   onNavigate?: () => void;
 }
 
@@ -119,6 +121,7 @@ function SidebarBody({
   onImportJSON,
   onResetSample,
   onClearAll,
+  onOpenShopRates,
   onNavigate,
 }: SidebarBodyProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -473,6 +476,19 @@ function SidebarBody({
         <div className="pb-1.5">
           <ProfileMenu variant="sidebar" />
         </div>
+        {onOpenShopRates && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenShopRates();
+              onNavigate?.();
+            }}
+            className={railUtilityClass}
+          >
+            <IndianRupee data-icon="inline-start" strokeWidth={1.6} />
+            <span>Shop Rates</span>
+          </button>
+        )}
         <Popover open={syncOpen} onOpenChange={setSyncOpen}>
           <PopoverTrigger
             render={

@@ -4,6 +4,7 @@ import * as React from "react";
 import {
   Check,
   ChevronRight,
+  Package,
   Pencil,
   Plus,
   StickyNote,
@@ -35,12 +36,23 @@ import {
   resolvePartyChannel,
   toPaise,
 } from "@/lib/party-channels";
+import {
+  formatSaleLineItemSummary,
+  resolvePartyProductRate,
+  sumSaleLineItems,
+} from "@/lib/party-rates";
+import { partitionDailyProducts } from "@/lib/product-order";
 import { formatOrderQtyLabel, normalizeCustomerKey } from "@/lib/udhari";
 import {
   type CustomerChannel,
+  type DayRecord,
   type EntryType,
   type LedgerEntry,
+  type PartyRateMap,
   type PaymentMode,
+  type ProductItem,
+  type ProductUnit,
+  type SaleLineItem,
   type UdhariOrder,
 } from "@/types/ledger";
 
@@ -286,12 +298,671 @@ function ProfileTag({ name }: { name: string }) {
   );
 }
 
+/* --------------------- Inline multi-product entry strip ------------------- */
+
+interface ComposeItemDraft {
+  qty: string;
+  unit: ProductUnit;
+  /** Once true, the rate input keeps the operator's typed value. */
+  rateManual: boolean;
+  rate: string;
+}
+
+function parseNumericInput(raw: string): number | null {
+  const trimmed = raw.replace(/,/g, "").trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  return Number.isFinite(value) ? value : null;
+}
+
+function roundDraftQuantity(quantity: number, unit: ProductUnit): number {
+  if (unit === "kg") {
+    const rounded = Math.round(quantity * 1000) / 1000;
+    return Math.abs(rounded) < 1e-9 ? 0 : rounded;
+  }
+  return Math.round(quantity);
+}
+
+/** Paise-safe line amount matching `normalizeSaleLineItems`. */
+function computeDraftLineAmount(quantity: number, unitRate: number): number {
+  const qtyMilli = Math.round(quantity * 1000);
+  const ratePaise = Math.round(unitRate * 100);
+  if (
+    !Number.isFinite(qtyMilli) ||
+    !Number.isFinite(ratePaise) ||
+    qtyMilli <= 0 ||
+    ratePaise < 0
+  ) {
+    return 0;
+  }
+  return Math.round((qtyMilli * ratePaise) / 1000) / 100;
+}
+
+function findProductForItem(
+  item: SaleLineItem,
+  products: ProductItem[]
+): ProductItem | undefined {
+  const id = item.productId?.trim().toLowerCase();
+  if (id) {
+    const byId = products.find((p) => p.id.trim().toLowerCase() === id);
+    if (byId) return byId;
+  }
+  const name = item.productName.trim().toLowerCase();
+  if (!name) return undefined;
+  return products.find((p) => p.name.trim().toLowerCase() === name);
+}
+
+function buildInitialItemDraft(
+  initialItems: SaleLineItem[] | undefined,
+  products: ProductItem[]
+): { draft: Record<string, ComposeItemDraft>; unmatched: SaleLineItem[] } {
+  const draft: Record<string, ComposeItemDraft> = {};
+  const unmatched: SaleLineItem[] = [];
+  for (const item of initialItems ?? []) {
+    if (!item) continue;
+    const product = findProductForItem(item, products);
+    if (product && !draft[product.id]) {
+      draft[product.id] = {
+        qty: String(item.quantity),
+        unit: item.unit,
+        rateManual: true,
+        rate: String(item.unitRate),
+      };
+    } else {
+      unmatched.push(item);
+    }
+  }
+  return { draft, unmatched };
+}
+
+function unitCueLabel(product: ProductItem, unit: ProductUnit): string {
+  if (unit === "pkt") return `pkt (${product.piecesPerPacket ?? 2} pcs)`;
+  if (unit === "pc") return "pc";
+  return "kg";
+}
+
+interface SaleItemsStripProps {
+  party: string;
+  products: ProductItem[];
+  partyRates?: PartyRateMap;
+  allDays?: Record<string, DayRecord>;
+  allUdhariOrders?: UdhariOrder[];
+  initialItems?: SaleLineItem[];
+  onItemsChange: (items: SaleLineItem[]) => void;
+  onOpenShopRates?: (party?: string) => void;
+  onEnter?: (items?: SaleLineItem[]) => void;
+  /** Manual amount override in the composer: rendered inside the strip footer. */
+  overrideSummary?: {
+    itemsTotal: number;
+    paid: number;
+    onMatch: () => void;
+  } | null;
+}
+
+function SaleItemsStrip({
+  party,
+  products,
+  partyRates,
+  allDays,
+  allUdhariOrders,
+  initialItems,
+  onItemsChange,
+  onOpenShopRates,
+  onEnter,
+  overrideSummary,
+}: SaleItemsStripProps) {
+  const initialSeed = React.useMemo(
+    () => buildInitialItemDraft(initialItems, products),
+    // Seed only on mount; edits flow outward through `onItemsChange`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const [draft, setDraft] = React.useState<Record<string, ComposeItemDraft>>(
+    initialSeed.draft
+  );
+  const [unmatched, setUnmatched] = React.useState<SaleLineItem[]>(
+    initialSeed.unmatched
+  );
+  const [extraIds, setExtraIds] = React.useState<Set<string>>(
+    () => new Set()
+  );
+  const [moreOpen, setMoreOpen] = React.useState(false);
+
+  const { daily, extras } = React.useMemo(
+    () => partitionDailyProducts(products),
+    [products]
+  );
+  const orderedProducts = React.useMemo(
+    () => [...daily, ...extras],
+    [daily, extras]
+  );
+  const shownProducts = React.useMemo(
+    () => [...daily, ...extras.filter((p) => extraIds.has(p.id))],
+    [daily, extras, extraIds]
+  );
+
+  const resolvedRates = React.useMemo(() => {
+    const map: Record<string, { rate: string; source: string }> = {};
+    for (const product of orderedProducts) {
+      const unit = draft[product.id]?.unit ?? product.defaultUnit;
+      const resolved = resolvePartyProductRate({
+        party,
+        product,
+        unit,
+        partyRates,
+        days: allDays,
+        udhariOrders: allUdhariOrders,
+      });
+      map[product.id] = {
+        rate:
+          resolved.rate !== undefined && resolved.rate > 0
+            ? String(resolved.rate)
+            : "",
+        source: resolved.source,
+      };
+    }
+    return map;
+  }, [orderedProducts, draft, party, partyRates, allDays, allUdhariOrders]);
+
+  const activeItems = React.useMemo(() => {
+    const items: SaleLineItem[] = [];
+    for (const product of orderedProducts) {
+      const d = draft[product.id];
+      if (!d) continue;
+      const qtyNum = parseNumericInput(d.qty);
+      if (qtyNum === null || qtyNum <= 0) continue;
+      const rateRaw = d.rateManual
+        ? d.rate
+        : (resolvedRates[product.id]?.rate ?? "");
+      const rateNum = parseNumericInput(rateRaw);
+      if (rateNum === null || rateNum < 0) continue;
+      const unit = product.allowedUnits.includes(d.unit)
+        ? d.unit
+        : product.defaultUnit;
+      const quantity = roundDraftQuantity(qtyNum, unit);
+      if (!(quantity > 0)) continue;
+      const unitRate = Math.round(rateNum * 100) / 100;
+      const amount = computeDraftLineAmount(quantity, unitRate);
+      items.push({
+        productId: product.id,
+        productName: product.name,
+        quantity,
+        unit,
+        ...(unit === "pkt"
+          ? { piecesPerPacket: product.piecesPerPacket ?? 2 }
+          : {}),
+        unitRate,
+        amount,
+      });
+    }
+    return [...items, ...unmatched];
+  }, [draft, orderedProducts, resolvedRates, unmatched]);
+
+  const itemsSignature = React.useMemo(
+    () => JSON.stringify(activeItems),
+    [activeItems]
+  );
+  const onItemsChangeRef = React.useRef(onItemsChange);
+  React.useEffect(() => {
+    onItemsChangeRef.current = onItemsChange;
+  }, [onItemsChange]);
+  const lastSignatureRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (lastSignatureRef.current === itemsSignature) return;
+    lastSignatureRef.current = itemsSignature;
+    onItemsChangeRef.current(activeItems);
+  }, [itemsSignature, activeItems]);
+
+  const ensureDraft = (
+    prev: Record<string, ComposeItemDraft>,
+    product: ProductItem
+  ): ComposeItemDraft =>
+    prev[product.id] ?? {
+      qty: "",
+      unit: product.defaultUnit,
+      rateManual: false,
+      rate: "",
+    };
+
+  const updateQty = (product: ProductItem, qty: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      [product.id]: { ...ensureDraft(prev, product), qty },
+    }));
+  };
+
+  const updateRate = (product: ProductItem, rate: string) => {
+    setDraft((prev) => ({
+      ...prev,
+      [product.id]: {
+        ...ensureDraft(prev, product),
+        rate,
+        rateManual: true,
+      },
+    }));
+  };
+
+  const updateUnit = (product: ProductItem, unit: ProductUnit) => {
+    setDraft((prev) => ({
+      ...prev,
+      [product.id]: {
+        ...ensureDraft(prev, product),
+        unit,
+        rateManual: false,
+        rate: "",
+      },
+    }));
+  };
+
+  const addExtra = (productId: string) => {
+    setExtraIds((prev) => {
+      const next = new Set(prev);
+      next.add(productId);
+      return next;
+    });
+    setMoreOpen(false);
+  };
+
+  const removeExtraRow = (productId: string) => {
+    setExtraIds((prev) => {
+      const next = new Set(prev);
+      next.delete(productId);
+      return next;
+    });
+    setDraft((prev) => {
+      if (!(productId in prev)) return prev;
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+  };
+
+  const clearItems = () => {
+    setDraft({});
+    setUnmatched([]);
+    setExtraIds(new Set());
+    setMoreOpen(false);
+  };
+
+  const activeTotal = React.useMemo(
+    () => sumSaleLineItems(activeItems),
+    [activeItems]
+  );
+
+  const activeQtySummary = React.useMemo(() => {
+    const totals = new Map<ProductUnit, number>();
+    for (const item of activeItems) {
+      totals.set(item.unit, (totals.get(item.unit) ?? 0) + item.quantity);
+    }
+    const parts: string[] = [];
+    for (const unit of ["pkt", "pc", "kg"] as ProductUnit[]) {
+      const qty = totals.get(unit);
+      if (qty === undefined) continue;
+      const rounded = Math.round(qty * 1000) / 1000;
+      if (rounded > 0) parts.push(`${rounded} ${unit}`);
+    }
+    return parts.join(" · ");
+  }, [activeItems]);
+
+  const spinnerlessNumberClass =
+    "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-2.5 py-1.5 sm:px-3">
+        <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+          Products
+        </span>
+        <button
+          type="button"
+          onClick={() => onOpenShopRates?.(party.trim() || undefined)}
+          className="text-[11px] font-medium text-primary underline-offset-2 hover:underline"
+        >
+          Shop rates
+        </button>
+      </div>
+
+      <div className="hidden grid-cols-[minmax(0,1fr)_auto_68px_84px_76px] items-center gap-2 border-b border-border/70 bg-surface-warm/50 px-3 py-1.5 text-[10px] font-medium tracking-[0.04em] text-muted-foreground uppercase sm:grid">
+        <span>Product</span>
+        <span className="w-[72px]">Unit</span>
+        <span className="text-right">Qty</span>
+        <span className="text-right">Rate</span>
+        <span className="text-right">Total</span>
+      </div>
+
+      <ul className="divide-y divide-border">
+        {shownProducts.map((product) => {
+          const d = draft[product.id];
+          const unit =
+            d?.unit && product.allowedUnits.includes(d.unit)
+              ? d.unit
+              : product.defaultUnit;
+          const resolved = resolvedRates[product.id];
+          const rateValue = d?.rateManual ? d.rate : (resolved?.rate ?? "");
+          const qtyValue = d?.qty ?? "";
+          const qtyNum = parseNumericInput(qtyValue);
+          const rateNum = parseNumericInput(rateValue);
+          const isExtra = extras.some((p) => p.id === product.id);
+          const roundedQty = qtyNum !== null ? roundDraftQuantity(qtyNum, unit) : 0;
+          const isActive = roundedQty > 0;
+
+          let lineAmount: number | null = null;
+          if (
+            qtyNum !== null &&
+            qtyNum > 0 &&
+            rateNum !== null &&
+            rateNum >= 0 &&
+            roundedQty > 0
+          ) {
+            lineAmount = computeDraftLineAmount(roundedQty, rateNum);
+          }
+
+          return (
+            <li
+              key={product.id}
+              className={cn(
+                "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2.5 transition-colors sm:grid-cols-[minmax(0,1fr)_auto_68px_84px_76px] sm:gap-y-0 sm:py-2",
+                isActive
+                  ? "bg-primary-soft/45 dark:bg-primary-soft/30"
+                  : "bg-card"
+              )}
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex min-w-0 items-baseline gap-1.5">
+                  <span
+                    title={product.name}
+                    className={cn(
+                      "truncate text-xs",
+                      isActive
+                        ? "font-semibold text-foreground"
+                        : "font-normal text-body-ink"
+                    )}
+                  >
+                    {product.name}
+                  </span>
+                  {product.marathiName && (
+                    <span className="marathi-cue shrink-0 truncate text-[10px] text-muted-foreground">
+                      {product.marathiName}
+                    </span>
+                  )}
+                </div>
+                {isExtra && (
+                  <button
+                    type="button"
+                    onClick={() => removeExtraRow(product.id)}
+                    aria-label={`Remove ${product.name} from this entry`}
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-6 sm:w-6"
+                  >
+                    <X className="size-3.5" strokeWidth={1.6} />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center justify-end sm:hidden">
+                {lineAmount !== null ? (
+                  <CurrencyAmount
+                    value={lineAmount}
+                    className="text-[13px] font-semibold text-income"
+                  />
+                ) : isActive ? (
+                  <span className="num-tabular text-[11px] text-muted-foreground">
+                    —
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-medium text-muted-foreground">
+                    {unitCueLabel(product, unit)}
+                  </span>
+                )}
+              </div>
+
+              <div className="col-span-2 flex min-w-0 items-center gap-2 sm:contents">
+                {product.allowedUnits.length > 1 ? (
+                  <div
+                    role="group"
+                    aria-label={`${product.name} unit`}
+                    className="inline-flex shrink-0 rounded-md bg-muted p-0.5 dark:bg-background sm:w-[72px]"
+                  >
+                    {product.allowedUnits.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={unit === option}
+                        onClick={() => updateUnit(product, option)}
+                        className={cn(
+                          "h-11 min-w-11 flex-1 rounded-sm px-2.5 text-xs font-medium transition-colors sm:h-6 sm:min-w-0 sm:px-0.5 sm:text-[11px]",
+                          unit === option
+                            ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {option === "pkt"
+                          ? "pkt"
+                          : option === "pc"
+                            ? "pc"
+                            : "kg"}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="hidden h-6 w-[72px] shrink-0 items-center justify-center rounded-md bg-muted px-0.5 text-[10px] font-medium whitespace-nowrap text-muted-foreground sm:inline-flex">
+                    {unitCueLabel(product, unit)}
+                  </span>
+                )}
+
+                <div className="flex h-11 min-w-0 flex-1 items-center overflow-hidden rounded-lg border border-input bg-card transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 sm:contents">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    value={qtyValue}
+                    onChange={(e) => updateQty(product, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        onItemsChangeRef.current(activeItems);
+                        onEnter?.(activeItems);
+                      }
+                    }}
+                    placeholder="0"
+                    aria-label={`${product.name} quantity`}
+                    className={cn(
+                      "num-tabular h-11 min-w-0 flex-1 bg-transparent px-2.5 text-right text-base text-foreground outline-none placeholder:text-muted-foreground sm:h-8 sm:w-full sm:rounded-lg sm:border sm:border-input sm:bg-card sm:px-2 sm:text-xs sm:focus-visible:border-primary sm:focus-visible:ring-2 sm:focus-visible:ring-primary/15",
+                      spinnerlessNumberClass
+                    )}
+                  />
+
+                  <label className="flex h-11 w-24 shrink-0 items-center gap-0.5 border-l border-border bg-muted/50 pl-1.5 pr-2 focus-within:bg-card sm:h-8 sm:w-full sm:gap-0 sm:rounded-lg sm:border sm:border-transparent sm:bg-muted/60 sm:px-1.5 sm:focus-within:border-primary sm:focus-within:bg-card sm:focus-within:ring-2 sm:focus-within:ring-primary/15 sm:hover:border-input">
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 text-[10px] font-medium text-muted-foreground"
+                    >
+                      @₹
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="any"
+                      value={rateValue}
+                      onChange={(e) => updateRate(product, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          onItemsChangeRef.current(activeItems);
+                          onEnter?.(activeItems);
+                        }
+                      }}
+                      placeholder="0"
+                      aria-label={`${product.name} rate per ${unit}`}
+                      className={cn(
+                        "num-tabular h-11 w-full min-w-0 bg-transparent text-right text-base text-foreground outline-none placeholder:text-muted-foreground sm:h-full sm:text-xs",
+                        spinnerlessNumberClass
+                      )}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="hidden items-center justify-end sm:flex">
+                {lineAmount !== null && isActive ? (
+                  <CurrencyAmount
+                    value={lineAmount}
+                    className="text-xs font-semibold text-income"
+                  />
+                ) : (
+                  <span className="num-tabular text-xs text-muted-foreground">
+                    —
+                  </span>
+                )}
+              </div>
+            </li>
+          );
+        })}
+
+        {unmatched.length > 0 && (
+          <li className="flex flex-col gap-1 px-2.5 py-2 sm:px-3">
+            {unmatched.map((item, idx) => (
+              <div
+                key={`${item.productName}-${idx}`}
+                className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
+              >
+                <span className="truncate">
+                  {formatSaleLineItemSummary([item])}
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  <CurrencyAmount
+                    value={item.amount}
+                    className="text-xs text-muted-foreground"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item.productName}`}
+                    onClick={() =>
+                      setUnmatched((prev) =>
+                        prev.filter((_, i) => i !== idx)
+                      )
+                    }
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground sm:h-6 sm:w-6"
+                  >
+                    <X className="size-3.5" strokeWidth={1.6} />
+                  </button>
+                </span>
+              </div>
+            ))}
+          </li>
+        )}
+      </ul>
+
+      {activeItems.length > 0 && (
+        <div className="border-t border-border bg-surface-warm px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <span className="num-tabular text-[11px] text-muted-foreground">
+              {activeItems.length}{" "}
+              {activeItems.length === 1 ? "item" : "items"}
+              {activeQtySummary ? ` · ${activeQtySummary}` : ""}
+            </span>
+            <div className="flex items-center gap-2">
+              <span className="flex items-baseline gap-1 text-[11px] font-medium text-foreground">
+                <span className="font-normal text-muted-foreground">Total</span>
+                <CurrencyAmount
+                  value={activeTotal}
+                  className="text-xs font-semibold text-income"
+                />
+              </span>
+              <button
+                type="button"
+                onClick={clearItems}
+                className="inline-flex h-11 items-center rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-6"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+          {overrideSummary && (
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-1.5">
+              <span className="num-tabular truncate text-[11px] text-muted-foreground">
+                Items {formatINR(overrideSummary.itemsTotal)} · Paid{" "}
+                {formatINR(overrideSummary.paid)}
+              </span>
+              <button
+                type="button"
+                onClick={overrideSummary.onMatch}
+                className="inline-flex h-11 shrink-0 items-center rounded-full border border-primary/30 bg-primary-soft px-2.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15 sm:h-6 sm:px-2"
+              >
+                Match {formatINR(overrideSummary.itemsTotal)}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {extras.length > 0 && (
+        <div className="border-t border-border bg-surface-warm/60 px-2.5 py-1.5 sm:px-3">
+          {moreOpen && (
+            <div className="flex flex-wrap gap-1.5 pb-1.5">
+              {extras.map((product) => {
+                const shown = extraIds.has(product.id);
+                return (
+                  <button
+                    key={product.id}
+                    type="button"
+                    aria-pressed={shown}
+                    onClick={() => {
+                      if (shown) removeExtraRow(product.id);
+                      else addExtra(product.id);
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                      shown
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                    )}
+                  >
+                    {shown ? (
+                      <Check className="size-3" strokeWidth={1.8} />
+                    ) : (
+                      <Plus className="size-3" strokeWidth={1.6} />
+                    )}
+                    {product.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-body-ink hover:text-foreground"
+          >
+            + More
+            <ChevronRight
+              className={cn(
+                "size-3 transition-transform",
+                moreOpen && "rotate-90"
+              )}
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface ComposerProps {
   type: EntryType;
   fixedMode?: PaymentMode;
   suggestions: string[];
   quickPickOptions: string[];
   partyInputRef: React.RefObject<HTMLInputElement | null>;
+  products?: ProductItem[];
+  partyRates?: PartyRateMap;
+  allDays?: Record<string, DayRecord>;
+  allUdhariOrders?: UdhariOrder[];
+  onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: {
     type: EntryType;
     party: string;
@@ -302,6 +973,8 @@ interface ComposerProps {
     channel?: CustomerChannel;
     /** Profile id this entry is attributed to. */
     handledBy?: string;
+    /** Income only: product line items entered in the inline strip. */
+    items?: SaleLineItem[];
   }) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
   pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
@@ -314,6 +987,11 @@ function QuickAddComposer({
   suggestions,
   quickPickOptions,
   partyInputRef,
+  products = [],
+  partyRates,
+  allDays,
+  allUdhariOrders,
+  onOpenShopRates,
   onAddEntry,
   onOpenUdhariDrawer,
   pendingUdhariByCustomer,
@@ -328,6 +1006,73 @@ function QuickAddComposer({
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [amountError, setAmountError] = React.useState(false);
+  const [itemsOpen, setItemsOpen] = React.useState(false);
+  const [composerItems, setComposerItems] = React.useState<SaleLineItem[]>([]);
+  const [autoSumPaused, setAutoSumPaused] = React.useState(false);
+
+  const showItemsControl = isIncome && products.length > 0;
+  const composerItemsTotal = React.useMemo(
+    () => sumSaleLineItems(composerItems),
+    [composerItems]
+  );
+  const amountParsed = parseNumericInput(amountRaw);
+  const amountOverrideDiffers =
+    showItemsControl &&
+    composerItems.length > 0 &&
+    composerItemsTotal > 0 &&
+    amountParsed !== null &&
+    amountParsed > 0 &&
+    Math.abs(amountParsed - composerItemsTotal) > 0.004;
+
+  // Keep the compound bar's ₹ amount in step with the product strip unless
+  // the operator has typed a deliberate round-off override.
+  const handleComposerItemsChange = React.useCallback(
+    (next: SaleLineItem[]) => {
+      setComposerItems(next);
+      if (next.length === 0) {
+        setAutoSumPaused(false);
+        return;
+      }
+      if (autoSumPaused) return;
+      const total = sumSaleLineItems(next);
+      if (total > 0) setAmountRaw(String(total));
+    },
+    [autoSumPaused]
+  );
+
+  const toggleItemsStrip = () => {
+    if (itemsOpen) {
+      setItemsOpen(false);
+      setComposerItems([]);
+      setAutoSumPaused(false);
+    } else {
+      setItemsOpen(true);
+    }
+  };
+
+  const handleAmountInputChange = (value: string) => {
+    setAmountRaw(value);
+    if (amountError) setAmountError(false);
+    if (!showItemsControl || composerItems.length === 0) return;
+    const parsed = parseNumericInput(value);
+    if (
+      parsed === null ||
+      parsed <= 0 ||
+      Math.abs(parsed - composerItemsTotal) > 0.004
+    ) {
+      setAutoSumPaused(true);
+    } else {
+      setAutoSumPaused(false);
+    }
+  };
+
+  const matchItemsAmount = () => {
+    if (composerItemsTotal > 0) {
+      setAmountRaw(String(composerItemsTotal));
+      setAutoSumPaused(false);
+      setAmountError(false);
+    }
+  };
 
   const { partyChannels, udhariPartyKeys } = usePartyChannelControls();
   const { activeProfileId } = useProfileControls();
@@ -374,8 +1119,23 @@ function QuickAddComposer({
     amountInputRef.current?.focus();
   };
 
-  const commit = () => {
-    const parsed = Number(amountRaw.replace(/,/g, "").trim());
+  const commit = (itemsOverride?: SaleLineItem[]) => {
+    const currentItems = Array.isArray(itemsOverride)
+      ? itemsOverride
+      : composerItems;
+    const currentItemsTotal =
+      currentItems === composerItems
+        ? composerItemsTotal
+        : sumSaleLineItems(currentItems);
+    const useItemSum =
+      showItemsControl &&
+      itemsOpen &&
+      currentItems.length > 0 &&
+      !autoSumPaused &&
+      currentItemsTotal > 0;
+    const parsed = useItemSum
+      ? currentItemsTotal
+      : Number(amountRaw.replace(/,/g, "").trim());
     const rounded = Math.round(parsed * 100) / 100;
     // Validate the rounded value: a sub-paisa amount would persist as ₹0,
     // which the server rejects (400 on the whole outbox batch).
@@ -397,6 +1157,10 @@ function QuickAddComposer({
       partyInputRef.current?.focus();
       return;
     }
+    const entryItems =
+      showItemsControl && itemsOpen && currentItems.length > 0
+        ? currentItems
+        : undefined;
     onAddEntry({
       type,
       party: trimmedParty,
@@ -405,6 +1169,7 @@ function QuickAddComposer({
       mode: activeMode,
       ...(isIncome ? { channel: effectiveChannel } : {}),
       ...(effectiveHandledBy ? { handledBy: effectiveHandledBy } : {}),
+      ...(entryItems ? { items: entryItems } : {}),
     });
     setParty("");
     setNote("");
@@ -414,6 +1179,9 @@ function QuickAddComposer({
     setAmountError(false);
     setChannelOverride(null);
     setHandledByOverride(null);
+    setItemsOpen(false);
+    setComposerItems([]);
+    setAutoSumPaused(false);
     setDropdownOpen(false);
     partyInputRef.current?.focus();
   };
@@ -438,6 +1206,26 @@ function QuickAddComposer({
   // every variant.
   const noteAndUdhariPills = (
     <div className="ml-auto flex shrink-0 items-center justify-end gap-x-1.5">
+      {showItemsControl && (
+        <button
+          type="button"
+          aria-pressed={itemsOpen}
+          onClick={toggleItemsStrip}
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap transition-colors",
+            itemsOpen || composerItems.length > 0
+              ? "border-primary bg-primary-soft font-medium text-primary"
+              : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+          )}
+        >
+          <Package className="size-3" strokeWidth={1.6} />
+          <span>
+            {composerItems.length > 0
+              ? `Items (${composerItems.length})`
+              : "+ Items"}
+          </span>
+        </button>
+      )}
       {/* Same bordered pill as `+ Udhari` beside it — a chrome-less text
           button next to a bordered pill read as two classes of action. */}
       <button
@@ -467,6 +1255,29 @@ function QuickAddComposer({
       )}
     </div>
   );
+
+  const itemsStrip =
+    showItemsControl && itemsOpen ? (
+      <SaleItemsStrip
+        party={party}
+        products={products}
+        partyRates={partyRates}
+        allDays={allDays}
+        allUdhariOrders={allUdhariOrders}
+        onItemsChange={handleComposerItemsChange}
+        onOpenShopRates={onOpenShopRates}
+        onEnter={(items) => commit(items)}
+        overrideSummary={
+          amountOverrideDiffers
+            ? {
+                itemsTotal: composerItemsTotal,
+                paid: amountParsed ?? 0,
+                onMatch: matchItemsAmount,
+              }
+            : null
+        }
+      />
+    ) : null;
 
   const quickPickChips = quickPickOptions.map((chip) => {
     const active = party.trim().toLowerCase() === chip.toLowerCase();
@@ -625,10 +1436,7 @@ function QuickAddComposer({
                     step="any"
                     value={amountRaw}
                     aria-invalid={amountError || undefined}
-                    onChange={(e) => {
-                      setAmountRaw(e.target.value);
-                      if (amountError) setAmountError(false);
-                    }}
+                    onChange={(e) => handleAmountInputChange(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault();
@@ -646,7 +1454,7 @@ function QuickAddComposer({
 
                 <button
                   type="button"
-                  onClick={commit}
+                  onClick={() => commit()}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-r-[11px] bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-90"
                 >
                   <Plus className="size-4" strokeWidth={1.9} />
@@ -694,22 +1502,54 @@ function QuickAddComposer({
             <div
               className={cn(
                 "grid gap-2",
-                hasUdhariTrigger
-                  ? "grid-cols-2 min-[380px]:grid-cols-3"
-                  : "grid-cols-2"
+                showItemsControl && hasUdhariTrigger
+                  ? "grid-cols-2 min-[380px]:grid-cols-4"
+                  : hasUdhariTrigger || showItemsControl
+                    ? "grid-cols-2 min-[380px]:grid-cols-3"
+                    : "grid-cols-2"
               )}
             >
               <ByProfilePill
                 valueId={effectiveHandledBy}
                 onChange={setHandledByOverride}
                 touch
+                className={
+                  showItemsControl && hasUdhariTrigger
+                    ? "px-2 text-xs"
+                    : undefined
+                }
               />
+              {showItemsControl && (
+                <button
+                  type="button"
+                  aria-pressed={itemsOpen}
+                  onClick={toggleItemsStrip}
+                  className={cn(
+                    "inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-[13px] font-medium transition-colors",
+                    showItemsControl &&
+                      hasUdhariTrigger &&
+                      "px-1.5 text-xs",
+                    itemsOpen || composerItems.length > 0
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                  )}
+                >
+                  <Package className="size-4 shrink-0" strokeWidth={1.6} />
+                  <span className="truncate">
+                    {composerItems.length > 0
+                      ? `Items (${composerItems.length})`
+                      : "Items"}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={showNote}
                 onClick={() => setShowNote((prev) => !prev)}
                 className={cn(
                   "inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-[13px] font-medium transition-colors",
+                  showItemsControl && "max-[379px]:col-span-2",
+                  showItemsControl && hasUdhariTrigger && "px-1.5 text-xs",
                   showNote
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
@@ -726,13 +1566,18 @@ function QuickAddComposer({
                   onClick={() =>
                     onOpenUdhariDrawer(party.trim() || undefined)
                   }
-                  className="col-span-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-udhari/35 bg-udhari-soft px-2 text-[13px] font-medium text-udhari transition-colors hover:bg-udhari/15 min-[380px]:col-span-1"
+                  className={cn(
+                    "col-span-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-udhari/35 bg-udhari-soft px-2 text-[13px] font-medium text-udhari transition-colors hover:bg-udhari/15 min-[380px]:col-span-1",
+                    showItemsControl && hasUdhariTrigger && "px-1.5 text-xs"
+                  )}
                 >
                   <Plus className="size-4 shrink-0" strokeWidth={1.9} />
                   <span className="truncate">Udhari</span>
                 </button>
               )}
             </div>
+
+            {itemsStrip}
 
             {showNote && (
               <Input
@@ -933,10 +1778,7 @@ function QuickAddComposer({
               step="any"
               value={amountRaw}
               aria-invalid={amountError || undefined}
-              onChange={(e) => {
-                setAmountRaw(e.target.value);
-                if (amountError) setAmountError(false);
-              }}
+              onChange={(e) => handleAmountInputChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -953,7 +1795,7 @@ function QuickAddComposer({
           {/* Primary Zoho Blue Add CTA attached cleanly */}
           <button
             type="button"
-            onClick={commit}
+            onClick={() => commit()}
             className="inline-flex shrink-0 items-center gap-1 rounded-r-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-95 sm:px-3.5"
           >
             <Plus className="size-3.5" strokeWidth={1.75} />
@@ -1011,6 +1853,8 @@ function QuickAddComposer({
           </div>
           {noteAndUdhariPills}
         </div>
+
+        {itemsStrip}
 
         {/* Quick picks — the only row below the meta row. The rail only
             overflows on a phone (309px for 493px of chips) and at `lg` (330px
@@ -1111,6 +1955,12 @@ interface LedgerWorkspaceProps {
   pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
   incomeInputRef: React.RefObject<HTMLInputElement | null>;
   expenseInputRef: React.RefObject<HTMLInputElement | null>;
+  /** Product catalog for income line items (inline strip + edit mode). */
+  products?: ProductItem[];
+  partyRates?: PartyRateMap;
+  allDays?: Record<string, DayRecord>;
+  allUdhariOrders?: UdhariOrder[];
+  onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: {
     type: EntryType;
     party: string;
@@ -1121,6 +1971,8 @@ interface LedgerWorkspaceProps {
     channel?: CustomerChannel;
     /** Profile id this entry is attributed to. */
     handledBy?: string;
+    /** Income only: product line items entered in the inline strip. */
+    items?: SaleLineItem[];
   }) => void;
   onUpdateEntry: (
     id: string,
@@ -1130,6 +1982,8 @@ interface LedgerWorkspaceProps {
       amount: number;
       mode: PaymentMode;
       handledBy?: string;
+      /** Income only (non-Udhari): explicit `[]` clears existing items. */
+      items?: SaleLineItem[];
     }
   ) => void;
   onDeleteEntry: (id: string) => void;
@@ -1162,6 +2016,11 @@ export function LedgerWorkspace({
   pendingUdhariByCustomer,
   incomeInputRef,
   expenseInputRef,
+  products = [],
+  partyRates,
+  allDays,
+  allUdhariOrders,
+  onOpenShopRates,
   onAddEntry,
   onUpdateEntry,
   onDeleteEntry,
@@ -1198,6 +2057,9 @@ export function LedgerWorkspace({
   const [editAmount, setEditAmount] = React.useState("");
   const [editMode, setEditMode] = React.useState<PaymentMode>("cash");
   const [editHandledBy, setEditHandledBy] = React.useState<string | null>(null);
+  const [editItems, setEditItems] = React.useState<SaleLineItem[]>([]);
+  const [editItemsOpen, setEditItemsOpen] = React.useState(false);
+  const [editItemsPrevTotal, setEditItemsPrevTotal] = React.useState(0);
 
   const { partyChannels, udhariPartyKeys, onSetPartyChannel } =
     usePartyChannelControls();
@@ -1368,11 +2230,60 @@ export function LedgerWorkspace({
     setEditAmount(String(entry.amount));
     setEditMode(entry.mode);
     setEditHandledBy(entry.handledBy ?? null);
+    setEditItems(entry.items ? [...entry.items] : []);
+    setEditItemsOpen(false);
+    setEditItemsPrevTotal(sumSaleLineItems(entry.items));
   };
 
-  const commitEdit = () => {
+  const editEntrySupportsItems = (entry: LedgerEntry | undefined): boolean =>
+    Boolean(
+      entry &&
+        entry.type === "income" &&
+        !entry.udhariPaymentId &&
+        products.length > 0
+    );
+
+  const handleEditItemsChange = React.useCallback(
+    (next: SaleLineItem[]) => {
+      const nextTotal = sumSaleLineItems(next);
+      setEditItems(next);
+      setEditAmount((currentAmountRaw) => {
+        const parsed = parseNumericInput(currentAmountRaw);
+        if (
+          nextTotal > 0 &&
+          (parsed === null ||
+            Math.abs(parsed - editItemsPrevTotal) < 0.005)
+        ) {
+          return String(nextTotal);
+        }
+        return currentAmountRaw;
+      });
+      setEditItemsPrevTotal(nextTotal);
+    },
+    [editItemsPrevTotal]
+  );
+
+  const commitEdit = (itemsOverride?: SaleLineItem[]) => {
     if (!editingId) return;
-    const parsed = Number(editAmount.replace(/,/g, "").trim());
+    const editingEntry = entries.find((entry) => entry.id === editingId);
+    const supportsItems = editEntrySupportsItems(editingEntry);
+    const resolvedItems = supportsItems
+      ? Array.isArray(itemsOverride)
+        ? itemsOverride
+        : editItems
+      : editItems;
+    const itemsTotal = supportsItems ? sumSaleLineItems(resolvedItems) : 0;
+    let rawAmount = editAmount;
+    if (Array.isArray(itemsOverride) && itemsTotal > 0) {
+      const parsedCurrent = parseNumericInput(editAmount);
+      if (
+        parsedCurrent === null ||
+        Math.abs(parsedCurrent - editItemsPrevTotal) < 0.005
+      ) {
+        rawAmount = String(itemsTotal);
+      }
+    }
+    const parsed = Number(rawAmount.replace(/,/g, "").trim());
     const rounded = Math.round(parsed * 100) / 100;
     // Same rule as the composer: persist nothing the server would reject.
     if (!Number.isFinite(parsed) || rounded < 0.01) return;
@@ -1396,8 +2307,65 @@ export function LedgerWorkspace({
       amount: rounded,
       mode: nextMode,
       ...(editHandledBy ? { handledBy: editHandledBy } : {}),
+      ...(supportsItems ? { items: resolvedItems } : {}),
     });
     setEditingId(null);
+    setEditItemsOpen(false);
+    setEditItems([]);
+    setEditItemsPrevTotal(0);
+  };
+
+  const renderEditItemsBlock = (entry: LedgerEntry) => {
+    if (!editEntrySupportsItems(entry)) return null;
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {editItems.length > 0 ? (
+            <span
+              className="num-tabular min-w-0 truncate text-xs text-muted-foreground"
+              title={formatSaleLineItemSummary(editItems)}
+            >
+              {formatSaleLineItemSummary(editItems)}
+            </span>
+          ) : (
+            <span className="text-[11px] text-muted-foreground">
+              No products linked
+            </span>
+          )}
+          <button
+            type="button"
+            aria-pressed={editItemsOpen}
+            onClick={() => setEditItemsOpen((prev) => !prev)}
+            className={cn(
+              "inline-flex h-11 shrink-0 items-center gap-1 rounded-full border px-3 text-[11px] font-normal transition-colors sm:h-6 sm:px-2.5",
+              editItemsOpen || editItems.length > 0
+                ? "border-primary bg-primary-soft font-medium text-primary"
+                : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+            )}
+          >
+            <Package className="size-3" strokeWidth={1.6} />
+            <span>
+              {editItems.length > 0
+                ? `Items (${editItems.length})`
+                : "+ Items"}
+            </span>
+          </button>
+        </div>
+        {editItemsOpen && (
+          <SaleItemsStrip
+            party={editParty}
+            products={products}
+            partyRates={partyRates}
+            allDays={allDays}
+            allUdhariOrders={allUdhariOrders}
+            initialItems={editItems}
+            onItemsChange={handleEditItemsChange}
+            onOpenShopRates={onOpenShopRates}
+            onEnter={(items) => commitEdit(items)}
+          />
+        )}
+      </div>
+    );
   };
 
   const renderHandlerBadge = (entry: LedgerEntry) => {
@@ -1596,7 +2564,7 @@ export function LedgerWorkspace({
                   type="button"
                   size="icon-sm"
                   aria-label="Save entry"
-                  onClick={commitEdit}
+                  onClick={() => commitEdit()}
                 >
                   <Check strokeWidth={1.8} />
                 </Button>
@@ -1617,10 +2585,15 @@ export function LedgerWorkspace({
               placeholder="Optional note..."
               onKeyDown={(e) => {
                 if (e.key === "Enter") commitEdit();
-                if (e.key === "Escape") setEditingId(null);
+                if (e.key === "Escape") {
+                  setEditingId(null);
+                  setEditItemsOpen(false);
+                  setEditItems([]);
+                }
               }}
               className="h-8 bg-card text-xs"
             />
+            {renderEditItemsBlock(entry)}
           </li>
         );
       }
@@ -1660,8 +2633,25 @@ export function LedgerWorkspace({
               {renderHandlerBadge(entry)}
               {!fixedMode && entry.mode === "upi" && <UpiBadge />}
             </div>
+            {entry.type === "income" &&
+              entry.items &&
+              entry.items.length > 0 && (
+                <span
+                  className="inline-flex w-fit max-w-full items-center gap-1 rounded-md bg-muted/70 px-1.5 py-0.5 text-[11px] leading-4 text-body-ink"
+                  title={formatSaleLineItemSummary(entry.items)}
+                >
+                  <Package
+                    className="size-3 shrink-0 text-muted-foreground"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                  <span className="num-tabular min-w-0 truncate">
+                    {formatSaleLineItemSummary(entry.items)}
+                  </span>
+                </span>
+              )}
             {entry.note && (
-              <span className="truncate text-xs text-muted-foreground">
+              <span className="truncate text-xs leading-snug text-muted-foreground">
                 {entry.note}
               </span>
             )}
@@ -1776,6 +2766,11 @@ export function LedgerWorkspace({
           suggestions={isIncome ? incomeSuggestions : expenseSuggestions}
           quickPickOptions={isIncome ? incomeQuickPick : expenseQuickPick}
           partyInputRef={isIncome ? incomeInputRef : expenseInputRef}
+          products={products}
+          partyRates={partyRates}
+          allDays={allDays}
+          allUdhariOrders={allUdhariOrders}
+          onOpenShopRates={onOpenShopRates}
           onAddEntry={onAddEntry}
           onOpenUdhariDrawer={isIncome ? onOpenUdhariDrawer : undefined}
           pendingUdhariByCustomer={isIncome ? pendingUdhariByCustomer : undefined}
@@ -1981,6 +2976,7 @@ export function LedgerWorkspace({
                   allowUnassigned
                 />
               </div>
+              {renderEditItemsBlock(entry)}
             </div>
           </TableCell>
           {showModeColumn && (
@@ -2027,7 +3023,7 @@ export function LedgerWorkspace({
                 type="button"
                 size="icon-xs"
                 aria-label="Save entry"
-                onClick={commitEdit}
+                onClick={() => commitEdit()}
               >
                 <Check strokeWidth={1.6} />
               </Button>
@@ -2092,8 +3088,25 @@ export function LedgerWorkspace({
                 <UpiBadge className="sm:hidden" />
               )}
             </div>
+            {entry.type === "income" &&
+              entry.items &&
+              entry.items.length > 0 && (
+                <span
+                  className="inline-flex w-fit max-w-full items-center gap-1 rounded-md bg-muted/70 px-1.5 py-0.5 text-[11px] leading-4 text-body-ink"
+                  title={formatSaleLineItemSummary(entry.items)}
+                >
+                  <Package
+                    className="size-3 shrink-0 text-muted-foreground"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                  <span className="num-tabular min-w-0 truncate">
+                    {formatSaleLineItemSummary(entry.items)}
+                  </span>
+                </span>
+              )}
             {entry.note && (
-              <span className="truncate text-xs text-muted-foreground">
+              <span className="truncate text-xs leading-snug text-muted-foreground">
                 {entry.note}
               </span>
             )}
@@ -2548,6 +3561,11 @@ export function LedgerWorkspace({
               partyInputRef={
                 tableAddType === "income" ? incomeInputRef : expenseInputRef
               }
+              products={products}
+              partyRates={partyRates}
+              allDays={allDays}
+              allUdhariOrders={allUdhariOrders}
+              onOpenShopRates={onOpenShopRates}
               onAddEntry={onAddEntry}
               onOpenUdhariDrawer={
                 tableAddType === "income" ? onOpenUdhariDrawer : undefined

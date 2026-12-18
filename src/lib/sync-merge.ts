@@ -12,6 +12,11 @@ import {
   normalizeStore,
 } from "@/lib/storage";
 import { normalizePartyChannels } from "@/lib/party-channels";
+import {
+  normalizePartyRates,
+  normalizeSaleLineItems,
+  sanitizeSaleLineItemsForEntry,
+} from "@/lib/party-rates";
 import { normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
 import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
 import {
@@ -69,6 +74,11 @@ function dedupeStringsCaseInsensitive(items: string[]): string[] {
 }
 
 function stripEntryMeta(row: SyncLedgerEntryRow): LedgerEntry {
+  const items = sanitizeSaleLineItemsForEntry(
+    row.items,
+    row.type,
+    row.udhariPaymentId
+  );
   return {
     id: row.id,
     type: row.type,
@@ -77,9 +87,58 @@ function stripEntryMeta(row: SyncLedgerEntryRow): LedgerEntry {
     amount: row.amount,
     mode: row.mode,
     ...(row.udhariPaymentId ? { udhariPaymentId: row.udhariPaymentId } : {}),
+    ...(items ? { items } : {}),
     ...(row.handledBy ? { handledBy: row.handledBy } : {}),
     createdAt: row.createdAt,
   };
+}
+
+function findExistingEntry(
+  days: Record<string, DayRecord>,
+  id: string
+): LedgerEntry | undefined {
+  for (const day of Object.values(days)) {
+    const found = day.entries.find((entry) => entry.id === id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Resolve line items for an entry being written to the store:
+ * - expense / Udhari-linked entries never carry items
+ * - `items === undefined` (older Android client) preserves existing items
+ * - an explicit array (including `[]`) replaces/clears items
+ */
+function resolveEntryItemsForStore(
+  incoming: LedgerEntry,
+  existing?: LedgerEntry
+): LedgerEntry {
+  if (incoming.type !== "income" || incoming.udhariPaymentId) {
+    if (incoming.items === undefined) return incoming;
+    const cleaned = { ...incoming };
+    delete cleaned.items;
+    return cleaned;
+  }
+
+  const cleaned = { ...incoming };
+  delete cleaned.items;
+
+  if (incoming.items === undefined) {
+    const preserved = sanitizeSaleLineItemsForEntry(
+      existing?.items,
+      incoming.type,
+      incoming.udhariPaymentId
+    );
+    if (preserved) cleaned.items = preserved;
+    return cleaned;
+  }
+
+  const normalized = normalizeSaleLineItems(incoming.items) ?? [];
+  if (normalized.length > 0) {
+    cleaned.items = normalized;
+  }
+  return cleaned;
 }
 
 function stripProductMeta(row: SyncProductRow): ProductItem {
@@ -263,6 +322,7 @@ export function storeToSyncRows(
     deletedAt: null,
   }));
 
+  const normalizedPartyRates = normalizePartyRates(store.partyRates);
   const settings: SyncSettingsRow = {
     cashBoxMode: store.cashBoxMode,
     pouchDailyTarget: store.pouchDailyTarget ?? DEFAULT_POUCH_DAILY_TARGET,
@@ -272,6 +332,9 @@ export function storeToSyncRows(
     knownUdhariCustomers: [...store.knownUdhariCustomers],
     ...(store.partyChannels && Object.keys(store.partyChannels).length > 0
       ? { partyChannels: { ...store.partyChannels } }
+      : {}),
+    ...(Object.keys(normalizedPartyRates).length > 0
+      ? { partyRates: normalizedPartyRates }
       : {}),
     ...(store.udhariBillCutoffs &&
     Object.keys(store.udhariBillCutoffs).length > 0
@@ -348,7 +411,9 @@ export function applySyncOperationToStore(
     }
 
     case "upsert_entry": {
-      const nextDays = upsertEntryInDays(store.days, op.date, op.entry);
+      const existingEntry = findExistingEntry(store.days, op.entry.id);
+      const entryToStore = resolveEntryItemsForStore(op.entry, existingEntry);
+      const nextDays = upsertEntryInDays(store.days, op.date, entryToStore);
       const nextPayments = op.linkedUdhariPayment
         ? store.udhariPayments.some((p) => p.id === op.linkedUdhariPayment!.id)
           ? store.udhariPayments.map((p) =>
@@ -506,7 +571,7 @@ export function applySyncOperationToStore(
       const nextDays = upsertEntryInDays(
         store.days,
         op.payment.date,
-        op.linkedEntry
+        resolveEntryItemsForStore(op.linkedEntry)
       );
       return {
         ...store,
@@ -588,6 +653,11 @@ export function applySyncOperationToStore(
         // map in that case (LWW only applies to the fields they do send).
         ...(op.partyChannels
           ? { partyChannels: normalizePartyChannels(op.partyChannels) }
+          : {}),
+        // Same omission rule for per-shop rate memory: absent means older
+        // client, so keep the stored map untouched.
+        ...(op.partyRates !== undefined
+          ? { partyRates: normalizePartyRates(op.partyRates) }
           : {}),
         ...(op.udhariBillCutoffs !== undefined
           ? { udhariBillCutoffs: normalizeUdhariBillCutoffs(op.udhariBillCutoffs) }
@@ -825,6 +895,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
 
   const settings = changes.settings;
   const partyChannels = normalizePartyChannels(settings?.partyChannels);
+  const partyRates = normalizePartyRates(settings?.partyRates);
   const udhariBillCutoffs = normalizeUdhariBillCutoffs(
     settings?.udhariBillCutoffs
   );
@@ -866,6 +937,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
       ...derivedCustomers,
     ]),
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
+    ...(Object.keys(partyRates).length > 0 ? { partyRates } : {}),
     ...(Object.keys(udhariBillCutoffs).length > 0
       ? { udhariBillCutoffs }
       : {}),
@@ -900,6 +972,9 @@ export function mergeSyncPullIntoStore(
       knownUdhariCustomers: [...currentStore.knownUdhariCustomers],
       ...(currentStore.partyChannels
         ? { partyChannels: { ...currentStore.partyChannels } }
+        : {}),
+      ...(currentStore.partyRates
+        ? { partyRates: normalizePartyRates(currentStore.partyRates) }
         : {}),
       ...(currentStore.udhariBillCutoffs
         ? { udhariBillCutoffs: { ...currentStore.udhariBillCutoffs } }
@@ -1114,6 +1189,11 @@ export function mergeSyncPullIntoStore(
             pull.changes.settings.partyChannels
           );
         }
+        if (pull.changes.settings.partyRates !== undefined) {
+          next.partyRates = normalizePartyRates(
+            pull.changes.settings.partyRates
+          );
+        }
         if (pull.changes.settings.udhariBillCutoffs !== undefined) {
           next.udhariBillCutoffs = normalizeUdhariBillCutoffs(
             pull.changes.settings.udhariBillCutoffs
@@ -1199,6 +1279,12 @@ export function coalesceOutbox(
       nextOp.udhariBillCutoffs !== undefined
         ? nextOp.udhariBillCutoffs
         : last.udhariBillCutoffs;
+    const coalescedPartyRates =
+      nextOp.partyRates !== undefined
+        ? normalizePartyRates(nextOp.partyRates)
+        : last.partyRates !== undefined
+          ? normalizePartyRates(last.partyRates)
+          : undefined;
     return [
       ...ops.slice(0, -1),
       {
@@ -1223,6 +1309,9 @@ export function coalesceOutbox(
                 ...(nextOp.partyChannels ?? {}),
               },
             }
+          : {}),
+        ...(coalescedPartyRates !== undefined
+          ? { partyRates: coalescedPartyRates }
           : {}),
         ...(coalescedCutoffs !== undefined
           ? { udhariBillCutoffs: coalescedCutoffs }

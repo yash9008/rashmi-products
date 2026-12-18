@@ -6,6 +6,7 @@ import {
   type CustomerChannel,
   type LedgerEntry,
   type LedgerStore,
+  type PartyRateMap,
   type PouchSettlement,
   type ProductItem,
   type UdhariBillCutoff,
@@ -63,6 +64,12 @@ export interface SyncSettingsRow {
    * the stored map.
    */
   partyChannels?: Record<string, CustomerChannel>;
+  /**
+   * Per-shop saved product rates keyed by `normalizePartyKey(party)`.
+   * `undefined` means "not reported by this client" (older Android build) and
+   * must never wipe the stored map.
+   */
+  partyRates?: PartyRateMap;
   /**
    * Per-customer WhatsApp bill cutoffs keyed by `normalizeCustomerKey(name)`.
    * `undefined` means "not reported by this client" (older Android build) and
@@ -158,6 +165,8 @@ export type SyncOperation =
       knownUdhariCustomers?: string[];
       /** Omitted entirely by older clients; never wipes the stored map. */
       partyChannels?: Record<string, CustomerChannel>;
+      /** Omitted entirely by older clients; never wipes the stored map. */
+      partyRates?: PartyRateMap;
       /** Omitted entirely by older clients; whole-map replacement when present. */
       udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
       /** Omitted entirely by older clients; never wipes the stored list. */

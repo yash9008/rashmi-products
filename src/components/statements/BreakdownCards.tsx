@@ -12,6 +12,7 @@ import type {
   GroupedTotal,
   MonthlyStatement,
 } from "@/types/ledger";
+import type { ProductChannelFilter } from "@/lib/product-analytics";
 import {
   BREAKDOWN_LIMIT,
   buildDualToneShares,
@@ -24,7 +25,7 @@ import {
 } from "./helpers";
 
 /** Local view filter — it never touches an accounting total. */
-type ChannelFilter = "all" | CustomerChannel;
+type ChannelFilter = ProductChannelFilter;
 
 const CHANNEL_FILTER_OPTIONS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -43,6 +44,9 @@ interface BreakdownCardsProps {
   udhariPartyKeys?: Set<string>;
   /** Persists one party's `Shop | Direct` channel (shared with Cashbook). */
   onSetPartyChannel?: (party: string, channel: CustomerChannel) => void;
+  /** Optional controlled Wholesale / Direct view filter (defaults to local). */
+  channelFilter?: ChannelFilter;
+  onChannelFilterChange?: (filter: ChannelFilter) => void;
 }
 
 function MoMDeltaBadge({
@@ -252,6 +256,8 @@ export function BreakdownCards({
   partyChannels,
   udhariPartyKeys,
   onSetPartyChannel,
+  channelFilter: controlledChannelFilter,
+  onChannelFilterChange,
 }: BreakdownCardsProps) {
   const mom = statement.momComparison;
   const scoped = scopedTotals(statement, scope);
@@ -268,12 +274,16 @@ export function BreakdownCards({
     period: string;
     filter: ChannelFilter;
   }>({ period: statementPeriodKey, filter: "all" });
-  const channelFilter: ChannelFilter =
+  const localChannelFilter: ChannelFilter =
     channelFilterState.period === statementPeriodKey
       ? channelFilterState.filter
       : "all";
-  const setChannelFilter = (filter: ChannelFilter) =>
+  const channelFilter: ChannelFilter =
+    controlledChannelFilter ?? localChannelFilter;
+  const setChannelFilter = (filter: ChannelFilter) => {
     setChannelFilterState({ period: statementPeriodKey, filter });
+    onChannelFilterChange?.(filter);
+  };
 
   const fullIncomeRows = React.useMemo(
     () => scopedBreakdown(statement.incomeByParty, scope, scoped.inflow),

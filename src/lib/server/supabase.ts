@@ -8,6 +8,7 @@ import {
   type ProductUnit,
 } from "@/types/ledger";
 import { normalizePouchHandedOver } from "@/lib/cash-profiles";
+import { sanitizeSaleLineItemsForEntry } from "@/lib/party-rates";
 import {
   type SyncDayReconciliationRow,
   type SyncLedgerEntryRow,
@@ -73,6 +74,7 @@ export interface DbLedgerEntry {
   amount: number | string;
   mode: "cash" | "upi";
   udhari_payment_id: string | null;
+  items?: unknown;
   handled_by?: string | null;
   created_at: string;
   updated_at: string;
@@ -159,6 +161,8 @@ export interface DbLedgerSettings {
   known_income_parties: string[] | null;
   known_expense_labels: string[] | null;
   known_udhari_customers: string[] | null;
+  party_channels?: unknown;
+  party_rates?: unknown;
   udhari_bill_cutoffs?: unknown;
   profiles?: unknown;
   updated_at: string;
@@ -184,17 +188,24 @@ export interface DbPouchSettlement {
 
 export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
   const note = toOptionalString(row.note);
+  const type = row.type === "expense" ? "expense" : "income";
   const udhariPaymentId = toOptionalString(row.udhari_payment_id);
   const handledBy = toOptionalString(row.handled_by);
+  const items = sanitizeSaleLineItemsForEntry(
+    row.items,
+    type,
+    udhariPaymentId
+  );
   return {
     id: row.id,
     date: row.date,
-    type: row.type === "expense" ? "expense" : "income",
+    type,
     party: row.party ?? "",
     ...(note !== undefined ? { note } : {}),
     amount: toFiniteNumber(row.amount, 0),
     mode: row.mode === "upi" ? "upi" : "cash",
     ...(udhariPaymentId !== undefined ? { udhariPaymentId } : {}),
+    ...(items !== undefined ? { items } : {}),
     ...(handledBy !== undefined ? { handledBy } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
