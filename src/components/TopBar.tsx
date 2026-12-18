@@ -11,6 +11,7 @@ import {
   Landmark,
   Menu,
   Moon,
+  MoreHorizontal,
   Printer,
   Search,
   SlidersHorizontal,
@@ -122,6 +123,7 @@ export function TopBar({
 }: TopBarProps) {
   const [dateOpen, setDateOpen] = React.useState(false);
   const [periodOpen, setPeriodOpen] = React.useState(false);
+  const [mobileExportOpen, setMobileExportOpen] = React.useState(false);
   const { isDark, toggleTheme } = useTheme();
   const [customExpanded, setCustomExpanded] = React.useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = React.useState(false);
@@ -207,7 +209,7 @@ export function TopBar({
 
   const statusLabel =
     statementStatus === "mtd"
-      ? "MTD"
+      ? "This month"
       : statementStatus === "custom"
         ? "Custom"
         : statementStatus === "upcoming"
@@ -684,7 +686,7 @@ export function TopBar({
         )}
 
         {activeView === "statements" && (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <div className="hidden sm:block">{renderPeriodPicker(false)}</div>
 
             {canPrint && (
@@ -699,7 +701,7 @@ export function TopBar({
                 title="Print or save as PDF (A4)"
                 aria-disabled={statementIsEmpty || undefined}
                 className={cn(
-                  "h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5",
+                  "hidden h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:inline-flex sm:px-2.5",
                   statementIsEmpty && "opacity-50"
                 )}
               >
@@ -708,8 +710,7 @@ export function TopBar({
                   strokeWidth={1.6}
                   className="text-muted-foreground"
                 />
-                {/* Icon-only below sm, so "Statements" keeps a whole word. */}
-                <span className="hidden sm:inline">PDF</span>
+                <span>PDF</span>
               </Button>
             )}
 
@@ -725,7 +726,7 @@ export function TopBar({
                 aria-disabled={statementIsEmpty || undefined}
                 title="Exports every channel — cash and UPI — regardless of the on-screen scope"
                 className={cn(
-                  "h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:px-2.5",
+                  "hidden h-8 px-2 text-xs font-medium text-body-ink hover:bg-surface-warm hover:text-foreground sm:inline-flex sm:px-2.5",
                   statementIsEmpty && "opacity-50"
                 )}
               >
@@ -734,10 +735,73 @@ export function TopBar({
                   strokeWidth={1.6}
                   className="text-muted-foreground"
                 />
-                {/* Icon-only below sm, like PDF: at 320px the header has to
-                    hold the title, the period stepper and the UPI chip. */}
-                <span className="hidden sm:inline">CSV</span>
+                <span>CSV</span>
               </Button>
+            )}
+
+            {(canPrint || (canExportCSV && onExportStatementCSV)) && (
+              <Popover open={mobileExportOpen} onOpenChange={setMobileExportOpen}>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Statement export options"
+                      className="size-10 shrink-0 text-body-ink hover:bg-surface-warm hover:text-foreground sm:hidden"
+                    >
+                      <MoreHorizontal
+                        className="size-[18px]"
+                        strokeWidth={1.6}
+                      />
+                    </Button>
+                  }
+                />
+                <PopoverContent align="end" className="w-56 p-1.5">
+                  {canPrint && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileExportOpen(false);
+                        if (!statementIsEmpty) window.print();
+                      }}
+                      aria-disabled={statementIsEmpty || undefined}
+                      className={cn(
+                        "flex min-h-[44px] w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-warm",
+                        statementIsEmpty && "opacity-50"
+                      )}
+                    >
+                      <Printer
+                        className="size-4 shrink-0 text-muted-foreground"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                      />
+                      <span>Print / Save PDF</span>
+                    </button>
+                  )}
+                  {canExportCSV && onExportStatementCSV && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileExportOpen(false);
+                        if (!statementIsEmpty) onExportStatementCSV();
+                      }}
+                      aria-disabled={statementIsEmpty || undefined}
+                      className={cn(
+                        "flex min-h-[44px] w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-surface-warm",
+                        statementIsEmpty && "opacity-50"
+                      )}
+                    >
+                      <Download
+                        className="size-4 shrink-0 text-muted-foreground"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                      />
+                      <span>Export CSV</span>
+                    </button>
+                  )}
+                </PopoverContent>
+              </Popover>
             )}
           </div>
         )}

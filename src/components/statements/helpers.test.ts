@@ -3,13 +3,17 @@ import test from "node:test";
 import { computeMonthlyStatement } from "@/lib/accounting";
 import { collectUdhariPartyKeys, toPaise } from "@/lib/party-channels";
 import {
+  buildCashBoxWalkParts,
   buildCumulativeSeries,
   buildDonutShares,
   buildDualToneShares,
   buildEarnedIncomeSplit,
+  buildEarnedSplitParts,
   buildProfitBridge,
   computeIncomeChannelSplit,
   deriveIncomeChannelRows,
+  formatStatementHeaderCue,
+  formatStatementPeriodCue,
   getCarriedClosingCash,
   scopedBreakdown,
   safeSharePercent,
@@ -465,4 +469,222 @@ test("E: split foots against a real statement without moving any accounting figu
   assert.equal(tagged.find((r) => r.name === "Khedekar")?.channel, "wholesale");
   assert.equal(tagged.find((r) => r.name === "Walk-in UPI")?.channel, "direct");
   assert.equal("channel" in statement.incomeByParty[0], false);
+});
+
+/* ------------------- Readable redesign pure helpers ------------------ */
+
+test("F: prior-month Udhari carry-forward never conflates with this period's Udhari change", () => {
+  // Prior months left ₹80,000 pending across all customers; THIS period billed
+  // ₹10,000 and collected ₹4,000 of older Udhari through cash.
+  const statement = {
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+    asOfDate: "2026-12-18",
+    status: "mtd" as const,
+    cashIncome: 54000, // includes the ₹4,000 linked collection
+    upiIncome: 10000,
+    earnedIncome: 70000, // 54,000 + 10,000 − 4,000 linked + 10,000 billed
+    udhariBilledThisMonth: 10000,
+    linkedUdhariCollectedThisMonth: 4000,
+    totalOutstandingUdhari: 80000, // cumulative across all time
+    netProfit: 50000, // totalIncome 64,000 − expenses 14,000
+    earnedProfit: 56000, // 50,000 + 10,000 − 4,000
+  };
+  const daysByDate = {
+    "2026-12-05": makeRecord([
+      makeEntry("linked-cash", 4000, { udhariPaymentId: "pay-prior" }),
+    ]),
+  };
+
+  const split = buildEarnedIncomeSplit(statement, daysByDate);
+  assert.equal(split.cash, 50000);
+  assert.equal(split.upi, 10000);
+  assert.equal(split.udhari, 10000);
+  assert.equal(split.total, 70000);
+  assert.notEqual(
+    split.udhari,
+    statement.totalOutstandingUdhari,
+    "sales split uses billed-this-period, never cumulative pending"
+  );
+
+  const parts = buildEarnedSplitParts(split);
+  assert.deepEqual(
+    parts.map((p) => [p.label, p.amount]),
+    [
+      ["Cash", 50000],
+      ["UPI", 10000],
+      ["Udhari", 10000],
+    ]
+  );
+  assert.equal(
+    parts.reduce((sum, p) => sum + p.amount, 0),
+    split.total,
+    "sales subline foots to total sales"
+  );
+
+  // This period's net Udhari change (Earned Profit − Net Profit) is
+  // billed − linked = ₹6,000, completely separate from ₹80,000 pending.
+  assert.equal(statement.earnedProfit - statement.netProfit, 6000);
+  assert.equal(
+    statement.udhariBilledThisMonth -
+      statement.linkedUdhariCollectedThisMonth,
+    6000
+  );
+  assert.notEqual(
+    statement.totalOutstandingUdhari,
+    statement.earnedProfit - statement.netProfit
+  );
+
+  const bridge = buildProfitBridge(statement);
+  assert.equal(bridge.paidLinked, 4000);
+  assert.equal(
+    bridge.cashProfit + bridge.billed - bridge.paidLinked,
+    bridge.earnedProfit
+  );
+});
+
+test("G: cash box walk includes Float/Deposited only when non-zero and handles zero/negative cash", () => {
+  const plain = buildCashBoxWalkParts({
+    openingCash: 1000,
+    cashIncome: 5000,
+    cashExpenses: 8000,
+    totalCashAdded: 0,
+    totalCashDeposited: 0,
+  });
+  assert.deepEqual(
+    plain.map((p) => [p.key, p.operator, p.amount]),
+    [
+      ["opening", "", 1000],
+      ["cashIn", "+", 5000],
+      ["cashOut", "−", 8000],
+    ]
+  );
+
+  const withAdjustments = buildCashBoxWalkParts({
+    openingCash: 2000,
+    cashIncome: 3000,
+    cashExpenses: 1000,
+    totalCashAdded: 1500,
+    totalCashDeposited: 2500,
+  });
+  assert.deepEqual(
+    withAdjustments.map((p) => [p.key, p.operator, p.amount]),
+    [
+      ["opening", "", 2000],
+      ["cashIn", "+", 3000],
+      ["cashOut", "−", 1000],
+      ["float", "+", 1500],
+      ["deposited", "−", 2500],
+    ]
+  );
+
+  // Shortfall (negative closing cash) keeps a clean three-term walk that
+  // still foots: Opening 500 + Cash In 1,000 − Cash Out 4,000 = −2,500.
+  const shortfall = buildCashBoxWalkParts({
+    openingCash: 500,
+    cashIncome: 1000,
+    cashExpenses: 4000,
+    totalCashAdded: 0,
+    totalCashDeposited: 0,
+  });
+  assert.equal(shortfall.length, 3, "no Float/Deposited terms when zero");
+  const shortfallClosing = shortfall.reduce(
+    (sum, part) =>
+      part.operator === "−" ? sum - part.amount : sum + part.amount,
+    0
+  );
+  assert.equal(shortfallClosing, -2500);
+
+  // Zero / negative opening is preserved exactly (rendered with true minus).
+  const zeroClosing = buildCashBoxWalkParts({
+    openingCash: -250,
+    cashIncome: 250,
+    cashExpenses: 0,
+    totalCashAdded: 0,
+    totalCashDeposited: 0,
+  });
+  assert.equal(zeroClosing[0]?.amount, -250);
+  assert.deepEqual(
+    zeroClosing.map((p) => p.operator),
+    ["", "+", "−"]
+  );
+  assert.equal(
+    zeroClosing.reduce(
+      (sum, part) =>
+        part.operator === "−" ? sum - part.amount : sum + part.amount,
+      0
+    ),
+    0
+  );
+});
+
+test("H: period cues stay plain-language (never MTD) for MTD, closed, custom and empty months", () => {
+  const mtd = {
+    status: "mtd" as const,
+    startDate: "2026-12-01",
+    endDate: "2026-12-31",
+    asOfDate: "2026-12-18",
+  };
+  assert.equal(formatStatementPeriodCue(mtd), "1–18 Dec");
+  assert.equal(formatStatementHeaderCue(mtd), "1–18 Dec · 18 days");
+
+  const closed = {
+    status: "closed" as const,
+    startDate: "2026-11-01",
+    endDate: "2026-11-30",
+    asOfDate: "2026-11-30",
+  };
+  assert.equal(formatStatementPeriodCue(closed), "Full month");
+  assert.equal(formatStatementHeaderCue(closed), "Full month · 30 days");
+
+  const singleDay = {
+    status: "custom" as const,
+    startDate: "2026-12-18",
+    endDate: "2026-12-18",
+    asOfDate: "2026-12-18",
+  };
+  assert.equal(formatStatementPeriodCue(singleDay), "18 Dec");
+  assert.equal(formatStatementHeaderCue(singleDay), "18 Dec · 1 day");
+
+  const crossMonth = {
+    status: "custom" as const,
+    startDate: "2026-11-28",
+    endDate: "2026-12-03",
+    asOfDate: "2026-12-03",
+  };
+  assert.equal(formatStatementPeriodCue(crossMonth), "28 Nov–3 Dec");
+  assert.equal(
+    formatStatementHeaderCue(crossMonth),
+    "28 Nov–3 Dec · 6 days"
+  );
+
+  // 0-active-day empty months report the honest period instead of breaking.
+  const emptyClosed = { ...closed, activeDaysCount: 0 };
+  assert.equal(formatStatementPeriodCue(emptyClosed), "Full month");
+  assert.equal(formatStatementHeaderCue(emptyClosed), "Full month · 30 days");
+  const emptyMtd = { ...mtd, activeDaysCount: 0 };
+  assert.equal(formatStatementPeriodCue(emptyMtd), "1–18 Dec");
+  assert.equal(formatStatementHeaderCue(emptyMtd), "1–18 Dec · 18 days");
+
+  const upcoming = {
+    status: "upcoming" as const,
+    startDate: "2027-01-01",
+    endDate: "2027-01-31",
+    asOfDate: "2027-01-31",
+  };
+  const allCues = [
+    mtd,
+    closed,
+    singleDay,
+    crossMonth,
+    emptyClosed,
+    emptyMtd,
+    upcoming,
+  ].map((s) => `${formatStatementPeriodCue(s)} ${formatStatementHeaderCue(s)}`);
+  for (const cue of allCues) {
+    assert.ok(
+      !/\bMTD\b/i.test(cue),
+      `period cue must not emit MTD jargon: "${cue}"`
+    );
+  }
 });

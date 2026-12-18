@@ -5,15 +5,18 @@ import { CurrencyAmount } from "@/components/CurrencyAmount";
 import {
   formatINR,
   formatMonthNameShort,
-  formatShortDate,
   getYearMonth,
   shiftYearMonth,
 } from "@/lib/format";
 import type { MonthlyStatement } from "@/types/ledger";
 import {
+  buildCashBoxWalkParts,
+  buildEarnedSplitParts,
+  formatStatementPeriodCue,
+  hasUdhariActivity,
   scopedTotals,
-  UPI_OUT_SEGMENT_CLASS,
   type ChannelScope,
+  type EarnedIncomeSplit,
 } from "./helpers";
 
 interface StatementKpiStripProps {
@@ -21,13 +24,7 @@ interface StatementKpiStripProps {
   scope: ChannelScope;
   carriedClosingCash: number | null;
   onOpenUdhari: () => void;
-}
-
-function formatMarginPercent(percent: number | null): string | null {
-  if (percent === null) return null;
-  return percent < 0
-    ? `−${Math.abs(percent).toFixed(1)}%`
-    : `${percent.toFixed(1)}%`;
+  earnedSplit: EarnedIncomeSplit;
 }
 
 /** Month-over-month pill (percent when available, signed amount otherwise). */
@@ -44,7 +41,7 @@ function MoMPill({
   return (
     <span
       className={cn(
-        "num-tabular inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium",
+        "num-tabular inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
         favorable ? "bg-income-soft text-income" : "bg-expense-soft text-expense"
       )}
     >
@@ -64,64 +61,73 @@ function MoMPill({
   );
 }
 
-/** Concise summary line: margin · active days · avg per active day. */
-function SummaryLine({ parts }: { parts: string[] }) {
-  if (parts.length === 0) return null;
-  return (
-    <span className="num-tabular flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
-      {parts.map((part, index) => (
-        <React.Fragment key={part}>
-          {index > 0 && (
-            <span aria-hidden="true" className="shrink-0">
-              ·
-            </span>
-          )}
-          <span className="whitespace-nowrap">{part}</span>
-        </React.Fragment>
-      ))}
-    </span>
-  );
+type RowTone = "income" | "expense" | "neutral";
+
+function toneForSigned(value: number): RowTone {
+  if (value > 0) return "income";
+  if (value < 0) return "expense";
+  return "neutral";
 }
 
-/** Inflow vs outflow share bar — the period's flow shape in one glance. */
-function FlowShareBar({
-  inflow,
-  outflow,
+/**
+ * One plain-language ledger equation row: readable label + Marathi cue on
+ * the left, crisp right-aligned figure on the right, optional quiet subline.
+ */
+function AccountRow({
+  label,
+  cue,
+  value,
+  signed = false,
+  forceMinus = false,
+  tone,
+  subline,
+  pill,
+  hero = false,
 }: {
-  inflow: number;
-  outflow: number;
+  label: string;
+  cue: string;
+  value: number;
+  signed?: boolean;
+  forceMinus?: boolean;
+  tone: RowTone;
+  subline?: string;
+  pill?: React.ReactNode;
+  hero?: boolean;
 }) {
-  const total = inflow + outflow;
-  if (total <= 0) return null;
-  const incomeShare = Math.min(
-    100,
-    Math.max(0, Math.round((inflow / total) * 100))
-  );
-  const expenseShare = 100 - incomeShare;
   return (
-    <div className="mt-2.5">
-      <div
-        className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
-        role="img"
-        aria-label={`Flow split: Inflow ${formatINR(inflow)} (${incomeShare}%), Outflow ${formatINR(outflow)} (${expenseShare}%)`}
-      >
-        {incomeShare > 0 && (
-          <div
-            className="h-full rounded-full bg-income"
-            style={{ width: `${incomeShare}%` }}
+    <div className="flex flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="flex flex-wrap items-baseline gap-x-1.5 text-[14px] leading-5 font-medium text-foreground">
+          <span>{label}</span>
+          <span className="marathi-cue text-[13px] font-normal text-muted-foreground">
+            {cue}
+          </span>
+        </span>
+        <span className="inline-flex shrink-0 items-center justify-end gap-2">
+          {pill}
+          <CurrencyAmount
+            value={value}
+            signed={signed}
+            forceMinus={forceMinus}
+            variant={hero ? "hero" : "default"}
+            className={cn(
+              hero
+                ? "text-[28px] leading-none font-semibold tracking-[-0.025em] sm:text-[32px] print:text-[22px]"
+                : "text-[17px] leading-none font-semibold tracking-[-0.01em] sm:text-[18px] print:text-[14px]",
+              tone === "income"
+                ? "text-income"
+                : tone === "expense"
+                  ? "text-expense"
+                  : "text-muted-foreground"
+            )}
           />
-        )}
-        {expenseShare > 0 && (
-          <div
-            className="h-full rounded-full bg-expense"
-            style={{ width: `${expenseShare}%` }}
-          />
-        )}
+        </span>
       </div>
-      <div className="num-tabular mt-1 flex items-baseline justify-between gap-2 text-[11px] leading-4 text-muted-foreground">
-        <span>Inflow {incomeShare}%</span>
-        <span>Outflow {expenseShare}%</span>
-      </div>
+      {subline && (
+        <span className="num-tabular text-xs leading-5 text-muted-foreground">
+          {subline}
+        </span>
+      )}
     </div>
   );
 }
@@ -131,358 +137,338 @@ export function StatementKpiStrip({
   scope,
   carriedClosingCash,
   onOpenUdhari,
+  earnedSplit,
 }: StatementKpiStripProps) {
   const mom = statement.momComparison;
   const scoped = scopedTotals(statement, scope);
-  const scopeNetLabel =
-    scope === "cash" ? "Cash Net" : scope === "upi" ? "UPI Net" : "Net Profit";
-  // Earned Profit is an All-Business accrual figure only — under a Cash or
-  // UPI scope it would silently mix channels, so the hero stays cash-basis.
-  // In All Business scope the hero is Earned Profit in EVERY state (figure
-  // equals Net Profit when the period has no Udhari activity).
   const isAllScope = scope === "all";
-  const showEarnedHero = isAllScope;
   const isEmptyPeriod = statement.activeDaysCount === 0;
+
   const carriedFromLabel = formatMonthNameShort(
     shiftYearMonth(getYearMonth(statement.startDate), -1)
   );
 
-  const scopedMarginPercent =
-    scoped.inflow > 0 ? (scoped.net / scoped.inflow) * 100 : null;
-  const avgPerDay =
-    scoped.activeDays > 0 ? scoped.inflow / scoped.activeDays : 0;
-  const earnedAvgPerDay =
-    scoped.activeDays > 0 ? statement.earnedIncome / scoped.activeDays : 0;
-  const outflowSharePercent =
-    scoped.inflow > 0 ? (scoped.outflow / scoped.inflow) * 100 : null;
-
-  const earnedMargin = formatMarginPercent(
-    statement.earnedProfitMarginPercent
-  );
-  const formattedMargin = formatMarginPercent(scopedMarginPercent);
-  const activeDaysLabel = `${scoped.activeDays} ${
-    scoped.activeDays === 1 ? "active day" : "active days"
-  }`;
-
-  const heroSummaryParts: string[] = [];
-  if (showEarnedHero) {
-    if (earnedMargin !== null) heroSummaryParts.push(`${earnedMargin} margin`);
-    heroSummaryParts.push(activeDaysLabel);
-    if (scoped.activeDays > 0) {
-      heroSummaryParts.push(
-        `Avg earned ${formatINR(Math.round(earnedAvgPerDay))}/day`
-      );
-    }
-  } else {
-    if (formattedMargin !== null) heroSummaryParts.push(`${formattedMargin} margin`);
-    heroSummaryParts.push(activeDaysLabel);
-    if (scoped.activeDays > 0) {
-      heroSummaryParts.push(`Avg ${formatINR(Math.round(avgPerDay))}/day`);
-    }
-  }
-
-  const heroValue = showEarnedHero ? statement.earnedProfit : scoped.net;
+  const earnedProfit = statement.earnedProfit;
   // MoM pills never render against a zero current-period figure or an empty
   // period — a ↓100.0% badge on ₹0 reads as a loss that did not happen.
-  const showHeroMoM =
+  const showProfitMoM =
+    mom !== null && isAllScope && earnedProfit !== 0 && scoped.activeDays > 0;
+  const showExpenseMoM =
     mom !== null &&
     isAllScope &&
-    heroValue !== 0 &&
-    scoped.activeDays > 0;
-  const showOutflowMoM =
-    mom !== null &&
     statement.totalExpenses !== 0 &&
     scoped.activeDays > 0;
-  const expenseSplitTotal = statement.totalExpenses;
-  const cashExpensePercent =
-    expenseSplitTotal > 0
-      ? (statement.cashExpenses / expenseSplitTotal) * 100
-      : 0;
-  const showAsOf =
-    statement.status === "mtd" || statement.status === "custom";
 
-  const pendingLink = (
-    <>
-      {statement.totalOutstandingUdhari > 0 ? (
-        <button
-          type="button"
-          onClick={onOpenUdhari}
-          className="num-tabular mt-auto inline-flex min-h-6 items-center gap-1 pt-1.5 text-[11px] font-medium tracking-tight text-udhari transition-colors hover:underline hover:underline-offset-2"
-        >
-          <span>
-            Pending Udhari {formatINR(statement.totalOutstandingUdhari)}
-            {isEmptyPeriod && ` · from ${carriedFromLabel}`}
-          </span>
-          <ArrowRight className="size-3 shrink-0" strokeWidth={1.6} />
-        </button>
-      ) : (
-        <span className="num-tabular mt-auto block pt-1.5 text-[11px] text-muted-foreground">
-          Pending Udhari {formatINR(0)}
-        </span>
-      )}
-    </>
-  );
+  const splitParts = buildEarnedSplitParts(earnedSplit);
+  const salesSubline =
+    statement.earnedIncome > 0 && splitParts.length > 0
+      ? splitParts
+          .map((part) => `${part.label} ${formatINR(part.amount)}`)
+          .join(" · ")
+      : undefined;
+
+  const expenseChannelParts: string[] = [];
+  if (statement.cashExpenses > 0) {
+    expenseChannelParts.push(`Cash ${formatINR(statement.cashExpenses)}`);
+  }
+  if (statement.upiExpenses > 0) {
+    expenseChannelParts.push(`UPI ${formatINR(statement.upiExpenses)}`);
+  }
+  const expenseSubline =
+    statement.totalExpenses > 0 && expenseChannelParts.length > 0
+      ? expenseChannelParts.join(" · ")
+      : undefined;
+
+  const showReceivedProfit =
+    hasUdhariActivity(statement) ||
+    statement.netProfit !== statement.earnedProfit;
+
+  const averageBasis = isAllScope
+    ? statement.earnedIncome
+    : scope === "cash"
+      ? statement.cashIncome
+      : statement.upiIncome;
+  const avgPerActiveDay =
+    scoped.activeDays > 0 ? averageBasis / scoped.activeDays : 0;
+
+  const boxClosingCash =
+    isEmptyPeriod && carriedClosingCash !== null
+      ? carriedClosingCash
+      : statement.closingCash;
+  const isBoxShortfall = statement.hasCashShortfall || boxClosingCash < 0;
+  const walkParts = buildCashBoxWalkParts(statement);
+  const showCarriedBox = isEmptyPeriod && carriedClosingCash !== null;
 
   return (
-    <section aria-label="Statement highlights" className="print-exact print-avoid-break">
-      <div
-        className={cn(
-          "grid grid-cols-2 gap-3",
-          isAllScope
-            ? "lg:grid-cols-[1.55fr_1fr_1fr] print:grid-cols-3"
-            : "lg:grid-cols-4 print:grid-cols-4"
-        )}
-      >
-        {/* Hero — Earned Profit in All Business scope (every state); scoped Net otherwise */}
-        <div
-          className={cn(
-            "metric-card relative col-span-2 overflow-hidden border-t-[3px] px-4 py-3.5 lg:col-span-1 print:col-span-1",
-            // Zero keeps the emerald accent — the hero never loses it.
-            heroValue < 0 ? "border-t-expense" : "border-t-income",
-            isEmptyPeriod &&
-              (heroValue < 0 ? "border-t-expense/35" : "border-t-income/35")
-          )}
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="metric-label block">
-              {showEarnedHero ? "Earned Profit" : scopeNetLabel}
-            </span>
-            {showAsOf && (
-              <span className="num-tabular text-[11px] leading-4 text-muted-foreground">
-                As of {formatShortDate(statement.asOfDate)}
+    <section
+      aria-label="Statement highlights"
+      className="print-exact print-avoid-break"
+    >
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.4fr_1fr] print:grid-cols-[1.4fr_1fr] print:gap-4">
+        {/* Card 1 — plain ledger equation (Monthly Account) */}
+        <div className="metric-card relative overflow-hidden px-4 py-4 sm:px-5 print-exact print-reset">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <div className="flex items-baseline gap-2">
+              <h2 className="text-[14px] font-semibold tracking-tight text-foreground sm:text-[15px]">
+                Monthly Account
+              </h2>
+              <span className="marathi-cue text-[13px] text-muted-foreground">
+                हिशोब
               </span>
-            )}
-          </div>
-
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <CurrencyAmount
-              value={heroValue}
-              signed
-              variant="hero"
-              className={cn(
-                "text-[26px] leading-none font-semibold tracking-[-0.025em] sm:text-[30px] lg:text-[32px] print:text-xl",
-                heroValue > 0
-                  ? "text-income"
-                  : heroValue < 0
-                    ? "text-expense"
-                    : "text-muted-foreground"
-              )}
-            />
-            {showHeroMoM && mom && (
-              <MoMPill
-                deltaAmount={mom.earnedDeltaAmount}
-                deltaPercent={mom.earnedDeltaPercent}
-              />
-            )}
-          </div>
-
-          {showEarnedHero && (
-            <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 border-t border-border pt-2">
-              <span className="text-xs font-medium text-body-ink">
-                Cash Profit (Received)
-              </span>
-              <CurrencyAmount
-                value={statement.netProfit}
-                signed
-                className={cn(
-                  "text-[14px] font-semibold",
-                  statement.netProfit > 0
-                    ? "text-income"
-                    : statement.netProfit < 0
-                      ? "text-expense"
-                      : "text-muted-foreground"
-                )}
-              />
             </div>
-          )}
-
-          <div className="mt-1.5">
-            <SummaryLine parts={heroSummaryParts} />
-          </div>
-
-          <FlowShareBar inflow={scoped.inflow} outflow={scoped.outflow} />
-        </div>
-
-        {/* Cash Profit card is folded into the hero's secondary line in All
-            Business scope. Scoped views keep their scoped inflow card. */}
-        {!isAllScope && (
-          <div
-            className={cn(
-              "metric-card relative flex flex-col overflow-hidden border-t-[3px] border-t-income px-4 py-3.5",
-              isEmptyPeriod && "border-t-income/35"
-            )}
-          >
-            <span className="metric-label block">
-              {scope === "cash" ? "Cash Inflow" : "UPI Inflow"}
-            </span>
-            <div className="mt-1.5">
-              <CurrencyAmount
-                value={scoped.inflow}
-                variant="hero"
-                className="text-[20px] leading-none font-semibold tracking-[-0.015em] text-income sm:text-[22px] print:text-[16px]"
-              />
-            </div>
-            <span className="num-tabular mt-auto block pt-1.5 text-[11px] text-muted-foreground">
-              {`${scoped.activeDays} ${scoped.activeDays === 1 ? "day" : "days"} of inflow`}
+            <span className="num-tabular text-[13px] font-medium text-muted-foreground">
+              {formatStatementPeriodCue(statement)}
             </span>
           </div>
-        )}
 
-        {/* Total Outflow (Expenses) — All Business; scoped outflow otherwise */}
-        <div
-          className={cn(
-            "metric-card relative flex flex-col overflow-hidden border-t-[3px] px-4 py-3.5",
-            isAllScope && "col-span-2 lg:col-span-1 print:col-span-1",
-            statement.totalExpenses > 0 ||
-              (scope !== "all" && scoped.outflow > 0) ||
-              isEmptyPeriod
-              ? "border-t-expense"
-              : "border-t-muted-foreground/40",
-            isEmptyPeriod && "border-t-expense/35"
-          )}
-        >
-          <span className="metric-label block">
-            {scope === "all"
-              ? "Total Outflow"
-              : scope === "cash"
-                ? "Cash Outflow"
-                : "UPI Outflow"}
-          </span>
-          <div className="mt-1.5">
-            <CurrencyAmount
-              value={scope === "all" ? statement.totalExpenses : scoped.outflow}
-              variant="hero"
-              className={cn(
-                "text-[20px] leading-none font-semibold tracking-[-0.015em] sm:text-[22px] print:text-[16px]",
-                (scope === "all"
-                  ? statement.totalExpenses
-                  : scoped.outflow) > 0
-                  ? "text-expense"
-                  : "text-muted-foreground"
-              )}
-            />
-          </div>
-          {scope === "all" ? (
-            <div className="mt-auto flex flex-col gap-1.5 pt-1.5">
-              {showOutflowMoM && mom && (
-                <span>
-                  <MoMPill
-                    deltaAmount={mom.expenseDeltaAmount}
-                    deltaPercent={mom.expenseDeltaPercent}
-                    invert
+          {isAllScope ? (
+            <>
+              <div className="mt-3.5 flex flex-col gap-3.5">
+                <AccountRow
+                  label="Total Sales"
+                  cue="एकूण जमा"
+                  value={statement.earnedIncome}
+                  tone={statement.earnedIncome > 0 ? "income" : "neutral"}
+                  subline={salesSubline}
+                />
+
+                <AccountRow
+                  label="Expenses"
+                  cue="खर्च"
+                  value={statement.totalExpenses}
+                  forceMinus={statement.totalExpenses > 0}
+                  tone={statement.totalExpenses > 0 ? "expense" : "neutral"}
+                  subline={expenseSubline}
+                  pill={
+                    showExpenseMoM && mom ? (
+                      <MoMPill
+                        deltaAmount={mom.expenseDeltaAmount}
+                        deltaPercent={mom.expenseDeltaPercent}
+                        invert
+                      />
+                    ) : undefined
+                  }
+                />
+              </div>
+
+              <div className="mt-3.5 border-t border-border pt-3.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                  <span className="flex flex-wrap items-baseline gap-x-2 text-[14px] leading-5 font-semibold text-foreground">
+                    <span>Monthly Profit</span>
+                    <span className="marathi-cue text-[13px] font-normal text-muted-foreground">
+                      एकूण नफा
+                    </span>
+                  </span>
+                  {showProfitMoM && mom && (
+                    <MoMPill
+                      deltaAmount={mom.earnedDeltaAmount}
+                      deltaPercent={mom.earnedDeltaPercent}
+                    />
+                  )}
+                </div>
+                <div className="mt-1.5">
+                  <CurrencyAmount
+                    value={earnedProfit}
+                    signed
+                    variant="hero"
+                    className={cn(
+                      "text-[28px] leading-none font-semibold tracking-[-0.025em] sm:text-[32px] print:text-[22px]",
+                      earnedProfit > 0
+                        ? "text-income"
+                        : earnedProfit < 0
+                          ? "text-expense"
+                          : "text-muted-foreground"
+                    )}
                   />
-                </span>
-              )}
-              <div
-                className="flex h-1.5 w-full gap-[2px] overflow-hidden rounded-full bg-muted"
-                role="img"
-                aria-label={
-                  expenseSplitTotal > 0
-                    ? `Expenses split: Cash ${formatINR(statement.cashExpenses)}, UPI ${formatINR(statement.upiExpenses)}`
-                    : "No expenses in this period"
-                }
-              >
-                {expenseSplitTotal > 0 && (
-                  <>
-                    <div
-                      className="h-full bg-expense"
-                      style={{ width: `${Math.min(100, cashExpensePercent)}%` }}
+                </div>
+
+                {showReceivedProfit && (
+                  <div className="mt-3 flex items-center justify-between gap-3 rounded-md bg-surface-warm px-3 py-2.5">
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] font-medium text-foreground">
+                        <span>Received Profit</span>
+                        <span className="marathi-cue text-xs font-normal text-muted-foreground">
+                          रोख + UPI नफा
+                        </span>
+                      </span>
+                      <span className="text-xs leading-4 text-muted-foreground">
+                        Received after expenses
+                      </span>
+                    </div>
+                    <CurrencyAmount
+                      value={statement.netProfit}
+                      signed
+                      className={cn(
+                        "shrink-0 text-[17px] font-semibold",
+                        statement.netProfit > 0
+                          ? "text-income"
+                          : statement.netProfit < 0
+                            ? "text-expense"
+                            : "text-muted-foreground"
+                      )}
                     />
-                    <div
-                      className={cn("h-full", UPI_OUT_SEGMENT_CLASS)}
-                      style={{
-                        width: `${Math.max(0, 100 - Math.min(100, cashExpensePercent))}%`,
-                      }}
-                    />
-                  </>
+                  </div>
                 )}
               </div>
-              <span className="num-tabular flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
-                <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                  <span
-                    className="size-1.5 shrink-0 rounded-full bg-expense"
-                    aria-hidden="true"
-                  />
-                  Cash {formatINR(statement.cashExpenses)}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                  <span
-                    className={cn("size-1.5 shrink-0 rounded-full", UPI_OUT_SEGMENT_CLASS)}
-                    aria-hidden="true"
-                  />
-                  UPI {formatINR(statement.upiExpenses)}
-                </span>
-              </span>
-            </div>
+            </>
+          ) : scope === "cash" ? (
+            <>
+              <div className="mt-3.5 flex flex-col gap-3.5">
+                <AccountRow
+                  label="Cash In"
+                  cue="रोख जमा"
+                  value={statement.cashIncome}
+                  tone={statement.cashIncome > 0 ? "income" : "neutral"}
+                />
+                <AccountRow
+                  label="Cash Expenses"
+                  cue="रोख खर्च"
+                  value={statement.cashExpenses}
+                  forceMinus={statement.cashExpenses > 0}
+                  tone={statement.cashExpenses > 0 ? "expense" : "neutral"}
+                />
+              </div>
+              <div className="mt-3.5 border-t border-border pt-3.5">
+                <AccountRow
+                  label="Cash Net"
+                  cue="रोख निव्वळ"
+                  value={statement.cashNet}
+                  signed
+                  tone={toneForSigned(statement.cashNet)}
+                  hero
+                />
+              </div>
+            </>
           ) : (
-            <span className="num-tabular mt-auto block pt-1.5 text-[11px] text-muted-foreground">
-              {outflowSharePercent !== null
-                ? `${outflowSharePercent.toFixed(1)}% of inflow`
-                : "No inflow"}
-            </span>
+            <>
+              <div className="mt-3.5 flex flex-col gap-3.5">
+                <AccountRow
+                  label="UPI In"
+                  cue="UPI जमा"
+                  value={statement.upiIncome}
+                  tone={statement.upiIncome > 0 ? "income" : "neutral"}
+                />
+                <AccountRow
+                  label="UPI Expenses"
+                  cue="UPI खर्च"
+                  value={statement.upiExpenses}
+                  forceMinus={statement.upiExpenses > 0}
+                  tone={statement.upiExpenses > 0 ? "expense" : "neutral"}
+                />
+              </div>
+              <div className="mt-3.5 border-t border-border pt-3.5">
+                <AccountRow
+                  label="UPI Net"
+                  cue="UPI निव्वळ"
+                  value={statement.upiNet}
+                  signed
+                  tone={toneForSigned(statement.upiNet)}
+                  hero
+                />
+              </div>
+            </>
+          )}
+
+          {scoped.activeDays > 0 && (
+            <p className="num-tabular mt-3.5 border-t border-border pt-2.5 text-xs leading-5 text-muted-foreground">
+              {scoped.activeDays} active{" "}
+              {scoped.activeDays === 1 ? "day" : "days"} · Avg{" "}
+              {formatINR(Math.round(avgPerActiveDay))}/day
+            </p>
           )}
         </div>
 
-        {/* Treasury Snapshot — closing cash; the reconciliation card carries
-            the full opening→closing walk, so the KPI stays to one figure. */}
-        {scope === "upi" ? (
-          <div
-            className={cn(
-              "metric-card relative col-span-2 flex flex-col overflow-hidden border-t-[3px] border-t-primary px-4 py-3.5 lg:col-span-1 print:col-span-1",
-              isEmptyPeriod && "border-t-primary/60"
-            )}
-          >
-            <span className="metric-label block">Bank / UPI Net</span>
-            <div className="mt-1.5">
-              <CurrencyAmount
-                value={statement.upiNet}
-                signed
-                variant="hero"
-                className={cn(
-                  "text-[22px] leading-none font-semibold tracking-[-0.015em] print:text-[18px]",
-                  statement.upiNet > 0
-                    ? "text-income"
-                    : statement.upiNet < 0
-                      ? "text-expense"
-                      : "text-muted-foreground"
-                )}
-              />
-            </div>
-            {pendingLink}
-          </div>
-        ) : (
-          <div
-            className={cn(
-              "metric-card relative col-span-2 flex flex-col overflow-hidden border-t-[3px] border-t-primary px-4 py-3.5 lg:col-span-1 print:col-span-1",
-              isEmptyPeriod && "border-t-primary/60"
-            )}
-          >
-            <span className="metric-label block">Closing Cash</span>
-            <div className="mt-1.5">
-              <CurrencyAmount
-                value={
-                  isEmptyPeriod && carriedClosingCash !== null
-                    ? carriedClosingCash
-                    : statement.closingCash
-                }
-                variant="hero"
-                className={cn(
-                  "text-[22px] leading-none font-semibold tracking-[-0.015em] print:text-[18px]",
-                  statement.hasCashShortfall
-                    ? "text-expense"
-                    : "text-foreground"
-                )}
-              />
-            </div>
-            {isEmptyPeriod && carriedClosingCash !== null && (
-              <span className="num-tabular mt-1 block text-[11px] leading-4 text-muted-foreground">
-                Carried from {carriedFromLabel}
+        {/* Card 2 — Cash in Box + Pending Udhari */}
+        <div className="metric-card relative overflow-hidden border-t-[3px] border-t-primary print-exact print-reset">
+          <div className="px-4 py-4 sm:px-5">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="text-[14px] font-semibold tracking-tight text-foreground sm:text-[15px]">
+                Cash in Box
               </span>
+              <span className="marathi-cue text-[13px] text-muted-foreground">
+                रोख शिल्लक
+              </span>
+            </div>
+            <div className="mt-1.5">
+              <CurrencyAmount
+                value={boxClosingCash}
+                variant="hero"
+                className={cn(
+                  "text-[28px] leading-none font-semibold tracking-[-0.025em] sm:text-[32px] print:text-[22px]",
+                  isBoxShortfall ? "text-expense" : "text-foreground"
+                )}
+              />
+            </div>
+
+            {showCarriedBox ? (
+              <p className="num-tabular mt-2 text-xs leading-5 text-muted-foreground">
+                Carried from {carriedFromLabel}
+              </p>
+            ) : (
+              <div className="num-tabular mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs leading-5 text-muted-foreground">
+                {walkParts.map((part) => (
+                  <span
+                    key={part.key}
+                    className="inline-flex items-baseline gap-1 whitespace-nowrap"
+                  >
+                    {part.operator && (
+                      <span aria-hidden="true" className="font-medium">
+                        {part.operator}
+                      </span>
+                    )}
+                    <span>{part.label}</span>
+                    <CurrencyAmount
+                      value={part.amount}
+                      className="font-medium text-body-ink"
+                    />
+                  </span>
+                ))}
+              </div>
             )}
-            {pendingLink}
           </div>
-        )}
+
+          <div className="border-t border-border px-1.5 py-1.5 sm:px-2.5">
+            {statement.totalOutstandingUdhari > 0 ? (
+              <button
+                type="button"
+                onClick={onOpenUdhari}
+                className="group flex min-h-[48px] w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-surface-warm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+              >
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="flex flex-wrap items-baseline gap-x-1.5 text-[14px] font-medium text-foreground">
+                    <span>Pending Udhari</span>
+                    <span className="marathi-cue text-[13px] font-normal text-muted-foreground">
+                      बाकी उधारी
+                    </span>
+                  </span>
+                  <span className="no-print inline-flex items-center gap-1 text-xs font-medium text-primary">
+                    <span>View customers</span>
+                    <ArrowRight
+                      className="size-3.5 shrink-0"
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </span>
+                <span className="num-tabular shrink-0 text-lg font-semibold text-udhari">
+                  {formatINR(statement.totalOutstandingUdhari)}
+                </span>
+              </button>
+            ) : (
+              <div className="flex min-h-[48px] w-full items-center justify-between gap-3 px-2 py-2">
+                <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[14px] font-medium text-foreground">
+                  <span>Pending Udhari</span>
+                  <span className="marathi-cue text-[13px] font-normal text-muted-foreground">
+                    बाकी उधारी
+                  </span>
+                </span>
+                <span className="num-tabular shrink-0 text-[13px] font-medium text-income">
+                  All settled · ₹0
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

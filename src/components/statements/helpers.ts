@@ -11,6 +11,7 @@ import {
   resolvePartyChannel,
   toPaise,
 } from "@/lib/party-channels";
+import { formatCompactRangeLabel, parseISODate } from "@/lib/format";
 
 /**
  * Shared types + pure derived-series helpers for the Statements surface.
@@ -533,6 +534,155 @@ export function getCarriedClosingCash(
     lastDate = date;
   }
   return lastClosing === null ? null : roundMoney(lastClosing);
+}
+
+/* ------------------- Plain-language period & cash box cues ------------------ */
+
+export type StatementPeriodCueInput = Pick<
+  MonthlyStatement,
+  "status" | "startDate" | "endDate" | "asOfDate"
+>;
+
+function inclusiveDayCount(startDate: string, endDate: string): number {
+  const start = parseISODate(startDate).getTime();
+  const end = parseISODate(endDate).getTime();
+  const diff = Math.round((end - start) / 86_400_000) + 1;
+  return Number.isFinite(diff) ? Math.max(1, diff) : 1;
+}
+
+/**
+ * Short, plain-language period cue for the Monthly Account card header.
+ * Never emits accounting jargon like "MTD" — an in-progress month reads as
+ * its honest date range (e.g. `1–18 Dec`), a completed month as `Full month`.
+ */
+export function formatStatementPeriodCue(
+  statement: StatementPeriodCueInput
+): string {
+  if (statement.status === "mtd") {
+    return formatCompactRangeLabel(statement.startDate, statement.asOfDate);
+  }
+  if (statement.status === "custom") {
+    return formatCompactRangeLabel(statement.startDate, statement.endDate);
+  }
+  if (statement.status === "upcoming") return "Upcoming";
+  return "Full month";
+}
+
+/**
+ * Friendly page-header status line (used below `sm`, where the full period
+ * title is hidden): e.g. `1–18 Dec · 18 days`, `Full month · 31 days`,
+ * `18 Dec · 1 day`. Counts calendar days covered by the period, so an empty
+ * month still reports its honest length rather than looking broken.
+ */
+export function formatStatementHeaderCue(
+  statement: StatementPeriodCueInput
+): string {
+  const coveredEnd =
+    statement.status === "mtd" ? statement.asOfDate : statement.endDate;
+  const days = inclusiveDayCount(statement.startDate, coveredEnd);
+  const dayLabel = `${days} ${days === 1 ? "day" : "days"}`;
+  if (statement.status === "closed") return `Full month · ${dayLabel}`;
+  if (statement.status === "upcoming") return `Upcoming period · ${dayLabel}`;
+  return `${formatStatementPeriodCue(statement)} · ${dayLabel}`;
+}
+
+export type CashBoxWalkPartKey =
+  | "opening"
+  | "cashIn"
+  | "cashOut"
+  | "float"
+  | "deposited";
+
+export interface CashBoxWalkPart {
+  key: CashBoxWalkPartKey;
+  /** Operator shown before this term (`""` for the leading Opening term). */
+  operator: "" | "+" | "−";
+  label: string;
+  /**
+   * Display magnitude: Opening may be negative (rendered with a true minus);
+   * every other term is a non-negative magnitude paired with its operator.
+   */
+  amount: number;
+}
+
+/**
+ * Plain opening → closing walk for the Cash in Box card:
+ * `Opening ₹x + Cash In ₹y − Cash Out ₹z [+ Float ₹f] [− Deposited ₹d]`.
+ * Float / Deposited terms appear only when non-zero, so a quiet month stays
+ * a three-term sum. Returns parts (not a formatted string) so the view can
+ * render `CurrencyAmount` with tabular Indian grouping.
+ */
+export function buildCashBoxWalkParts(
+  statement: Pick<
+    MonthlyStatement,
+    | "openingCash"
+    | "cashIncome"
+    | "cashExpenses"
+    | "totalCashAdded"
+    | "totalCashDeposited"
+  >
+): CashBoxWalkPart[] {
+  const opening = Number.isFinite(statement.openingCash)
+    ? roundMoney(statement.openingCash)
+    : 0;
+  const cashIn = Number.isFinite(statement.cashIncome)
+    ? Math.abs(roundMoney(statement.cashIncome))
+    : 0;
+  const cashOut = Number.isFinite(statement.cashExpenses)
+    ? Math.abs(roundMoney(statement.cashExpenses))
+    : 0;
+
+  const parts: CashBoxWalkPart[] = [
+    { key: "opening", operator: "", label: "Opening", amount: opening },
+    { key: "cashIn", operator: "+", label: "Cash In", amount: cashIn },
+    { key: "cashOut", operator: "−", label: "Cash Out", amount: cashOut },
+  ];
+
+  if (statement.totalCashAdded > 0) {
+    parts.push({
+      key: "float",
+      operator: "+",
+      label: "Float",
+      amount: roundMoney(statement.totalCashAdded),
+    });
+  }
+  if (statement.totalCashDeposited > 0) {
+    parts.push({
+      key: "deposited",
+      operator: "−",
+      label: "Deposited",
+      amount: roundMoney(statement.totalCashDeposited),
+    });
+  }
+
+  return parts;
+}
+
+export interface EarnedSplitPart {
+  key: "cash" | "upi" | "udhari";
+  label: string;
+  amount: number;
+}
+
+/**
+ * Non-zero channel labels for the Total Sales subline. Uses only the
+ * period's earned split (`cash`, `upi`, `udhari billed in this period`) —
+ * never the cumulative all-time pending Udhari balance.
+ */
+export function buildEarnedSplitParts(
+  split: EarnedIncomeSplit
+): EarnedSplitPart[] {
+  const parts: EarnedSplitPart[] = [];
+  if (split.cash > 0) {
+    parts.push({ key: "cash", label: "Cash", amount: split.cash });
+  }
+  if (split.upi > 0) {
+    parts.push({ key: "upi", label: "UPI", amount: split.upi });
+  }
+  if (split.udhari > 0) {
+    parts.push({ key: "udhari", label: "Udhari", amount: split.udhari });
+  }
+  return parts;
 }
 
 /** Percentage share with a divide-by-zero / negative-total guard. */
