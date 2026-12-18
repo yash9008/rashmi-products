@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, ArrowRight } from "lucide-react";
+import { AlertCircle, ArrowRight, ChevronDown } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { DayAuditSheet } from "@/components/DayAuditSheet";
@@ -38,6 +38,7 @@ import { TreasuryHealthRow } from "@/components/statements/TreasuryHealthRow";
 import {
   buildBilledByDate,
   buildEarnedIncomeSplit,
+  formatStatementHeaderCue,
   getCarriedClosingCash,
   dayHasRecordedRow,
   dayIsException,
@@ -123,6 +124,10 @@ export function MonthlyStatementView({
   const setChannelFilter = (filter: ProductChannelFilter) =>
     setChannelFilterState({ period: statementPeriodKey, filter });
   const [auditDate, setAuditDate] = React.useState<string | null>(null);
+  // Detailed analysis (profit bridge, charts, cash reconciliation, business
+  // mix) stays folded on screen for a calm ledger-first read; it always
+  // prints in full regardless of this screen-only toggle.
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
   const tableSectionRef = React.useRef<HTMLElement | null>(null);
 
   const productBreakdown = React.useMemo(
@@ -342,6 +347,25 @@ export function MonthlyStatementView({
 
   const scopeLabel = scope === "cash" ? "Cash" : scope === "upi" ? "Online / UPI" : "All Business";
 
+  const dailyAuditTable = (
+    <DailyAuditTable
+      ref={tableSectionRef}
+      statement={statement}
+      scope={scope}
+      todayISO={todayISO}
+      sortedRows={sortedRows}
+      tableFilter={tableFilter}
+      onFilterChange={setTableFilter}
+      sort={sort}
+      onToggleSort={toggleSort}
+      recordedCount={recordedRows.length}
+      exceptionCount={exceptionRows.length}
+      periodLabel={periodLabel}
+      billedByDate={billedByDate}
+      onAuditDate={setAuditDate}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-4 bg-background px-4 pt-3 pb-24 sm:px-6 sm:pt-4 sm:pb-6 print:bg-white print:px-0 print:py-0">
       {/* Print-Only A4 Letterhead — always present so a print always yields the
@@ -380,12 +404,8 @@ export function MonthlyStatementView({
         {/* Below `sm` the visible h1 is dropped, so keep a real top-level
             heading for assistive tech rather than leaving the page h2-first. */}
         <h1 className="sr-only sm:hidden">{periodLabel} statement</h1>
-        <span className="text-[11px] font-medium tracking-[0.04em] text-muted-foreground uppercase sm:hidden">
-          {statement.status === "mtd"
-            ? "MTD"
-            : statement.status === "closed"
-              ? "Closed"
-              : subtitle}
+        <span className="num-tabular text-[13px] font-medium text-muted-foreground sm:hidden">
+          {formatStatementHeaderCue(statement)}
         </span>
         <div className="hidden flex-wrap items-baseline gap-2.5 sm:flex">
           <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[24px]">
@@ -401,7 +421,7 @@ export function MonthlyStatementView({
           <div
             role="group"
             aria-label="Channel scope"
-            className="no-print inline-flex shrink-0 items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px] max-sm:flex max-sm:flex-1 max-sm:justify-center"
+            className="no-print inline-flex shrink-0 items-center rounded-md border border-border bg-muted p-0.5 text-xs dark:bg-background max-sm:flex max-sm:flex-1 max-sm:justify-center"
           >
             {SCOPE_OPTIONS.map((option) => (
               <button
@@ -410,7 +430,7 @@ export function MonthlyStatementView({
                 onClick={() => setScope(option.value)}
                 aria-pressed={scope === option.value}
                 className={cn(
-                  "rounded-md px-2 py-1 font-medium transition-colors max-sm:flex-1 max-sm:whitespace-nowrap",
+                  "inline-flex items-center justify-center rounded-md px-2.5 py-1.5 font-medium transition-colors max-sm:min-h-[38px] max-sm:flex-1 max-sm:whitespace-nowrap sm:py-1",
                   scope === option.value
                     ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
@@ -430,6 +450,7 @@ export function MonthlyStatementView({
         scope={scope}
         carriedClosingCash={carriedClosingCash}
         onOpenUdhari={onOpenUdhari}
+        earnedSplit={earnedSplit}
       />
 
       {/* Conditional attention strip */}
@@ -468,83 +489,63 @@ export function MonthlyStatementView({
       )}
 
       {statement.activeDaysCount === 0 ? (
-        <section
-          aria-label="Empty period"
-          className="print-exact overflow-hidden rounded-lg border border-border bg-card print-reset"
-        >
-          <div className="flex flex-col items-center justify-center gap-1.5 px-5 py-5 text-center">
-            <span className="text-sm font-medium text-foreground">
-              No entries in {periodLabel}
-            </span>
-            <span className="num-tabular text-[12px] text-muted-foreground sm:whitespace-nowrap">
-              {scope === "cash"
-                ? `Cash Inflow ${formatINR(statement.cashIncome)} − Cash Outflow ${formatINR(statement.cashExpenses)} = Cash Net ${formatINR(statement.cashNet, { signed: true })}`
-                : scope === "upi"
-                  ? `UPI Inflow ${formatINR(statement.upiIncome)} − UPI Outflow ${formatINR(statement.upiExpenses)} = UPI Net ${formatINR(statement.upiNet, { signed: true })}`
-                  : `Cash Profit ${formatINR(statement.netProfit)} + Billed ${formatINR(statement.udhariBilledThisMonth)} − Paid ${formatINR(statement.linkedUdhariCollectedThisMonth)} = Earned ${formatINR(statement.earnedProfit, { signed: true })}`}
-            </span>
-            <span className="num-tabular text-[11px] whitespace-nowrap text-muted-foreground">
-              {`Opening ${
-                carriedClosingCash !== null
-                  ? formatINR(carriedClosingCash)
-                  : formatINR(statement.openingCash)
-              } → Closing ${
-                carriedClosingCash !== null
-                  ? formatINR(carriedClosingCash)
-                  : formatINR(statement.closingCash)
-              }`}
-            </span>
-            {showEmptyMonthBanner && fallbackMonth && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onSelectMonth(fallbackMonth.yearMonth)}
-                className="no-print mt-1 h-7 border-border bg-background text-xs font-medium text-foreground hover:bg-muted"
-              >
-                <span>View {fallbackMonth.fullLabel} statement</span>
-                <ArrowRight data-icon="inline-end" />
-              </Button>
-            )}
-          </div>
-        </section>
-      ) : (
         <>
-          <ProfitBridgeCard
+          <section
+            aria-label="Empty period"
+            className="print-exact overflow-hidden rounded-lg border border-border bg-card print-reset"
+          >
+            <div className="flex flex-col items-center justify-center gap-1.5 px-5 py-5 text-center">
+              <span className="text-sm font-medium text-foreground">
+                No entries in {periodLabel}
+              </span>
+              <span className="num-tabular text-[12px] text-muted-foreground sm:whitespace-nowrap">
+                {scope === "cash"
+                  ? `Cash In ${formatINR(statement.cashIncome)} − Cash Out ${formatINR(statement.cashExpenses)} = Cash Net ${formatINR(statement.cashNet, { signed: true })}`
+                  : scope === "upi"
+                    ? `UPI In ${formatINR(statement.upiIncome)} − UPI Out ${formatINR(statement.upiExpenses)} = UPI Net ${formatINR(statement.upiNet, { signed: true })}`
+                    : `Received ${formatINR(statement.netProfit)} + Udhari Billed ${formatINR(statement.udhariBilledThisMonth)} − Udhari Received ${formatINR(statement.linkedUdhariCollectedThisMonth)} = Monthly Profit ${formatINR(statement.earnedProfit, { signed: true })}`}
+              </span>
+              <span className="num-tabular text-[12px] whitespace-nowrap text-muted-foreground">
+                {`Opening ${
+                  carriedClosingCash !== null
+                    ? formatINR(carriedClosingCash)
+                    : formatINR(statement.openingCash)
+                } → Closing ${
+                  carriedClosingCash !== null
+                    ? formatINR(carriedClosingCash)
+                    : formatINR(statement.closingCash)
+                }`}
+              </span>
+              {showEmptyMonthBanner && fallbackMonth && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onSelectMonth(fallbackMonth.yearMonth)}
+                  className="no-print mt-1 h-8 border-border bg-background text-xs font-medium text-foreground hover:bg-muted"
+                >
+                  <span>View {fallbackMonth.fullLabel} statement</span>
+                  <ArrowRight data-icon="inline-end" />
+                </Button>
+              )}
+            </div>
+          </section>
+
+          <TreasuryHealthRow
             statement={statement}
             scope={scope}
             onScopeChange={setScope}
             onOpenUdhari={onOpenUdhari}
             earnedSplit={earnedSplit}
-            periodLabel={periodLabel}
+            udhariPeriodLabel={udhariPeriodLabel}
           />
 
-          <StatementChartCard
-            statement={statement}
-            scope={scope}
-            todayISO={todayISO}
-            daysByDate={daysByDate}
-            udhariOrders={udhariOrders}
-            periodLabel={periodLabel}
-            fallbackMonth={fallbackMonth}
-            showEmptyMonthBanner={showEmptyMonthBanner}
-            onSelectMonth={onSelectMonth}
-            onAuditDate={setAuditDate}
-          />
+          {dailyAuditTable}
         </>
-      )}
-
-      <TreasuryHealthRow
-        statement={statement}
-        scope={scope}
-        onScopeChange={setScope}
-        onOpenUdhari={onOpenUdhari}
-        earnedSplit={earnedSplit}
-        udhariPeriodLabel={udhariPeriodLabel}
-      />
-
-      {statement.activeDaysCount > 0 && (
+      ) : (
         <>
+          <ProductSalesCard breakdown={productBreakdown} />
+
           <BreakdownCards
             statement={statement}
             scope={scope}
@@ -556,26 +557,77 @@ export function MonthlyStatementView({
             channelFilter={channelFilter}
             onChannelFilterChange={setChannelFilter}
           />
-          <ProductSalesCard breakdown={productBreakdown} />
+
+          {dailyAuditTable}
+
+          {/* Detailed analysis & charts — folded by default for a calm
+              ledger-first phone read, always expanded in print. */}
+          <button
+            type="button"
+            onClick={() => setDetailsOpen((prev) => !prev)}
+            aria-expanded={detailsOpen}
+            aria-controls="statement-detailed-analysis"
+            className="no-print flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-surface-warm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-sm font-semibold tracking-tight text-foreground">
+                Detailed Analysis &amp; Charts
+              </span>
+              <span className="text-[13px] leading-5 text-muted-foreground">
+                Profit bridge, daily graph, cash reconciliation &amp; business mix
+              </span>
+            </span>
+            <ChevronDown
+              className={cn(
+                "size-4 shrink-0 text-muted-foreground transition-transform",
+                detailsOpen && "rotate-180"
+              )}
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+          </button>
+
+          <div
+            id="statement-detailed-analysis"
+            className={cn(
+              detailsOpen
+                ? "flex flex-col gap-5"
+                : "hidden print:flex print:flex-col print:gap-5"
+            )}
+          >
+            <ProfitBridgeCard
+              statement={statement}
+              scope={scope}
+              onScopeChange={setScope}
+              onOpenUdhari={onOpenUdhari}
+              earnedSplit={earnedSplit}
+              periodLabel={periodLabel}
+            />
+
+            <StatementChartCard
+              statement={statement}
+              scope={scope}
+              todayISO={todayISO}
+              daysByDate={daysByDate}
+              udhariOrders={udhariOrders}
+              periodLabel={periodLabel}
+              fallbackMonth={fallbackMonth}
+              showEmptyMonthBanner={showEmptyMonthBanner}
+              onSelectMonth={onSelectMonth}
+              onAuditDate={setAuditDate}
+            />
+
+            <TreasuryHealthRow
+              statement={statement}
+              scope={scope}
+              onScopeChange={setScope}
+              onOpenUdhari={onOpenUdhari}
+              earnedSplit={earnedSplit}
+              udhariPeriodLabel={udhariPeriodLabel}
+            />
+          </div>
         </>
       )}
-
-      <DailyAuditTable
-        ref={tableSectionRef}
-        statement={statement}
-        scope={scope}
-        todayISO={todayISO}
-        sortedRows={sortedRows}
-        tableFilter={tableFilter}
-        onFilterChange={setTableFilter}
-        sort={sort}
-        onToggleSort={toggleSort}
-        recordedCount={recordedRows.length}
-        exceptionCount={exceptionRows.length}
-        periodLabel={periodLabel}
-        billedByDate={billedByDate}
-        onAuditDate={setAuditDate}
-      />
 
       {/* Print-only online register appendix — on paper the owner would
           otherwise get only the aggregate "Bank / UPI net" and could not
