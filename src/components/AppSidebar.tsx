@@ -741,7 +741,7 @@ export function AppSidebar({
         aria-label="Workspace navigation"
         className="no-print hidden w-[232px] shrink-0 border-r border-sidebar-border bg-sidebar md:block"
       >
-        <div className="sticky top-0 h-screen">
+        <div className="pt-safe pb-safe sticky top-0 h-screen">
           <SidebarBody {...props} />
         </div>
       </aside>

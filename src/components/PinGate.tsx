@@ -52,12 +52,24 @@ export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-10 text-foreground">
+    <div
+      className="relative flex min-h-[100dvh] items-center justify-center bg-background text-foreground"
+      style={{
+        paddingTop: "calc(2.5rem + env(safe-area-inset-top, 0px))",
+        paddingBottom: "calc(2.5rem + env(safe-area-inset-bottom, 0px))",
+        paddingLeft: "max(1rem, env(safe-area-inset-left, 0px))",
+        paddingRight: "max(1rem, env(safe-area-inset-right, 0px))",
+      }}
+    >
       <button
         type="button"
         onClick={toggleTheme}
         aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-        className="absolute top-4 right-4 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-surface-warm hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="absolute right-4 inline-flex size-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-surface-warm hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        style={{
+          top: "calc(1rem + env(safe-area-inset-top, 0px))",
+          right: "calc(1rem + env(safe-area-inset-right, 0px))",
+        }}
       >
         <Moon className="size-4 dark:hidden" strokeWidth={1.6} />
         <Sun className="hidden size-4 dark:block" strokeWidth={1.6} />
