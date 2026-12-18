@@ -20,11 +20,17 @@ import type {
   AvailableMonthSummary,
   CustomerChannel,
   DayRecord,
+  LedgerStore,
   MonthlyStatement,
   UdhariOrder,
 } from "@/types/ledger";
 import { BreakdownCards } from "@/components/statements/BreakdownCards";
 import { DailyAuditTable } from "@/components/statements/DailyAuditTable";
+import { ProductSalesCard } from "@/components/statements/ProductSalesCard";
+import {
+  computeProductSalesBreakdown,
+  type ProductChannelFilter,
+} from "@/lib/product-analytics";
 import { ProfitBridgeCard } from "@/components/statements/ProfitBridgeCard";
 import { StatementChartCard } from "@/components/statements/StatementChartCard";
 import { StatementKpiStrip } from "@/components/statements/StatementKpiStrip";
@@ -42,6 +48,8 @@ import {
 
 interface MonthlyStatementViewProps {
   statement: MonthlyStatement;
+  /** Full store snapshot for product sales derivations (read-only). */
+  store: LedgerStore;
   availableMonths: AvailableMonthSummary[];
   todayISO: string;
   onSelectMonth: (yearMonth: string) => void;
@@ -67,6 +75,7 @@ const SCOPE_OPTIONS: Array<{ value: ChannelScope; label: string }> = [
 
 export function MonthlyStatementView({
   statement,
+  store,
   availableMonths,
   todayISO,
   onSelectMonth,
@@ -101,8 +110,38 @@ export function MonthlyStatementView({
     dir: "asc" | "desc";
   }>({ key: "date", dir: "asc" });
   const [breakdownExpanded, setBreakdownExpanded] = React.useState(false);
+  // Wholesale / Direct view filter shared by BreakdownCards and Products Sold.
+  // Stored with its period, so a period switch falls back to "All" by itself.
+  const [channelFilterState, setChannelFilterState] = React.useState<{
+    period: string;
+    filter: ProductChannelFilter;
+  }>({ period: statementPeriodKey, filter: "all" });
+  const channelFilter: ProductChannelFilter =
+    channelFilterState.period === statementPeriodKey
+      ? channelFilterState.filter
+      : "all";
+  const setChannelFilter = (filter: ProductChannelFilter) =>
+    setChannelFilterState({ period: statementPeriodKey, filter });
   const [auditDate, setAuditDate] = React.useState<string | null>(null);
   const tableSectionRef = React.useRef<HTMLElement | null>(null);
+
+  const productBreakdown = React.useMemo(
+    () =>
+      computeProductSalesBreakdown({
+        store,
+        startDate: statement.startDate,
+        endDate: statement.endDate,
+        scope,
+        channelFilter,
+      }),
+    [
+      store,
+      statement.startDate,
+      statement.endDate,
+      scope,
+      channelFilter,
+    ]
+  );
 
   const periodLabel = React.useMemo(() => {
     if (statement.mode === "monthly" && statement.yearMonth) {
@@ -505,15 +544,20 @@ export function MonthlyStatementView({
       />
 
       {statement.activeDaysCount > 0 && (
-        <BreakdownCards
-          statement={statement}
-          scope={scope}
-          expanded={breakdownExpanded}
-          onToggleExpanded={() => setBreakdownExpanded((prev) => !prev)}
-          partyChannels={partyChannels}
-          udhariPartyKeys={udhariPartyKeys}
-          onSetPartyChannel={onSetPartyChannel}
-        />
+        <>
+          <BreakdownCards
+            statement={statement}
+            scope={scope}
+            expanded={breakdownExpanded}
+            onToggleExpanded={() => setBreakdownExpanded((prev) => !prev)}
+            partyChannels={partyChannels}
+            udhariPartyKeys={udhariPartyKeys}
+            onSetPartyChannel={onSetPartyChannel}
+            channelFilter={channelFilter}
+            onChannelFilterChange={setChannelFilter}
+          />
+          <ProductSalesCard breakdown={productBreakdown} />
+        </>
       )}
 
       <DailyAuditTable

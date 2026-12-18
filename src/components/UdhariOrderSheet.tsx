@@ -40,8 +40,11 @@ import {
   normalizePartyKey,
   resolvePartyChannel,
 } from "@/lib/party-channels";
+import { resolvePartyProductRate } from "@/lib/party-rates";
 import {
   type CustomerChannel,
+  type DayRecord,
+  type PartyRateMap,
   type ProductItem,
   type ProductUnit,
   type UdhariOrder,
@@ -82,6 +85,10 @@ interface UdhariOrderSheetProps {
   partyChannels?: Record<string, CustomerChannel>;
   /** Normalised Udhari customer keys — used to tell an existing Khata apart. */
   udhariPartyKeys?: Set<string>;
+  /** Saved per-shop rate card (shared with Cashbook & Shop Rates drawer). */
+  partyRates?: PartyRateMap;
+  /** Day records for historical-rate fallbacks. */
+  allDays?: Record<string, DayRecord>;
   allUdhariOrders: UdhariOrder[];
   onAddOrder: (payload: UdhariOrderPayload) => void;
   onOrderSaved?: (customer: string) => void;
@@ -105,6 +112,8 @@ export function UdhariOrderSheet({
   knownIncomeParties,
   partyChannels,
   udhariPartyKeys,
+  partyRates,
+  allDays,
   allUdhariOrders,
   onAddOrder,
   onOrderSaved,
@@ -126,14 +135,41 @@ export function UdhariOrderSheet({
       ? matchedEditProduct.id
       : "custom"
     : firstProduct?.id ?? "custom";
+  const resolveUnitRate = React.useCallback(
+    (
+      targetCustomer: string,
+      product: ProductItem | null,
+      targetUnit: ProductUnit
+    ): number | null => {
+      if (!product) return null;
+      const resolved = resolvePartyProductRate({
+        party: targetCustomer,
+        product,
+        unit: targetUnit,
+        partyRates,
+        days: allDays,
+        udhariOrders: allUdhariOrders,
+      });
+      if (resolved.rate !== undefined && resolved.rate > 0) {
+        return resolved.rate;
+      }
+      return getRememberedUnitRate(
+        allUdhariOrders,
+        products,
+        targetCustomer,
+        product.id,
+        targetUnit
+      );
+    },
+    [partyRates, allDays, allUdhariOrders, products]
+  );
+
   const initialRate = editOrder
     ? editOrder.unitRate
     : firstProduct
-      ? getRememberedUnitRate(
-          allUdhariOrders,
-          products,
+      ? resolveUnitRate(
           initialTrimmedCustomer,
-          firstProduct.id,
+          firstProduct,
           firstProduct.defaultUnit
         )
       : null;
@@ -229,11 +265,9 @@ export function UdhariOrderSheet({
       qtyStr: string
     ) => {
       if (!targetProduct) return;
-      const remembered = getRememberedUnitRate(
-        allUdhariOrders,
-        products,
+      const remembered = resolveUnitRate(
         targetCustomer,
-        targetProduct.id,
+        targetProduct,
         targetUnit
       );
       if (remembered !== null && remembered > 0) {
@@ -251,7 +285,7 @@ export function UdhariOrderSheet({
         setRateRaw("");
       }
     },
-    [allUdhariOrders, products, deliveryOpen, deliveryRaw]
+    [deliveryOpen, deliveryRaw, resolveUnitRate]
   );
 
   React.useEffect(() => {
@@ -668,11 +702,9 @@ export function UdhariOrderSheet({
               {products.map((prod) => {
                 const active = productId === prod.id;
                 const displayUnit = prod.defaultUnit;
-                const rememberedRate = getRememberedUnitRate(
-                  allUdhariOrders,
-                  products,
+                const rememberedRate = resolveUnitRate(
                   customer,
-                  prod.id,
+                  prod,
                   displayUnit
                 );
                 const unitSummary = prod.allowedUnits.includes("pkt")

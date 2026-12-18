@@ -18,6 +18,11 @@ import {
   normalizePartyChannels,
 } from "@/lib/party-channels";
 import {
+  isValidPartyRates,
+  normalizePartyRates,
+  sanitizeSaleLineItemsForEntry,
+} from "@/lib/party-rates";
+import {
   isValidUdhariBillCutoffs,
   normalizeDeliveryCharge,
   normalizeUdhariBillCutoffs,
@@ -121,6 +126,13 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
   const partyChannels = normalizePartyChannels(
     (row as DbLedgerSettings & { party_channels?: unknown }).party_channels
   );
+  // Distinguish a pre-migration/null column (preserve the client's rates)
+  // from an explicitly stored map, including `{}` (a cleared map must sync).
+  const rawPartyRates = (
+    row as DbLedgerSettings & { party_rates?: unknown }
+  ).party_rates;
+  const hasPartyRates = rawPartyRates !== undefined && rawPartyRates !== null;
+  const partyRates = normalizePartyRates(rawPartyRates);
   // Distinguish a pre-migration/null column (preserve the client's cutoffs)
   // from an explicitly stored map, including `{}` (a cleared map must sync).
   const rawCutoffs = (
@@ -138,6 +150,7 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
   return {
     ...mapped,
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
+    ...(hasPartyRates ? { partyRates } : {}),
     ...(hasCutoffs ? { udhariBillCutoffs } : {}),
     ...(profiles !== undefined ? { profiles } : {}),
   };
@@ -193,6 +206,7 @@ function validateOperation(op: unknown): op is SyncOperation {
           Number.isFinite(e.amount) &&
           e.amount > 0 &&
           (e.mode === "cash" || e.mode === "upi") &&
+          (e.items === undefined || Array.isArray(e.items)) &&
           isValidOptionalLinkedPayment(
             (candidate as { linkedUdhariPayment?: unknown })
               .linkedUdhariPayment
@@ -312,6 +326,8 @@ function validateOperation(op: unknown): op is SyncOperation {
             /^\d{4}-\d{2}-\d{2}$/.test(candidate.pouchStartDate.trim()))) &&
         (candidate.partyChannels === undefined ||
           isValidPartyChannels(candidate.partyChannels)) &&
+        (candidate.partyRates === undefined ||
+          isValidPartyRates(candidate.partyRates)) &&
         (candidate.udhariBillCutoffs === undefined ||
           isValidUdhariBillCutoffs(candidate.udhariBillCutoffs)) &&
         (candidate.profiles === undefined || isValidProfiles(candidate.profiles))
@@ -432,7 +448,16 @@ async function applySupabaseOperation(
         op.entry.id
       );
       if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
-        const entryPayload = {
+        // `items === undefined` means an older client that does not know
+        // about line items: omit the column so existing items are preserved.
+        const incomingItems = Array.isArray(op.entry.items)
+          ? sanitizeSaleLineItemsForEntry(
+              op.entry.items,
+              op.entry.type,
+              op.entry.udhariPaymentId
+            ) ?? []
+          : undefined;
+        const entryPayload: Record<string, unknown> = {
           id: op.entry.id,
           date: op.date,
           type: op.entry.type,
@@ -442,19 +467,32 @@ async function applySupabaseOperation(
           mode: op.entry.mode,
           udhari_payment_id: op.entry.udhariPaymentId ?? null,
           handled_by: op.entry.handledBy?.trim() || null,
+          ...(incomingItems !== undefined
+            ? { items: incomingItems.length > 0 ? incomingItems : null }
+            : {}),
           created_at: op.entry.createdAt || serverNowIso,
           updated_at: serverNowIso,
           client_updated_at: op.clientTs,
           deleted_at: null,
           updated_by_device: deviceId,
         };
-        const { error } = await supabase
+        let payload = entryPayload;
+        let { error } = await supabase
           .from("ledger_entries")
-          .upsert(entryPayload, { onConflict: "id" });
+          .upsert(payload, { onConflict: "id" });
+        if (error && "items" in payload && isMissingColumnError(error, "items")) {
+          const withoutItems = { ...payload };
+          delete withoutItems.items;
+          payload = withoutItems;
+          const retry = await supabase
+            .from("ledger_entries")
+            .upsert(payload, { onConflict: "id" });
+          error = retry.error;
+        }
         if (error) {
           if (isMissingSchemaError(error)) {
-            const legacyPayload = { ...entryPayload };
-            delete (legacyPayload as { handled_by?: string | null }).handled_by;
+            const legacyPayload = { ...payload };
+            delete legacyPayload.handled_by;
             const { error: legacyErr } = await supabase
               .from("ledger_entries")
               .upsert(legacyPayload, { onConflict: "id" });
@@ -983,6 +1021,20 @@ async function applySupabaseOperation(
       const shouldWriteCutoffs =
         op.udhariBillCutoffs !== undefined ||
         (hasExistingCutoffs && Object.keys(nextUdhariBillCutoffs).length > 0);
+      // Same omission rule for partyRates: an op that omits `partyRates`
+      // (older Android build) keeps the persisted map untouched.
+      const existingPartyRatesRaw = (
+        existing as (DbLedgerSettings & { party_rates?: unknown }) | null
+      )?.party_rates;
+      const hasExistingPartyRates =
+        existingPartyRatesRaw !== undefined && existingPartyRatesRaw !== null;
+      const nextPartyRates =
+        op.partyRates !== undefined
+          ? normalizePartyRates(op.partyRates)
+          : normalizePartyRates(existingPartyRatesRaw);
+      const shouldWritePartyRates =
+        op.partyRates !== undefined ||
+        (hasExistingPartyRates && Object.keys(nextPartyRates).length > 0);
       const existingProfilesRaw = (
         existing as (DbLedgerSettings & { profiles?: unknown }) | null
       )?.profiles;
@@ -1006,6 +1058,7 @@ async function applySupabaseOperation(
         Object.keys(nextPartyChannels).length > 0
           ? { party_channels: nextPartyChannels }
           : {}),
+        ...(shouldWritePartyRates ? { party_rates: nextPartyRates } : {}),
         ...(shouldWriteCutoffs
           ? { udhari_bill_cutoffs: nextUdhariBillCutoffs }
           : {}),
@@ -1348,7 +1401,7 @@ async function replaceStoreInSupabase(
   }
 
   if (rows.ledgerEntries.length > 0) {
-    const entryRows = rows.ledgerEntries.map((e) => ({
+    const entryRows: Array<Record<string, unknown>> = rows.ledgerEntries.map((e) => ({
       id: e.id,
       date: e.date,
       type: e.type,
@@ -1358,20 +1411,35 @@ async function replaceStoreInSupabase(
       mode: e.mode,
       udhari_payment_id: e.udhariPaymentId ?? null,
       handled_by: e.handledBy?.trim() || null,
+      items:
+        sanitizeSaleLineItemsForEntry(e.items, e.type, e.udhariPaymentId) ??
+        null,
       created_at: e.createdAt,
       updated_at: serverNowIso,
       client_updated_at: clientTs,
       deleted_at: null,
       updated_by_device: deviceId,
     }));
-    const { error } = await supabase
+    let payloadRows = entryRows;
+    let { error } = await supabase
       .from("ledger_entries")
-      .upsert(entryRows, { onConflict: "id" });
+      .upsert(payloadRows, { onConflict: "id" });
+    if (error && isMissingColumnError(error, "items")) {
+      payloadRows = payloadRows.map((row) => {
+        const rest = { ...row };
+        delete rest.items;
+        return rest;
+      });
+      const retry = await supabase
+        .from("ledger_entries")
+        .upsert(payloadRows, { onConflict: "id" });
+      error = retry.error;
+    }
     if (error) {
       if (isMissingSchemaError(error)) {
-        const legacyRows = entryRows.map((row) => {
+        const legacyRows = payloadRows.map((row) => {
           const rest = { ...row };
-          delete (rest as { handled_by?: string | null }).handled_by;
+          delete rest.handled_by;
           return rest;
         });
         const { error: legacyErr } = await supabase
@@ -1531,6 +1599,27 @@ async function replaceStoreInSupabase(
       rows.settings.partyChannels !== undefined
         ? normalizePartyChannels(rows.settings.partyChannels)
         : preservedPartyChannels;
+    // Same preservation rule for per-shop rates: a `replace_store` from a
+    // client that omits the map must not wipe the stored rate cards.
+    let preservedPartyRates: ReturnType<typeof normalizePartyRates> | null =
+      null;
+    if (rows.settings.partyRates === undefined) {
+      const { data: existingSettings, error: settingsReadErr } = await supabase
+        .from("ledger_settings")
+        .select("party_rates")
+        .eq("id", "default")
+        .maybeSingle();
+      if (!settingsReadErr && existingSettings) {
+        const raw = (existingSettings as { party_rates?: unknown }).party_rates;
+        if (raw !== undefined && raw !== null) {
+          preservedPartyRates = normalizePartyRates(raw);
+        }
+      }
+    }
+    const incomingPartyRates =
+      rows.settings.partyRates !== undefined
+        ? normalizePartyRates(rows.settings.partyRates)
+        : preservedPartyRates;
     // Same preservation rule for cutoffs: a `replace_store` from a client that
     // omits the map must not wipe the stored cutoffs.
     let preservedUdhariBillCutoffs: ReturnType<
@@ -1568,6 +1657,9 @@ async function replaceStoreInSupabase(
         pouch_start_date: rows.settings.pouchStartDate ?? "2026-12-01",
         ...(incomingPartyChannels !== null
           ? { party_channels: incomingPartyChannels }
+          : {}),
+        ...(incomingPartyRates !== null
+          ? { party_rates: incomingPartyRates }
           : {}),
         ...(incomingUdhariBillCutoffs !== null
           ? { udhari_bill_cutoffs: incomingUdhariBillCutoffs }

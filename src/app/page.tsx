@@ -22,6 +22,10 @@ import {
   type ProfileControls,
 } from "@/components/Profiles";
 import { ReconcileSheet } from "@/components/ReconcileSheet";
+import {
+  ShopRatesSheet,
+  type CatalogDefaultUpdate,
+} from "@/components/ShopRatesSheet";
 import { TopBar } from "@/components/TopBar";
 import {
   UdhariOrderSheet,
@@ -96,6 +100,15 @@ import {
   resolvePartyChannel,
 } from "@/lib/party-channels";
 import {
+  arePartyRatesEqual,
+  normalizePartyRates,
+  normalizeProductKey,
+  renamePartyRatesKey,
+  sanitizeSaleLineItemsForEntry,
+  setPartyProductRate,
+  setPartyRatesForItems,
+} from "@/lib/party-rates";
+import {
   collectUsedProfileIds,
   createProfile,
   normalizeProfiles,
@@ -113,8 +126,10 @@ import {
   type EntryType,
   type LedgerEntry,
   type LedgerStore,
+  type PartyRateMap,
   type PaymentMode,
   type ProductItem,
+  type SaleLineItem,
   type UdhariBillCutoff,
   type UdhariOrder,
   type UdhariPayment,
@@ -247,6 +262,11 @@ export default function DailyCashTallyPage() {
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
   const [reconcileOpen, setReconcileOpen] = React.useState(false);
+  const [ratesSheetOpen, setRatesSheetOpen] = React.useState(false);
+  const [ratesSheetParty, setRatesSheetParty] = React.useState<
+    string | undefined
+  >(undefined);
+  const [ratesSheetSession, setRatesSheetSession] = React.useState(0);
   const [onlineEntryOpen, setOnlineEntryOpen] = React.useState(false);
   const [onlineEntryTargetDate, setOnlineEntryTargetDate] = React.useState<
     string | null
@@ -946,6 +966,7 @@ export default function DailyCashTallyPage() {
     modalOpenRef.current =
       onlineEntryOpen ||
       reconcileOpen ||
+      ratesSheetOpen ||
       udhariDrawerOpen ||
       mobileSidebarOpen ||
       statementModalOpen ||
@@ -953,6 +974,7 @@ export default function DailyCashTallyPage() {
   }, [
     onlineEntryOpen,
     reconcileOpen,
+    ratesSheetOpen,
     udhariDrawerOpen,
     mobileSidebarOpen,
     statementModalOpen,
@@ -1209,6 +1231,63 @@ export default function DailyCashTallyPage() {
     setReconcileOpen(true);
   };
 
+  const openShopRates = React.useCallback((party?: string) => {
+    setRatesSheetParty(party?.trim() || undefined);
+    setRatesSheetSession((prev) => prev + 1);
+    setRatesSheetOpen(true);
+  }, []);
+
+  /** Atomic save of the complete per-shop rate card. */
+  const handleSavePartyRates = React.useCallback(
+    (nextPartyRates: PartyRateMap) => {
+      const current = storeRef.current;
+      const normalized = normalizePartyRates(nextPartyRates);
+      if (arePartyRatesEqual(normalized, current.partyRates)) return;
+      commitMutation(
+        (prev) => ({ ...prev, partyRates: normalized }),
+        [createSyncOp("update_settings", { partyRates: normalized })]
+      );
+    },
+    [commitMutation]
+  );
+
+  /** Batch update of catalog default rates from the Shop Rates drawer. */
+  const handleSaveCatalogDefaults = React.useCallback(
+    (updates: CatalogDefaultUpdate[]) => {
+      if (updates.length === 0) return;
+      const current = storeRef.current;
+      const updateMap = new Map<string, ProductItem>();
+      const ops: SyncOperation[] = [];
+      for (const { id, patch } of updates) {
+        const sortOrder = current.products.findIndex((p) => p.id === id);
+        if (sortOrder === -1) continue;
+        const merged: ProductItem = { ...current.products[sortOrder], ...patch };
+        if ("defaultPacketRate" in patch && patch.defaultPacketRate === undefined) {
+          delete merged.defaultPacketRate;
+        }
+        if ("defaultPieceRate" in patch && patch.defaultPieceRate === undefined) {
+          delete merged.defaultPieceRate;
+        }
+        if ("defaultKgRate" in patch && patch.defaultKgRate === undefined) {
+          delete merged.defaultKgRate;
+        }
+        updateMap.set(id, merged);
+        ops.push(
+          createSyncOp("upsert_product", { product: merged, sortOrder })
+        );
+      }
+      if (ops.length === 0) return;
+      commitMutation(
+        (prev) => ({
+          ...prev,
+          products: prev.products.map((p) => updateMap.get(p.id) ?? p),
+        }),
+        ops
+      );
+    },
+    [commitMutation]
+  );
+
   const handleAddEntry = ({
     type,
     party,
@@ -1218,6 +1297,7 @@ export default function DailyCashTallyPage() {
     targetDate,
     channel,
     handledBy,
+    items,
   }: {
     type: EntryType;
     party: string;
@@ -1230,10 +1310,13 @@ export default function DailyCashTallyPage() {
     handledBy?: string;
     /** Overrides the ledger's own selected day — used by the online register. */
     targetDate?: string;
+    /** Income only: product line items entered in the inline strip. */
+    items?: SaleLineItem[];
   }) => {
     const entryDate = clampToToday(targetDate ?? selectedDate, todayISO);
     const entryHandledBy =
       handledBy?.trim() || effectiveActiveProfileId || undefined;
+    const sanitizedItems = sanitizeSaleLineItemsForEntry(items, type, undefined);
     const newEntry: LedgerEntry = {
       id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       type,
@@ -1241,6 +1324,9 @@ export default function DailyCashTallyPage() {
       note,
       amount,
       mode,
+      ...(sanitizedItems && sanitizedItems.length > 0
+        ? { items: sanitizedItems }
+        : {}),
       ...(entryHandledBy ? { handledBy: entryHandledBy } : {}),
       createdAt: new Date().toISOString(),
     };
@@ -1273,6 +1359,23 @@ export default function DailyCashTallyPage() {
       }
     }
 
+    const currentPartyRates = current.partyRates;
+    const nextPartyRates =
+      type === "income" &&
+      party.trim() &&
+      sanitizedItems &&
+      sanitizedItems.length > 0
+        ? setPartyRatesForItems(currentPartyRates, party, sanitizedItems)
+        : currentPartyRates;
+    const partyRatesChanged = !arePartyRatesEqual(
+      nextPartyRates,
+      currentPartyRates
+    );
+    const partyRatesPatch =
+      partyRatesChanged && nextPartyRates
+        ? { partyRates: nextPartyRates }
+        : {};
+
     const ops: SyncOperation[] = [
       createSyncOp("upsert_entry", { date: entryDate, entry: newEntry }),
     ];
@@ -1280,6 +1383,7 @@ export default function DailyCashTallyPage() {
       knownIncomeParties?: string[];
       knownExpenseLabels?: string[];
       partyChannels?: Record<string, CustomerChannel>;
+      partyRates?: PartyRateMap;
     } = {
       ...(nextParties !== current.knownIncomeParties
         ? { knownIncomeParties: nextParties }
@@ -1290,6 +1394,7 @@ export default function DailyCashTallyPage() {
       ...(nextChannels !== current.partyChannels
         ? { partyChannels: nextChannels }
         : {}),
+      ...partyRatesPatch,
     };
     if (Object.keys(settingsPatch).length > 0) {
       ops.push(createSyncOp("update_settings", settingsPatch));
@@ -1310,6 +1415,7 @@ export default function DailyCashTallyPage() {
         ...(nextChannels !== current.partyChannels
           ? { partyChannels: nextChannels }
           : {}),
+        ...partyRatesPatch,
         days: {
           ...prev.days,
           [entryDate]: {
@@ -1452,6 +1558,7 @@ export default function DailyCashTallyPage() {
       amount: number;
       mode: PaymentMode;
       handledBy?: string;
+      items?: SaleLineItem[];
     }
   ) => {
     const targetDate = findEntryDate(id) ?? selectedDate;
@@ -1473,6 +1580,32 @@ export default function DailyCashTallyPage() {
     else delete updatedEntry.note;
     if (patch.handledBy) updatedEntry.handledBy = patch.handledBy;
     else delete updatedEntry.handledBy;
+
+    // Line items: non-Udhari income only. An explicit array (including `[]`)
+    // replaces/clears; the local store omits empty items while the sync op
+    // carries `items: []` so the server clears the nullable column.
+    let sanitizedItems: SaleLineItem[] | undefined;
+    let syncEntryOverride: LedgerEntry | undefined;
+    if (
+      patch.items !== undefined &&
+      target.type === "income" &&
+      !isUdhariLinked
+    ) {
+      sanitizedItems = sanitizeSaleLineItemsForEntry(
+        patch.items,
+        target.type,
+        target.udhariPaymentId
+      );
+      if (sanitizedItems && sanitizedItems.length > 0) {
+        updatedEntry.items = sanitizedItems;
+      } else {
+        delete updatedEntry.items;
+        if (target.items && target.items.length > 0) {
+          syncEntryOverride = { ...updatedEntry, items: [] };
+        }
+      }
+    }
+
     const linkedPayment = target.udhariPaymentId
       ? current.udhariPayments.find((p) => p.id === target.udhariPaymentId)
       : undefined;
@@ -1496,29 +1629,52 @@ export default function DailyCashTallyPage() {
         ? prependUniqueLabel(current.knownExpenseLabels, effectiveParty)
         : current.knownExpenseLabels;
 
+    const currentPartyRates = current.partyRates;
+    const nextPartyRates =
+      target.type === "income" &&
+      !isUdhariLinked &&
+      effectiveParty.trim() &&
+      sanitizedItems &&
+      sanitizedItems.length > 0
+        ? setPartyRatesForItems(
+            currentPartyRates,
+            effectiveParty,
+            sanitizedItems
+          )
+        : currentPartyRates;
+    const partyRatesChanged = !arePartyRatesEqual(
+      nextPartyRates,
+      currentPartyRates
+    );
+    const partyRatesPatch =
+      partyRatesChanged && nextPartyRates
+        ? { partyRates: nextPartyRates }
+        : {};
+
     const ops: SyncOperation[] = [
       createSyncOp("upsert_entry", {
         date: targetDate,
-        entry: updatedEntry,
+        entry: syncEntryOverride ?? updatedEntry,
         ...(updatedLinkedPayment
           ? { linkedUdhariPayment: updatedLinkedPayment }
           : {}),
       }),
     ];
-    if (
-      nextParties !== current.knownIncomeParties ||
-      nextLabels !== current.knownExpenseLabels
-    ) {
-      ops.push(
-        createSyncOp("update_settings", {
-          ...(nextParties !== current.knownIncomeParties
-            ? { knownIncomeParties: nextParties }
-            : {}),
-          ...(nextLabels !== current.knownExpenseLabels
-            ? { knownExpenseLabels: nextLabels }
-            : {}),
-        })
-      );
+    const settingsPatch: {
+      knownIncomeParties?: string[];
+      knownExpenseLabels?: string[];
+      partyRates?: PartyRateMap;
+    } = {
+      ...(nextParties !== current.knownIncomeParties
+        ? { knownIncomeParties: nextParties }
+        : {}),
+      ...(nextLabels !== current.knownExpenseLabels
+        ? { knownExpenseLabels: nextLabels }
+        : {}),
+      ...partyRatesPatch,
+    };
+    if (Object.keys(settingsPatch).length > 0) {
+      ops.push(createSyncOp("update_settings", settingsPatch));
     }
 
     commitMutation((prev) => {
@@ -1534,6 +1690,7 @@ export default function DailyCashTallyPage() {
           target.type === "expense" && effectiveParty
             ? prependUniqueLabel(prev.knownExpenseLabels, effectiveParty)
             : prev.knownExpenseLabels,
+        ...partyRatesPatch,
         udhariPayments: updatedLinkedPayment
           ? prev.udhariPayments.map((p) =>
               p.id === updatedLinkedPayment.id ? updatedLinkedPayment : p
@@ -1693,12 +1850,36 @@ export default function DailyCashTallyPage() {
       payload.channel,
       storeRef.current.partyChannels
     );
+    const currentPartyRates = storeRef.current.partyRates;
+    const orderProductKey = normalizeProductKey(
+      newOrder.productId,
+      newOrder.productName
+    );
+    const nextPartyRates =
+      orderProductKey && newOrder.customer && newOrder.unitRate > 0
+        ? setPartyProductRate(
+            currentPartyRates,
+            newOrder.customer,
+            orderProductKey,
+            newOrder.unit,
+            newOrder.unitRate
+          )
+        : currentPartyRates;
+    const partyRatesChanged = !arePartyRatesEqual(
+      nextPartyRates,
+      currentPartyRates
+    );
+    const partyRatesPatch =
+      partyRatesChanged && nextPartyRates
+        ? { partyRates: nextPartyRates }
+        : {};
     const ops: SyncOperation[] = [
       createSyncOp("upsert_udhari_order", { order: newOrder }),
     ];
     const settingsPatch: {
       knownUdhariCustomers?: string[];
       partyChannels?: Record<string, CustomerChannel>;
+      partyRates?: PartyRateMap;
     } = {
       ...(nextCustomers !== storeRef.current.knownUdhariCustomers
         ? { knownUdhariCustomers: nextCustomers }
@@ -1706,6 +1887,7 @@ export default function DailyCashTallyPage() {
       ...(channelPatch !== storeRef.current.partyChannels
         ? { partyChannels: channelPatch }
         : {}),
+      ...partyRatesPatch,
     };
     if (Object.keys(settingsPatch).length > 0) {
       ops.push(createSyncOp("update_settings", settingsPatch));
@@ -1721,6 +1903,7 @@ export default function DailyCashTallyPage() {
         ...(channelPatch !== storeRef.current.partyChannels
           ? { partyChannels: channelPatch }
           : {}),
+        ...partyRatesPatch,
         udhariOrders: [...prev.udhariOrders, newOrder],
       }),
       ops
@@ -1878,6 +2061,42 @@ export default function DailyCashTallyPage() {
     );
     const cutoffsChanged = movedCutoffs !== undefined;
     const nextCutoffs = movedCutoffs ?? currentCutoffs;
+    // Per-shop rates follow a Khata rename, and the edited order's rate is
+    // remembered for the (possibly new) customer name.
+    const currentPartyRates = storeRef.current.partyRates;
+    const movedRates = renamePartyRatesKey(
+      currentPartyRates,
+      existing.customer,
+      updated.customer
+    );
+    let nextPartyRates = arePartyRatesEqual(movedRates, currentPartyRates)
+      ? currentPartyRates
+      : movedRates;
+    const updatedProductKey = normalizeProductKey(
+      updated.productId,
+      updated.productName
+    );
+    if (
+      updatedProductKey &&
+      updated.customer &&
+      updated.unitRate > 0
+    ) {
+      nextPartyRates = setPartyProductRate(
+        nextPartyRates,
+        updated.customer,
+        updatedProductKey,
+        updated.unit,
+        updated.unitRate
+      );
+    }
+    const partyRatesChanged = !arePartyRatesEqual(
+      nextPartyRates,
+      currentPartyRates
+    );
+    const partyRatesPatch =
+      partyRatesChanged && nextPartyRates
+        ? { partyRates: nextPartyRates }
+        : {};
     const ops: SyncOperation[] = [
       createSyncOp("upsert_udhari_order", { order: updated }),
     ];
@@ -1893,12 +2112,14 @@ export default function DailyCashTallyPage() {
       knownUdhariCustomers?: string[];
       partyChannels?: Record<string, CustomerChannel>;
       udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
+      partyRates?: PartyRateMap;
     } = {
       ...(nextCustomers !== storeRef.current.knownUdhariCustomers
         ? { knownUdhariCustomers: nextCustomers }
         : {}),
       ...(channelsChanged ? { partyChannels: nextChannels } : {}),
       ...(cutoffsChanged ? { udhariBillCutoffs: nextCutoffs } : {}),
+      ...partyRatesPatch,
     };
     if (Object.keys(settingsPatch).length > 0) {
       ops.push(createSyncOp("update_settings", settingsPatch));
@@ -1913,6 +2134,7 @@ export default function DailyCashTallyPage() {
         ),
         ...(channelsChanged ? { partyChannels: nextChannels } : {}),
         ...(cutoffsChanged ? { udhariBillCutoffs: nextCutoffs } : {}),
+        ...partyRatesPatch,
         udhariOrders: prev.udhariOrders.map((o) => (o.id === id ? updated : o)),
         udhariPayments:
           movedPaymentById.size > 0
@@ -2699,6 +2921,7 @@ export default function DailyCashTallyPage() {
         onImportJSON={handleImportJSON}
         onResetSample={handleResetSample}
         onClearAll={handleClearAll}
+        onOpenShopRates={() => openShopRates()}
       />
 
       <div className="flex min-w-0 flex-1 flex-col pb-24 md:pb-0 lg:h-screen lg:overflow-y-auto print:h-auto print:overflow-visible print:pb-0">
@@ -2799,6 +3022,11 @@ export default function DailyCashTallyPage() {
               pendingUdhariByCustomer={pendingUdhariByCustomer}
               incomeInputRef={incomeInputRef}
               expenseInputRef={expenseInputRef}
+              products={store.products}
+              partyRates={store.partyRates}
+              allDays={store.days}
+              allUdhariOrders={store.udhariOrders}
+              onOpenShopRates={openShopRates}
               onAddEntry={handleAddEntry}
               onUpdateEntry={handleUpdateEntry}
               onDeleteEntry={handleDeleteEntry}
@@ -2843,6 +3071,7 @@ export default function DailyCashTallyPage() {
           <main className="flex-1">
             <MonthlyStatementView
               statement={activeStatement}
+              store={store}
               availableMonths={availableMonths}
               todayISO={todayISO}
               onSelectMonth={handleSelectStatementMonth}
@@ -2899,6 +3128,8 @@ export default function DailyCashTallyPage() {
         knownIncomeParties={store.knownIncomeParties}
         partyChannels={store.partyChannels}
         udhariPartyKeys={udhariPartyKeys}
+        partyRates={store.partyRates}
+        allDays={store.days}
         allUdhariOrders={store.udhariOrders}
         onAddOrder={handleAddUdhariOrder}
         onOrderSaved={(customer) => {
@@ -2909,6 +3140,21 @@ export default function DailyCashTallyPage() {
         editOrder={editingUdhariOrder}
         onUpdateOrder={handleUpdateUdhariOrder}
         allocatedAmount={editingUdhariAllocated}
+      />
+
+      <ShopRatesSheet
+        key={`shop-rates-${ratesSheetSession}`}
+        open={ratesSheetOpen}
+        onOpenChange={setRatesSheetOpen}
+        initialParty={ratesSheetParty}
+        products={store.products}
+        knownIncomeParties={store.knownIncomeParties}
+        knownUdhariCustomers={store.knownUdhariCustomers}
+        partyRates={store.partyRates}
+        allDays={store.days}
+        allUdhariOrders={store.udhariOrders}
+        onSavePartyRates={handleSavePartyRates}
+        onSaveCatalogDefaults={handleSaveCatalogDefaults}
       />
 
       <ReconcileSheet

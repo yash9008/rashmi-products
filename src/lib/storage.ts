@@ -10,6 +10,10 @@ import {
   type UdhariPayment,
 } from "@/types/ledger";
 import { normalizePartyChannels } from "@/lib/party-channels";
+import {
+  normalizePartyRates,
+  sanitizeSaleLineItemsForEntry,
+} from "@/lib/party-rates";
 import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
 import { cloneDefaultProfiles, normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
 
@@ -116,6 +120,7 @@ export function createSampleStore(): LedgerStore {
     udhariOrders: [],
     udhariPayments: [],
     knownUdhariCustomers: [],
+    partyRates: {},
     days: {
       "2026-11-28": {
         date: "2026-11-28",
@@ -248,6 +253,7 @@ export function createEmptyStore(): LedgerStore {
     udhariOrders: [],
     udhariPayments: [],
     knownUdhariCustomers: [],
+    partyRates: {},
     days: {},
   };
 }
@@ -429,6 +435,11 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
     if (typeof e.id !== "string" || !e.id) continue;
     if (e.type !== "income" && e.type !== "expense") continue;
     if (typeof e.amount !== "number" || !Number.isFinite(e.amount) || e.amount <= 0) continue;
+    const udhariPaymentId =
+      typeof e.udhariPaymentId === "string" && e.udhariPaymentId
+        ? e.udhariPaymentId
+        : undefined;
+    const items = sanitizeSaleLineItemsForEntry(e.items, e.type, udhariPaymentId);
     result.push({
       id: e.id,
       type: e.type,
@@ -436,9 +447,8 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
       ...(typeof e.note === "string" && e.note ? { note: e.note } : {}),
       amount: e.amount,
       mode: e.mode === "upi" ? "upi" : "cash",
-      ...(typeof e.udhariPaymentId === "string" && e.udhariPaymentId
-        ? { udhariPaymentId: e.udhariPaymentId }
-        : {}),
+      ...(udhariPaymentId ? { udhariPaymentId } : {}),
+      ...(items ? { items } : {}),
       ...(typeof e.handledBy === "string" && e.handledBy.trim()
         ? { handledBy: e.handledBy.trim() }
         : {}),
@@ -600,6 +610,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
 
   const pouchSettlements = normalizePouchSettlements(candidate.pouchSettlements);
   const partyChannels = normalizePartyChannels(candidate.partyChannels);
+  const partyRates = normalizePartyRates(candidate.partyRates);
   const udhariBillCutoffs = normalizeUdhariBillCutoffs(candidate.udhariBillCutoffs);
   const profiles = normalizeProfiles(candidate.profiles);
   const pouchDailyTarget =
@@ -639,6 +650,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
     knownUdhariCustomers,
     // Keep existing stores byte-identical when no override exists.
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
+    ...(Object.keys(partyRates).length > 0 ? { partyRates } : {}),
     ...(Object.keys(udhariBillCutoffs).length > 0
       ? { udhariBillCutoffs }
       : {}),

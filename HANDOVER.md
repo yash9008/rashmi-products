@@ -2,18 +2,19 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (17 Dec) — Demo PIN Mode + iPhone Cashbook Touch Redesign
-- **Demo PIN / Demo Mode (Web):** Added browser-isolated demo PIN (default `0000`, `APP_DEMO_PIN` override; empty disables): signed demo session flagged in `/api/auth/session`, rejected by every live sync/ledger route (403), separate `rojmel.demo.ledger.v1` store + marker; normal `APP_PIN` wins on collision. DEMO pill/banner + `Demo · Sample data` status; `PinGate` hints `0000`; `src/lib/demo-mode.test.ts` (6 isolation/auth tests).
-- **iPhone Cashbook Touch Redesign (`<sm` only):** 48px compound bar with 16px inputs, wrapped 40px quick-pick chips, full-width 48px `Cash | UPI` / `Shop | Direct` toggles, 44px `By <profile>` / `Add note` / `Udhari` tiles, 44px note input + autocomplete rows, larger mobile tabs/edit-delete/pouch/closing-cash links, and decluttered mobile `TopBar` (profile + Adjust moved to sidebar/links; 40px menu/search/date/theme controls). `sm`+ keeps compact desktop composer/sidebar.
-- **Docs updated:** `PRODUCT.md`, `DESIGN.md`, `PLAN.md`, `.env.example`; `HANDOVER.md` refreshed.
-- **Verification:** `npx tsc --noEmit`, `npm run lint`, `npm test` (122/122), `npm run build` all green; preview checked at 390/320/844/1280, dark/light; demo quick-pick + note + Add, By popover, Udhari drawer verified.
+## Done This Session (18 Dec) — Cashbook Products, Per-Shop Rate Cards & Statements Breakdown
+- **Cashbook Multi-Product Entries:** Added optional `items?: SaleLineItem[]` on income entries via an inline `+ Items` strip (4 daily products first: Puranpoli, Ukdiche Modak, Telpoli, Theple + `+ More`), aligned desktop ledger grid, spinner-free inputs, 44px mobile card rows, auto-sum + manual cash round-off override (`Items ₹X · Paid ₹Y` + `Match`), row summary pills, and edit/clear support. Expenses & Udhari-linked entries never attach items; `accounting.ts` untouched.
+- **Shared Per-Shop Rate Cards:** Added synced `partyRates` (`ledger_settings.party_rates`) with precedence `saved → history → catalog default`, auto-saved from both Cashbook and Udhari (and carried over on Udhari rename), plus `ShopRatesSheet` (sidebar + Cashbook strip) to edit shop rates, `Counter`, or `Catalog Defaults`.
+- **Statements `Products Sold` Card:** Added `ProductSalesCard` + `src/lib/product-analytics.ts` combining Cashbook + Udhari quantities & revenue (zero double-counting on Udhari payments, delivery excluded from product revenue), honoring `All Business | Cash | UPI` and `All | Wholesale | Direct` filters, with coverage footer for ₹-only entries.
+- **Backward-Compatible Sync & Schema:** Added idempotent `supabase/cashbook-products-migration.sql` (`ledger_entries.items`, `ledger_settings.party_rates`) with pre-migration fallbacks and older-Android preservation (`undefined` preserves, `[]` clears).
+- **Verification:** Neon audit (0 blockers) + UI craft polish; `npx tsc --noEmit`, `npm run lint`, `npm test` (`134/134`), `npm run build` all green.
 
 ## Current State & Bugs
-- **Live:** Merged Web `feature/demo-pin-mode` into `main` and pushed to `origin/main`.
-- **Demo access:** Enter `0000` at the PIN gate for sample-only Demo Mode (never touches live Supabase or browser live ledger). Real PIN still opens live ledger.
-- **Action needed:** `supabase/udhari-kg-delivery-migration.sql` still needs one run in the Supabase SQL Editor from the previous session.
+- **Live (Web):** Merging `feature/cashbook-products` into `main` and pushing to `origin/main` for Vercel deploy.
+- **Android (`rashmi-products-android`):** Port in progress on `feature/cashbook-products` (Room `MIGRATION_8_9`, sync parity, Warm Paper UI); will verify & merge once finished.
+- **Action needed (Supabase SQL Editor):** Run `supabase/cashbook-products-migration.sql` (and `supabase/udhari-kg-delivery-migration.sql` if not yet run) so new columns persist in cloud sync.
 
 ## Exact Next Step
-1. Run `supabase/udhari-kg-delivery-migration.sql` in the Supabase SQL Editor, then verify Udhari `kg` + delivery charge sync live on `https://rashmi-products.vercel.app`.
-2. Install the refreshed Android debug APK and test the Statements revamp + Udhari sync on Mother's phone.
-3. Port the 3-tab nav + Online entry action to Android (`rashmi-products-android`).
+1. Run `supabase/cashbook-products-migration.sql` in the Supabase SQL Editor.
+2. Verify & merge Android `feature/cashbook-products` once the build/tests finish, refresh APK via `./make-apk.sh`, and install on Mother's phone.
+3. Plan deeper Statement product insights (shop × product, daily dispatch) at month-end once next month has full product data from Day 1.
