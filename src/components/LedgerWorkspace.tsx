@@ -1655,7 +1655,7 @@ function QuickAddComposer({
             {quickPickOptions.length > 0 &&
               fixedMode !== "upi" &&
               !party.trim() && (
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_90%,transparent)]">
                   {quickPickChips}
                 </div>
               )}
@@ -1719,7 +1719,7 @@ function QuickAddComposer({
                     <span className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
                       Items
                       {composerItems.length === 0 && (
-                        <span className="rounded-full bg-muted px-1.5 py-px text-[9px] font-medium tracking-wide text-muted-foreground uppercase">
+                        <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
                           Required
                         </span>
                       )}
@@ -1735,7 +1735,7 @@ function QuickAddComposer({
                     </span>
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary">
+                <span className="flex shrink-0 items-center gap-1 text-[12px] font-semibold text-primary">
                   {itemsOpen
                     ? "Hide"
                     : composerItems.length > 0
