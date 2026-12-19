@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Columns2, List } from "lucide-react";
+import { Columns2, LayoutGrid, List } from "lucide-react";
 import { toast } from "sonner";
 import { AppSidebar, type AppView } from "@/components/AppSidebar";
 import { CashMetricStrip } from "@/components/CashMetricStrip";
+import { DispatchMatrixSheet } from "@/components/DispatchMatrixSheet";
+import { Button } from "@/components/ui/button";
 import {
   LedgerWorkspace,
   PartyChannelContext,
@@ -99,6 +101,10 @@ import {
   normalizePartyKey,
   resolvePartyChannel,
 } from "@/lib/party-channels";
+import {
+  buildDispatchCommitPlan,
+  type DispatchRowInput,
+} from "@/lib/dispatch-matrix";
 import {
   arePartyRatesEqual,
   normalizePartyRates,
@@ -262,6 +268,7 @@ export default function DailyCashTallyPage() {
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
   const [reconcileOpen, setReconcileOpen] = React.useState(false);
+  const [dispatchOpen, setDispatchOpen] = React.useState(false);
   const [ratesSheetOpen, setRatesSheetOpen] = React.useState(false);
   const [ratesSheetParty, setRatesSheetParty] = React.useState<
     string | undefined
@@ -966,6 +973,7 @@ export default function DailyCashTallyPage() {
     modalOpenRef.current =
       onlineEntryOpen ||
       reconcileOpen ||
+      dispatchOpen ||
       ratesSheetOpen ||
       udhariDrawerOpen ||
       mobileSidebarOpen ||
@@ -974,6 +982,7 @@ export default function DailyCashTallyPage() {
   }, [
     onlineEntryOpen,
     reconcileOpen,
+    dispatchOpen,
     ratesSheetOpen,
     udhariDrawerOpen,
     mobileSidebarOpen,
@@ -1249,6 +1258,209 @@ export default function DailyCashTallyPage() {
       );
     },
     [commitMutation]
+  );
+
+  /**
+   * Atomic Daily Packet Dispatch save: every cash/UPI shop becomes a normal
+   * income `LedgerEntry`, every Udhari shop becomes normal `UdhariOrder`s, and
+   * remembered parties/channels/rates land in the same single commit.
+   */
+  const handleSaveDispatchMatrix = React.useCallback(
+    ({
+      targetDate,
+      rows,
+    }: {
+      targetDate: string;
+      rows: DispatchRowInput[];
+    }): boolean => {
+      const current = storeRef.current;
+      const nowISO = new Date().toISOString();
+      const plan = buildDispatchCommitPlan({
+        targetDate,
+        todayISO: todayISO || null,
+        rows,
+        products: current.products,
+        activeProfileId: effectiveActiveProfileId ?? undefined,
+        nowISO,
+      });
+      if (!plan.ok) {
+        toast.error(plan.error);
+        return false;
+      }
+
+      const nextKnownIncome = plan.wholesaleShopNames.reduce(
+        (list, name) => prependUniqueLabel(list, name),
+        current.knownIncomeParties
+      );
+
+      const udhariShopNames: string[] = [];
+      const seenUdhariKeys = new Set<string>();
+      for (const order of plan.udhariOrdersToCreate) {
+        const key = normalizePartyKey(order.customer);
+        if (!key || seenUdhariKeys.has(key)) continue;
+        seenUdhariKeys.add(key);
+        udhariShopNames.push(order.customer.trim());
+      }
+      const nextKnownUdhari = udhariShopNames.reduce(
+        (list, name) => prependUniqueLabel(list, name),
+        current.knownUdhariCustomers
+      );
+
+      // Add explicit wholesale overrides only for shops that would otherwise
+      // resolve `direct`; shops saved on Udhari become wholesale by themselves.
+      const channelKeys = collectUdhariPartyKeys(current);
+      for (const name of udhariShopNames) {
+        channelKeys.add(normalizePartyKey(name));
+      }
+      const channelUpdates: Record<string, CustomerChannel> = {};
+      for (const name of plan.wholesaleShopNames) {
+        if (
+          resolvePartyChannel(name, current.partyChannels, channelKeys) !==
+          "wholesale"
+        ) {
+          channelUpdates[normalizePartyKey(name)] = "wholesale";
+        }
+      }
+      const channelsChanged = Object.keys(channelUpdates).length > 0;
+      const nextChannels = channelsChanged
+        ? { ...(current.partyChannels ?? {}), ...channelUpdates }
+        : current.partyChannels;
+
+      let nextPartyRates = current.partyRates;
+      for (const update of plan.rateUpdates) {
+        nextPartyRates = setPartyRatesForItems(
+          nextPartyRates,
+          update.shopName,
+          update.items
+        );
+      }
+      const partyRatesChanged = !arePartyRatesEqual(
+        nextPartyRates,
+        current.partyRates
+      );
+      const partyRatesPatch =
+        partyRatesChanged && nextPartyRates
+          ? { partyRates: nextPartyRates }
+          : {};
+
+      const ops: SyncOperation[] = [];
+      for (const entry of plan.entriesToCreate) {
+        ops.push(
+          createSyncOp("upsert_entry", { date: plan.entryDate, entry })
+        );
+      }
+      for (const order of plan.udhariOrdersToCreate) {
+        ops.push(createSyncOp("upsert_udhari_order", { order }));
+      }
+      const settingsPatch: {
+        knownIncomeParties?: string[];
+        knownUdhariCustomers?: string[];
+        partyChannels?: Record<string, CustomerChannel>;
+        partyRates?: PartyRateMap;
+      } = {
+        ...(nextKnownIncome !== current.knownIncomeParties
+          ? { knownIncomeParties: nextKnownIncome }
+          : {}),
+        ...(nextKnownUdhari !== current.knownUdhariCustomers
+          ? { knownUdhariCustomers: nextKnownUdhari }
+          : {}),
+        ...(channelsChanged ? { partyChannels: nextChannels } : {}),
+        ...partyRatesPatch,
+      };
+      if (Object.keys(settingsPatch).length > 0) {
+        ops.push(createSyncOp("update_settings", settingsPatch));
+      }
+
+      commitMutation((prev) => {
+        const existingDay =
+          prev.days[plan.entryDate] ?? createBlankDayRecord(plan.entryDate);
+        return {
+          ...prev,
+          knownIncomeParties: nextKnownIncome,
+          knownUdhariCustomers: nextKnownUdhari,
+          ...(channelsChanged ? { partyChannels: nextChannels } : {}),
+          ...partyRatesPatch,
+          udhariOrders:
+            plan.udhariOrdersToCreate.length > 0
+              ? [...prev.udhariOrders, ...plan.udhariOrdersToCreate]
+              : prev.udhariOrders,
+          days:
+            plan.entriesToCreate.length > 0
+              ? {
+                  ...prev.days,
+                  [plan.entryDate]: {
+                    ...existingDay,
+                    entries: [...existingDay.entries, ...plan.entriesToCreate],
+                  },
+                }
+              : prev.days,
+        };
+      }, ops);
+
+      const entryIds = new Set(plan.entriesToCreate.map((entry) => entry.id));
+      const orderIds = new Set(
+        plan.udhariOrdersToCreate.map((order) => order.id)
+      );
+
+      toast.success(
+        `Saved ${plan.activeShopCount} ${plan.activeShopCount === 1 ? "shop" : "shops"} · ${formatINR(plan.grandTotal)}`,
+        {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              const undoOps: SyncOperation[] = [
+                ...plan.entriesToCreate.map((entry) =>
+                  createSyncOp("delete_entry", {
+                    id: entry.id,
+                    date: plan.entryDate,
+                  })
+                ),
+                ...plan.udhariOrdersToCreate.map((order) =>
+                  createSyncOp("delete_udhari_order", { id: order.id })
+                ),
+              ];
+              if (undoOps.length === 0) return;
+              commitMutation((prev) => {
+                const day = prev.days[plan.entryDate];
+                const nextEntries = day
+                  ? day.entries.filter((entry) => !entryIds.has(entry.id))
+                  : [];
+                const entriesChanged = Boolean(
+                  day && nextEntries.length !== day.entries.length
+                );
+                const nextOrders =
+                  orderIds.size > 0
+                    ? prev.udhariOrders.filter(
+                        (order) => !orderIds.has(order.id)
+                      )
+                    : prev.udhariOrders;
+                const ordersChanged =
+                  nextOrders.length !== prev.udhariOrders.length;
+                if (!entriesChanged && !ordersChanged) return prev;
+                return {
+                  ...prev,
+                  udhariOrders: nextOrders,
+                  ...(entriesChanged && day
+                    ? {
+                        days: {
+                          ...prev.days,
+                          [plan.entryDate]: {
+                            ...day,
+                            entries: nextEntries,
+                          },
+                        },
+                      }
+                    : {}),
+                };
+              }, undoOps);
+              toast.success("Dispatch removed");
+            },
+          },
+        }
+      );
+      return true;
+    },
+    [commitMutation, effectiveActiveProfileId, todayISO]
   );
 
   /** Batch update of catalog default rates from the Shop Rates drawer. */
@@ -3000,6 +3212,21 @@ export default function DailyCashTallyPage() {
                     className="hidden h-4 w-px bg-border lg:block"
                   />
                   {ledgerViewToggle}
+                  <span
+                    aria-hidden="true"
+                    className="hidden h-4 w-px bg-border lg:block"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDispatchOpen(true)}
+                    aria-label="Open Daily Dispatch Matrix"
+                    className="h-8 gap-1.5 px-2.5 text-xs"
+                  >
+                    <LayoutGrid className="size-3.5" strokeWidth={1.6} />
+                    <span>Dispatch</span>
+                  </Button>
                 </>
               }
             />
@@ -3105,6 +3332,17 @@ export default function DailyCashTallyPage() {
           pendingUdhariByCustomer={pendingUdhariBalances}
           onOpenUdhariDrawer={openCustomerUdhari}
           onAddEntry={handleAddOnlineEntry}
+        />
+      ) : null}
+
+      {hydrated ? (
+        <DispatchMatrixSheet
+          open={dispatchOpen}
+          onOpenChange={setDispatchOpen}
+          selectedDate={selectedDate}
+          todayISO={todayISO}
+          store={store}
+          onSave={handleSaveDispatchMatrix}
         />
       ) : null}
 
