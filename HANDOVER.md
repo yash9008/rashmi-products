@@ -2,19 +2,20 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (18 Dec) — Readable Monthly Statements Redesign (Web/PWA)
-- **Mother-friendly Statements summary (`StatementKpiStrip`):** Replaced the dense 8-stat Earned Profit + Total Outflow cards with a 2-card layout — (1) `Monthly Account (हिशोब)` showing `Total Sales (एकूण जमा) − Expenses (खर्च) = Monthly Profit (एकूण नफा)` with larger readable typography (`13–15px` labels, `28–32px` heroes), Marathi cues, and a quiet `Received Profit (रोख + UPI नफा)` sub-band when Udhari is active; (2) `Cash in Box (रोख शिल्लक)` with a plain 1-line walk (`Opening + Cash In − Cash Out`, adding Float/Deposited only when non-zero) paired with a `48px` tappable `Pending Udhari (बाकी उधारी)` row.
-- **Owner-first order & collapsible analytics (`MonthlyStatementView`):** Replaced `MTD` with plain date ranges (`1–18 Dec` / `This month`); moved `Products Sold`, `BreakdownCards`, and `DailyAuditTable` directly below the summary; folded `ProfitBridgeCard`, `StatementChartCard`, and `TreasuryHealthRow` into a collapsible `Detailed Analysis & Charts` drawer (`defaultOpen={false}` on screen, always expanded in `@media print`).
-- **Cleaner mobile TopBar (`TopBar.tsx`):** Combined mobile icon-only Print & CSV buttons into one `40px` `⋯` popover with `44px` `Print / Save PDF` and `Export CSV` rows (desktop `PDF`/`CSV` unchanged).
-- **Verification:** Added 3 adversarial helper tests (`helpers.test.ts`); `npx tsc --noEmit`, `npm run lint`, `npm test` (`143/143`), `npm run build` all green.
+## Done This Session (19 Dec) — Daily Packet Dispatch Matrix (Web/PWA + Android)
+- **Pure dispatch engine (`src/lib/dispatch-matrix.ts` + Android `DispatchMatrix.kt`):** Pre-loads wholesale (`Shop`) parties sorted by recent activity with saved per-shop rates (`partyRates`), smart `Cash`/`Udhari` defaults, integer paise & milli-`kg` arithmetic, future-date clamping, missing-rate guards, `alreadyLoggedToday` duplicate-day cue (excluding Udhari payment collections), and `Copy Pack List` kitchen/WhatsApp summary.
+- **Responsive UI (`DispatchMatrixSheet.tsx` + Android `DispatchMatrixSheet.kt`):**
+  - **Web Desktop:** 7-column sticky-shop matrix (`Shop`, 4 daily products + optional `Extra items`, `Settlement`, `Total`) with inline `Edit rates`, `+ Add shop`, and sticky `Total to Pack` + `Cash / UPI / Udhari` split footer.
+  - **Mobile / PWA & Android:** Slim 1-row header (`Dispatch · 19 Dec`, `⋯` actions menu, close), compact borderless-inside shop cards (3 shops visible at once on iPhone 390px) with full-width `Cash | UPI | Udhari` toggle, 2×2 unit-prefixed product inputs with tappable `₹rate`, and compact sticky `PACK` + `Save N Shops` bar.
+- **Atomic Save + Undo (`page.tsx` + Android `LedgerViewModel.kt`):** Added `Dispatch` trigger in Daily Cashbook (3-tab nav untouched). Saves standard Cash/UPI `LedgerEntry` rows and Udhari `UdhariOrder` rows in one atomic mutation + sync outbox batch with 1-click Undo — zero database or Room schema changes.
+- **Verification:** Web `tsc`, `lint`, `npm test` (`151/151`), `npm run build` green; Android `./gradlew testDebugUnitTest assembleDebug lint` (`155/155`, `0` lint errors) + `./make-apk.sh` refreshed.
 
 ## Current State & Bugs
-- **Live (Web):** `feature/statements-readable-redesign` merging into `main` and pushing to `origin/main` for Vercel deploy.
-- **Android (`rashmi-products-android`):** Porting the same readable Statements redesign next (note: `feature/cashbook-products`, Room `MIGRATION_8_9`, remains on its branch).
-- **Action needed (Supabase SQL Editor):** Ensure `supabase/cashbook-products-migration.sql` (and `supabase/udhari-kg-delivery-migration.sql` if not yet applied) have been executed in Supabase.
-- **Local-only untracked files:** `design/`, `elyx.json`, plus pre-existing `package.json` / `package-lock.json` edits (`node: 26.x`, `@types/node`) are not committed.
+- **Live (Web):** `feature/daily-dispatch-matrix` merged into `main` and pushed to `origin/main` (Vercel auto-deploy).
+- **Android (`rashmi-products-android`):** `feature/daily-dispatch-matrix` merged into local `main`; refreshed `RashmiProducts-v1.4-debug.apk` ready at repo root (also includes `feature/cashbook-products` and `feature/statements-readable-redesign`).
+- **Action needed (Supabase SQL Editor):** Confirm `supabase/cashbook-products-migration.sql` and `supabase/udhari-kg-delivery-migration.sql` have been executed in Supabase.
+- **Local-only untracked/unstaged files:** Web has `design/`, `elyx.json`, `package.json`/`package-lock.json` (`node: 26.x`, `@types/node`); Android has `AGENTS.md`, `.githooks/`.
 
 ## Exact Next Step
-1. Port the readable Monthly Statements redesign (`Monthly Account` equation + `Cash in Box / Pending Udhari` + owner-first order + collapsible `Detailed Analysis & Charts`) to `rashmi-products-android` and build a fresh APK for Mother's phone.
-2. Verify & merge Android `feature/cashbook-products` once ready.
-3. Plan deeper Statement product insights (shop × product, daily dispatch) once a full month of item data is available.
+1. Install the refreshed `RashmiProducts-v1.4-debug.apk` on Mother's Android phone and test the new **Dispatch** sheet + readable **Statements** together.
+2. Next feature candidates: **Shop × Product Insights** in Monthly Statements, Android **evening close-day reminder** + **signed Release APK**, or **3-tab nav parity** on Android.

@@ -64,7 +64,7 @@
 
 - [ ] **Android 2-tap wholesale shop & expense shortcuts** (and home-screen widget) for rapid road entry
 - [ ] **Evening close-day reminder** on Android to prompt nightly cash count & sync
-- [ ] **Multi-branch recurring packet dispatch matrix** (inspired by Book 2's `भिडे` grid for `पु.पो.` / `ते.पो.` across outlets)
+- [x] **Multi-branch recurring packet dispatch matrix** (`feature/daily-dispatch-matrix` → `main` / `origin/main`, Android `feature/daily-dispatch-matrix` → `main`): One-screen `Daily Dispatch Matrix` (`Dispatch` trigger in Cashbook header, keeping the 3-tab nav) pre-loaded with wholesale shops & saved rates, per-shop `Cash | UPI | Udhari` settlement switcher, desktop sticky-column grid + compact mobile/PWA 3-shop-at-once cards (`⋯` actions menu, borderless 2×2 product inputs, sticky `PACK` totals), `Copy Pack List`, duplicate-day `Logged ₹X` cue, missing-rate & future-date guards, and atomic Save All + Undo with zero schema/sync changes. Verified Web (`tsc`, `lint`, `151/151` tests, `build`) and Android (`155/155` tests, `0` lint errors, refreshed APK).
 - [ ] **Customize `README.md`** (replace default `create-next-app` boilerplate with project overview and links to `PRODUCT.md`, `DESIGN.md`, `SYNC_SETUP.md`)
 
 ---
