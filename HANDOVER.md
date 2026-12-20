@@ -2,17 +2,16 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (20 Dec) — Shop Name Unification + Android `v1.6` Items-First Release (`feature/unify-shop-names` → `main`)
-- **Live Supabase shop merge:** Merged `दादा` → `Hanuman Corner` (22 rows, ₹22,085), `Anand Sweets (आनंद)` → `Anand Sweets` (49 rows, ₹66,522 + merged rate card), and `Suruchi Sweets (सुरुची)` → `Suruchi Sweets` (24 rows, ₹15,790 + rate card); cleaned `known_income_parties` / `party_channels` and stamped `updated_at` for delta sync.
-- **Default shop alignment (Web & Android):** Unified `DEFAULT_INCOME_PARTIES` in `src/lib/storage.ts` and `StoreDefaults.kt` to `Anand Sweets`, `Suruchi Sweets`, `Hanuman Corner`, `Counter`, `समर्थ`.
-- **Android `v1.6` (`versionCode = 7`) Items-First Income Entry:** Rebuilt `QuickEntrySheet.kt` + `SaleItemsStrip.kt` + `QuickEntryHelpers.kt` to Party → Products (open by default, mandatory on new Income entries, 1-tap `Repeat last` with current saved rates, first-qty auto-focus) → compact live `₹` total; Expense stays Amount-first; legacy ₹-only edits stay unblocked.
-- **Earlier today:** Merged `feature/android-auto-updater` (`7e946de` Web, `5bfb637` Android) — `GET /api/android/latest` live on Vercel + signed `v1.5` APK.
-- **Verification:** Web `tsc` + `npm test` (`156/156`); Android `170/170` unit tests, `lint` (0 errors), signed `RashmiProducts-v1.6-release.apk` built & uploaded via `./release-apk.sh`.
+## Done This Session (20 Dec) — Auto-Today Date + Verified Pouch Count Checkpoint + Android `v1.7` (`feature/auto-today-date` → `main`)
+- **Auto-today date fix (Web & Android):** Android `resolveInitialDate` now always opens on today (no more landing on yesterday's closed page) and both Android `onAppResumed()` and Web `resyncOnActive()` auto-advance `selectedDate` on overnight calendar rollover while preserving same-day past-date viewing.
+- **Verified Pouch Count (10-Day Checkpoint, Web & Android):** Added `src/lib/pouch-checkpoint.ts` / `PouchCheckpoint.kt` + **Verified Pouch Count** section in `ReconcileSheet` (`Matches ₹X`, `Clear`, live variance cue) + `Verify pouch` quick link and `Bundled <date>: ₹X · New (Nd): +₹Y` summary in the Closing Cash hero using the existing synced `actual_cash_count` column (zero schema or accounting-engine changes).
+- **Earlier today:** Merged `feature/android-auto-updater` (fixed Node 20 Vercel build `c8dd585`, `/api/android/latest` verified live), merged 3 duplicate shop pairs in live Supabase (`दादा` → `Hanuman Corner`, `Anand Sweets (आनंद)` → `Anand Sweets`, `Suruchi Sweets (सुरुची)` → `Suruchi Sweets`), and shipped Android `v1.6` Items-First mandatory Income entry.
+- **Verification:** Web `tsc`, `lint`, `npm test` (`163/163`), `npm run build` green; Android `179/179` unit tests, `lint` (0 errors), signed `RashmiProducts-v1.7-release.apk` (`versionCode = 8`) uploaded via `./release-apk.sh`.
 
 ## Current State & Bugs
-- **Live (`main` on both Web & Android):** Includes Shop Name Unification + Android `v1.6` Items-First Income Entry, Signed Release APK + In-App Auto-Updater (`GET /api/android/latest`), and Daily Packet Dispatch Matrix.
+- **Live (`main` on both Web & Android):** Auto-today date rollover, Verified Pouch Count 10-day checkpoint, Items-First Income entry (`v1.7`), Unified Shop Names, Signed Release APK + In-App Auto-Updater, and Daily Packet Dispatch Matrix.
 - **Local-only untracked/unstaged files:** Web has `design/`, `elyx.json`, `package.json`/`package-lock.json` (`node: 26.x`, `@types/node`); Android has `AGENTS.md`, `.githooks/`.
 
 ## Exact Next Step
-1. On Mother's Android phone (`v1.5`), open the app (or tap **Check for app update** in Cloud Sync) to install **`v1.6`** in-app and verify the new Party → Products flow + merged shop names.
+1. On Mother's phone, install **`v1.7`** in-app via Cloud Sync → **Check for app update**, and tap **Verify pouch** on 20 Dec to log the verified ₹1,00,400 bundle checkpoint.
 2. Phase 2 backlog: Android 2-tap wholesale shop/expense shortcuts + widget, evening close-day reminder, and `README.md` cleanup.
