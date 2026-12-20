@@ -85,6 +85,7 @@ import {
   writeOutbox,
 } from "@/lib/sync-client";
 import { mergeSyncPullIntoStore } from "@/lib/sync-merge";
+import { findLatestPouchCheckpoint } from "@/lib/pouch-checkpoint";
 import {
   canEditOrderToAmount,
   computeUdhariCustomerSummaries,
@@ -283,7 +284,7 @@ export default function DailyCashTallyPage() {
   const [statementModalOpen, setStatementModalOpen] = React.useState(false);
   const [udhariProductsOpen, setUdhariProductsOpen] = React.useState(false);
   const [reconcileFocus, setReconcileFocus] = React.useState<
-    "opening" | "added" | "deposited" | null
+    "opening" | "added" | "deposited" | "count" | null
   >(null);
 
   // Device-local active profile selection (never synced across devices).
@@ -1018,6 +1019,16 @@ export default function DailyCashTallyPage() {
 
   const currentDay = store.days[selectedDate] ?? createBlankDayRecord(selectedDate);
   const currentSummary = allSummaries[selectedDate];
+  const pouchCheckpoint = React.useMemo(
+    () =>
+      findLatestPouchCheckpoint(
+        store.days,
+        selectedDate,
+        currentSummary.closingCash,
+        store.cashBoxMode
+      ),
+    [store.days, selectedDate, currentSummary.closingCash, store.cashBoxMode]
+  );
 
   const udhariSummaries = React.useMemo(
     () =>
@@ -1239,7 +1250,7 @@ export default function DailyCashTallyPage() {
   };
 
   const openReconcile = (
-    focusTarget: "opening" | "added" | "deposited" | null = null
+    focusTarget: "opening" | "added" | "deposited" | "count" | null = null
   ) => {
     setReconcileFocus(focusTarget);
     setReconcileOpen(true);
@@ -3196,6 +3207,7 @@ export default function DailyCashTallyPage() {
               summary={currentSummary}
               todayISO={todayISO}
               cashBoxMode={store.cashBoxMode}
+              pouchCheckpoint={pouchCheckpoint}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
               pouchHandoff={
                 <PouchHandoffStrip
@@ -3421,6 +3433,9 @@ export default function DailyCashTallyPage() {
         }
         onSetCashDepositedTarget={(cashDepositedTarget: CashDepositedTarget) =>
           updateCurrentDayFields((day) => ({ ...day, cashDepositedTarget }))
+        }
+        onSetActualCashCount={(actualCashCount) =>
+          updateCurrentDayFields((day) => ({ ...day, actualCashCount }))
         }
         onSetDayNote={(note) =>
           updateCurrentDayFields((day) => ({
