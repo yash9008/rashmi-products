@@ -10,10 +10,9 @@
 - **Verification:** Web `tsc`, `lint`, `npm test` (`156/156`), `npm run build` green; Android `./gradlew testDebugUnitTest assembleDebug assembleRelease lint` (`163/163`, 0 lint errors) + `apksigner` verified.
 
 ## Current State & Bugs
-- **Branch (`feature/android-auto-updater` on both Web & Android):** Committed and verified, ready to merge into `main` + push (`origin/main`) on user confirmation.
-- **Live (`main`):** Includes Daily Packet Dispatch Matrix (`6d7e106` Web, `71f5c36` Android).
+- **Live (`main` on both Web & Android):** Includes Signed Release APK + In-App Auto-Updater (`v1.5`, `GET /api/android/latest` on Vercel) and Daily Packet Dispatch Matrix (`6d7e106` Web, `71f5c36` Android).
 - **Local-only untracked/unstaged files:** Web has `design/`, `elyx.json`, `package.json`/`package-lock.json` (`node: 26.x`, `@types/node`); Android has `AGENTS.md`, `.githooks/`.
 
 ## Exact Next Step
-1. Merge `feature/android-auto-updater` → `main` and push on both Web (deploys `/api/android/latest` to Vercel) and Android (`origin/main`).
-2. One-time switch on Mother's phone: verify Cloud Sync → uninstall old Debug app → install `RashmiProducts-v1.5-release.apk` → sign in with Business PIN. From `v1.6` onward, run `./release-apk.sh` and Mother updates in 2 taps inside the app.
+1. One-time switch on Mother's phone: verify Cloud Sync → uninstall old Debug app → install `RashmiProducts-v1.5-release.apk` → sign in with Business PIN → tap **Check for updates** in Cloud Sync to confirm `Up to date`. From `v1.6` onward, run `./release-apk.sh` and Mother updates in 2 taps inside the app.
+2. Phase 2 backlog: Android 2-tap wholesale shop/expense shortcuts + widget, evening close-day reminder, and `README.md` cleanup.
