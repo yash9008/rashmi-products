@@ -35,11 +35,10 @@ const DEFAULT_SYNC_META: LedgerSyncMeta = {
 };
 
 export const DEFAULT_INCOME_PARTIES = [
-  "Anand Sweets (आनंद)",
-  "Suruchi Sweets (सुरुची)",
+  "Anand Sweets",
+  "Suruchi Sweets",
   "Hanuman Corner",
   "Counter",
-  "दादा",
   "समर्थ",
 ];
 
