@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
 import test from "node:test";
 import { parseAndroidReleaseManifest } from "@/lib/android-release";
+import { handleAndroidLatestRequest } from "@/lib/server/android-latest";
 import { createSessionToken } from "@/lib/server/auth";
 
 const ENV_KEYS = [
@@ -121,36 +121,14 @@ test("malformed sha256 fails closed and empty sha256 is allowed", () => {
 });
 
 test("GET /api/android/latest rejects unauthenticated and demo-token requests", async () => {
-  const mockNextServerId = "rashmi-test:next-server";
-  registerHooks({
-    resolve(specifier, context, nextResolve) {
-      if (specifier === "next/server") {
-        return { url: mockNextServerId, shortCircuit: true };
-      }
-      return nextResolve(specifier, context);
-    },
-    load(url, context, nextLoad) {
-      if (url === mockNextServerId) {
-        return {
-          format: "commonjs",
-          source: "exports.connection = async function connection() {};",
-          shortCircuit: true,
-        };
-      }
-      return nextLoad(url, context);
-    },
-  });
-
-  const { GET } = await import("@/app/api/android/latest/route");
-
   await withEnvAsync({ APP_PIN: "246810", APP_DEMO_PIN: undefined }, async () => {
-    const unauthRes = await GET(
+    const unauthRes = await handleAndroidLatestRequest(
       new Request("http://localhost/api/android/latest")
     );
     assert.equal(unauthRes.status, 401);
 
     const demo = createSessionToken("Preview", { demo: true });
-    const demoRes = await GET(
+    const demoRes = await handleAndroidLatestRequest(
       new Request("http://localhost/api/android/latest", {
         headers: { authorization: `Bearer ${demo.token}` },
       })
@@ -158,7 +136,7 @@ test("GET /api/android/latest rejects unauthenticated and demo-token requests", 
     assert.equal(demoRes.status, 403);
 
     const live = createSessionToken("Mother's phone");
-    const liveRes = await GET(
+    const liveRes = await handleAndroidLatestRequest(
       new Request("http://localhost/api/android/latest", {
         headers: { authorization: `Bearer ${live.token}` },
       })
