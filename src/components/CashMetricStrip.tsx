@@ -5,14 +5,16 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
+import type { PouchCheckpoint } from "@/lib/pouch-checkpoint";
 import { type CashBoxMode, type DaySummary } from "@/types/ledger";
 
 interface CashMetricStripProps {
   summary: DaySummary;
   todayISO: string;
   cashBoxMode: CashBoxMode;
+  pouchCheckpoint?: PouchCheckpoint | null;
   onOpenReconcile: (
-    focusField?: "opening" | "added" | "deposited"
+    focusField?: "opening" | "added" | "deposited" | "count"
   ) => void;
   /**
    * Page-level controls that belong on the title row: the `All | Cash | UPI`
@@ -299,10 +301,71 @@ function CashForBoxPill({
   );
 }
 
+/**
+ * Quiet one-line status for the latest verified pouch count. Tapping opens the
+ * Reconcile sheet focused on the count field so the owner can re-verify.
+ */
+function PouchCheckpointStatus({
+  checkpoint,
+  onOpenReconcile,
+}: {
+  checkpoint: PouchCheckpoint;
+  onOpenReconcile: (focusField: "count") => void;
+}) {
+  const newCashTone =
+    checkpoint.newCashSince > 0
+      ? "text-income"
+      : checkpoint.newCashSince < 0
+        ? "text-expense"
+        : "text-muted-foreground";
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenReconcile("count")}
+      className="num-tabular flex w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 rounded-md border border-border bg-surface-warm px-2 py-1 text-left text-[11px] leading-tight text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15"
+    >
+      {checkpoint.isSameDay ? (
+        <>
+          <span className="font-medium text-income">✓ Verified today</span>
+          <span aria-hidden="true" className="text-muted-foreground/60">
+            ·
+          </span>
+          <CurrencyAmount
+            value={checkpoint.verifiedAmount}
+            className="font-medium text-foreground"
+          />
+        </>
+      ) : (
+        <>
+          <span>
+            Bundled {formatShortDate(checkpoint.verifiedDate)}:{" "}
+            <CurrencyAmount
+              value={checkpoint.verifiedAmount}
+              className="font-medium text-foreground"
+            />
+          </span>
+          <span aria-hidden="true" className="text-muted-foreground/60">
+            ·
+          </span>
+          <span>
+            New ({checkpoint.daysSince}d):{" "}
+            <CurrencyAmount
+              value={checkpoint.newCashSince}
+              signed
+              className={cn("font-medium", newCashTone)}
+            />
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
+
 export function CashMetricStrip({
   summary,
   todayISO,
   cashBoxMode,
+  pouchCheckpoint,
   onOpenReconcile,
   headerControls,
   pouchHandoff,
@@ -450,6 +513,13 @@ export function CashMetricStrip({
             )}
           </div>
 
+          {pouchCheckpoint && (
+            <PouchCheckpointStatus
+              checkpoint={pouchCheckpoint}
+              onOpenReconcile={onOpenReconcile}
+            />
+          )}
+
           <div className="mt-2 grid grid-cols-3 gap-2 border-t border-border pt-2">
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
@@ -552,13 +622,22 @@ export function CashMetricStrip({
                     {openingOrigin}
                   </span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onOpenReconcile("deposited")}
-                  className={cn(metricLinkClass, "ml-auto")}
-                >
-                  Deposit →
-                </button>
+                <span className="ml-auto inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenReconcile("count")}
+                    className={metricLinkClass}
+                  >
+                    Verify pouch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReconcile("deposited")}
+                    className={metricLinkClass}
+                  >
+                    Deposit →
+                  </button>
+                </span>
               </div>
               {adjustmentSummary && (
                 <span className="num-tabular text-[11px] whitespace-nowrap text-muted-foreground">
@@ -602,6 +681,13 @@ export function CashMetricStrip({
               closingTone
             )}
           />
+
+          {pouchCheckpoint && (
+            <PouchCheckpointStatus
+              checkpoint={pouchCheckpoint}
+              onOpenReconcile={onOpenReconcile}
+            />
+          )}
 
           {/* Hairline footer inside the hero: the opening the box started from
               and the deposit action on one line, the day's float/deposit on the
@@ -655,16 +741,22 @@ export function CashMetricStrip({
                     {openingOrigin}
                   </span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onOpenReconcile("deposited")}
-                  className={cn(
-                    metricLinkClass,
-                    "justify-self-end lg:max-xl:col-start-2 lg:max-xl:row-start-2"
-                  )}
-                >
-                  Deposit →
-                </button>
+                <span className="inline-flex items-center gap-2 justify-self-end lg:max-xl:col-start-2 lg:max-xl:row-start-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenReconcile("count")}
+                    className={metricLinkClass}
+                  >
+                    Verify pouch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReconcile("deposited")}
+                    className={metricLinkClass}
+                  >
+                    Deposit →
+                  </button>
+                </span>
                 {adjustmentSummary && (
                   <span className="num-tabular col-start-1 row-start-2 self-center text-[10px] whitespace-nowrap text-muted-foreground">
                     {adjustmentSummary}

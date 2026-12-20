@@ -15,7 +15,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatDisplayDate, formatShortDate } from "@/lib/format";
+import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
 import {
   type CashAddedSource,
   type CashBoxMode,
@@ -25,7 +25,7 @@ import {
 
 interface ReconcileSheetProps {
   open: boolean;
-  focusTarget: "opening" | "added" | "deposited" | null;
+  focusTarget: "opening" | "added" | "deposited" | "count" | null;
   onOpenChange: (open: boolean) => void;
   summary: DaySummary;
   cashBoxMode: CashBoxMode;
@@ -35,6 +35,7 @@ interface ReconcileSheetProps {
   onSetCashAddedSource: (source: CashAddedSource) => void;
   onSetCashDeposited: (value: number) => void;
   onSetCashDepositedTarget: (target: CashDepositedTarget) => void;
+  onSetActualCashCount: (value: number | null) => void;
   onSetDayNote: (note: string) => void;
 }
 
@@ -54,11 +55,13 @@ function ReconcileSheetInner({
   onSetCashAddedSource,
   onSetCashDeposited,
   onSetCashDepositedTarget,
+  onSetActualCashCount,
   onSetDayNote,
 }: ReconcileSheetProps) {
   const [openingDraft, setOpeningDraft] = React.useState<string | null>(null);
   const [cashAddedDraft, setCashAddedDraft] = React.useState<string | null>(null);
   const [cashDepositedDraft, setCashDepositedDraft] = React.useState<string | null>(null);
+  const [countDraft, setCountDraft] = React.useState<string | null>(null);
   const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
 
   const [openingFocused, setOpeningFocused] = React.useState(false);
@@ -75,11 +78,15 @@ function ReconcileSheetInner({
   const cashDepositedValue =
     cashDepositedDraft ??
     (summary.cashDeposited > 0 ? String(summary.cashDeposited) : "");
+  const countValue =
+    countDraft ??
+    (summary.actualCashCount !== null ? String(summary.actualCashCount) : "");
   const noteValue = noteDraft ?? (summary.note ?? "");
 
   const openingRef = React.useRef<HTMLInputElement>(null);
   const addedRef = React.useRef<HTMLInputElement>(null);
   const depositedRef = React.useRef<HTMLInputElement>(null);
+  const countRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     if (!open || !focusTarget) return;
@@ -88,6 +95,7 @@ function ReconcileSheetInner({
         opening: openingRef.current,
         added: addedRef.current,
         deposited: depositedRef.current,
+        count: countRef.current,
       };
       const el = map[focusTarget];
       el?.focus();
@@ -157,6 +165,41 @@ function ReconcileSheetInner({
     }
   };
 
+  const commitCount = () => {
+    if (countDraft === null) return;
+    const trimmed = countDraft.trim();
+    setCountDraft(null);
+    if (trimmed === "") {
+      if (summary.actualCashCount !== null) {
+        onSetActualCashCount(null);
+      }
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      return;
+    }
+    const rounded = Math.round(parsed * 100) / 100;
+    if (rounded !== summary.actualCashCount) {
+      onSetActualCashCount(rounded);
+    }
+  };
+
+  const handleMatchClosingCash = () => {
+    const rounded = Math.round(summary.closingCash * 100) / 100;
+    setCountDraft(null);
+    if (rounded !== summary.actualCashCount) {
+      onSetActualCashCount(rounded);
+    }
+  };
+
+  const handleClearCount = () => {
+    setCountDraft(null);
+    if (summary.actualCashCount !== null) {
+      onSetActualCashCount(null);
+    }
+  };
+
   const commitNote = () => {
     if (noteDraft === null) return;
     const nextNote = noteDraft.trim();
@@ -182,10 +225,13 @@ function ReconcileSheetInner({
       commitOpening();
       commitAdded();
       commitDeposited();
+      commitCount();
       commitNote();
     }
     onOpenChange(nextOpen);
   };
+
+  const countVariance = summary.countVariance;
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
@@ -514,6 +560,86 @@ function ReconcileSheetInner({
                 )}
               />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-warm/60 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="sheet-actual-cash-count"
+                className="text-xs font-medium text-foreground"
+              >
+                Verified Pouch Count
+              </label>
+              {summary.actualCashCount !== null && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={handleClearCount}
+                  className="h-6 px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-medium text-muted-foreground">
+                  ₹
+                </span>
+                <Input
+                  ref={countRef}
+                  id="sheet-actual-cash-count"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  placeholder={formatINR(summary.closingCash)}
+                  value={countValue}
+                  onChange={(e) => setCountDraft(e.target.value)}
+                  onBlur={commitCount}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      commitCount();
+                    }
+                  }}
+                  className="num-tabular bg-card pl-6 text-right font-semibold"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleMatchClosingCash}
+                className="h-8 shrink-0 px-2.5 text-[11px] font-medium"
+              >
+                Matches {formatINR(summary.closingCash)}
+              </Button>
+            </div>
+            {countVariance !== null && (
+              <span
+                className={cn(
+                  "num-tabular inline-flex items-center gap-1 text-[11px] font-medium",
+                  countVariance === 0
+                    ? "text-income"
+                    : countVariance > 0
+                      ? "text-udhari"
+                      : "text-expense"
+                )}
+              >
+                {countVariance === 0
+                  ? "Exact match"
+                  : `${formatINR(countVariance, { signed: true })} ${
+                      countVariance > 0 ? "extra" : "short"
+                    }`}
+              </span>
+            )}
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              Count &amp; rubber-band your pouch every ~10 days. Tomorrow opens
+              from this verified cash, and Cashbook tracks new loose cash since
+              this date.
+            </p>
           </div>
 
           <div className="flex flex-col gap-1.5">
