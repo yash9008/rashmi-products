@@ -867,7 +867,12 @@ export default function DailyCashTallyPage() {
 
     const resyncOnActive = () => {
       const currentToday = getTodayISO();
-      setTodayISO((prev) => (prev === currentToday ? prev : currentToday));
+      setTodayISO((prev) => {
+        if (prev && prev !== currentToday) {
+          setSelectedDate(currentToday);
+        }
+        return prev === currentToday ? prev : currentToday;
+      });
       void syncOutboxAndPull({ pullAfter: true });
     };
 
