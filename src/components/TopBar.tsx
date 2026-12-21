@@ -12,6 +12,7 @@ import {
   Menu,
   Moon,
   MoreHorizontal,
+  Plus,
   Printer,
   Search,
   SlidersHorizontal,
@@ -77,6 +78,7 @@ interface TopBarProps {
   onSelectCustomRange: (startDate: string, endDate: string) => void;
   onExportStatementCSV?: () => void;
   onOpenOnlineEntry: () => void;
+  onOpenNewPreOrder?: () => void;
   /** True when the statement period has zero recorded days — Print/CSV stay
    *  rendered (no layout shift) but muted and inert. */
   statementIsEmpty?: boolean;
@@ -117,6 +119,7 @@ export function TopBar({
   onSelectCustomRange,
   onExportStatementCSV,
   onOpenOnlineEntry,
+  onOpenNewPreOrder,
   canPrint = true,
   statementIsEmpty = false,
   canExportCSV = true,
@@ -134,12 +137,16 @@ export function TopBar({
   const searchPlaceholder =
     activeView === "udhari"
       ? "Search customer or product..."
-      : "Search party, note, amount...";
+      : activeView === "preorders"
+        ? "Search pre-order customer or item..."
+        : "Search party, note, amount...";
 
   const searchAriaLabel =
     activeView === "udhari"
       ? "Search udhari customers or products"
-      : "Search ledger entries";
+      : activeView === "preorders"
+        ? "Search pre-orders"
+        : "Search ledger entries";
 
   const handlePeriodOpenChange = (open: boolean) => {
     if (open) {
@@ -527,6 +534,19 @@ export function TopBar({
                 )}
               </Button>
             </>
+          ) : activeView === "preorders" ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="hidden shrink-0 truncate text-[11px] font-medium text-muted-foreground sm:inline">
+                Rashmi Products /
+              </span>
+              <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+                Pre-Orders
+              </span>
+              <span className="marathi-cue hidden shrink-0 items-baseline gap-1 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+                <span aria-hidden="true">·</span>
+                <span>आगाऊ ऑर्डर</span>
+              </span>
+            </div>
           ) : (
             <div className="flex min-w-0 items-center gap-2">
               <span className="hidden shrink-0 truncate text-[11px] font-medium text-muted-foreground sm:inline">
@@ -806,8 +826,10 @@ export function TopBar({
           </div>
         )}
 
-        {/* Mobile quick sync tap target on Udhari / Statements when syncing/offline */}
-        {(activeView === "udhari" || activeView === "statements") &&
+        {/* Mobile quick sync tap target on Udhari / Pre-Orders / Statements when syncing/offline */}
+        {(activeView === "udhari" ||
+          activeView === "preorders" ||
+          activeView === "statements") &&
           pendingSyncCount > 0 && (
             <button
               type="button"
@@ -817,6 +839,20 @@ export function TopBar({
               Sync ({pendingSyncCount})
             </button>
           )}
+
+        {activeView === "preorders" && onOpenNewPreOrder && (
+          <Button
+            type="button"
+            size="sm"
+            onClick={onOpenNewPreOrder}
+            aria-label="New Pre-Order"
+            className="h-10 shrink-0 items-center gap-1 px-2 text-xs font-semibold sm:px-3"
+          >
+            <Plus data-icon="inline-start" strokeWidth={1.6} />
+            <span className="hidden sm:inline">New Pre-Order</span>
+            <span className="sm:hidden">New</span>
+          </Button>
+        )}
 
         {/* UPI entry — one tap from Udhari / Statements. The Daily Cashbook
             now logs Cash and UPI inline in its own composer, so this chip is

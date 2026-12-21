@@ -15,6 +15,7 @@ import {
   IndianRupee,
   Lock,
   Moon,
+  PackageCheck,
   RefreshCw,
   RotateCcw,
   Sun,
@@ -45,7 +46,7 @@ import {
 import { type DaySummary } from "@/types/ledger";
 import { type SyncBackend, type SyncStatus } from "@/types/sync";
 
-export type AppView = "daily" | "udhari" | "statements";
+export type AppView = "daily" | "udhari" | "preorders" | "statements";
 
 interface SidebarBodyProps {
   activeView: AppView;
@@ -56,6 +57,7 @@ interface SidebarBodyProps {
   onSelectDate: (date: string) => void;
   statementBadgeLabel: string;
   totalUdhariPending: number;
+  pendingPreOrdersCount?: number;
   recordedSummaries: DaySummary[];
   syncStatus: SyncStatus;
   syncBackend: SyncBackend | null;
@@ -110,6 +112,7 @@ function SidebarBody({
   onSelectDate,
   statementBadgeLabel,
   totalUdhariPending,
+  pendingPreOrdersCount = 0,
   recordedSummaries,
   syncStatus,
   syncBackend,
@@ -321,6 +324,35 @@ function SidebarBody({
                     : "text-amber-400"
                 )}
               />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onChangeView("preorders");
+              onNavigate?.();
+            }}
+            className={navItemClass(activeView === "preorders")}
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <PackageCheck
+                className={navIconClass(activeView === "preorders")}
+                strokeWidth={1.6}
+              />
+              <span>Pre-Orders</span>
+            </span>
+            {pendingPreOrdersCount > 0 && (
+              <span
+                className={cn(
+                  "num-tabular shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+                  activeView === "preorders"
+                    ? "bg-primary-foreground/20 text-primary-foreground dark:bg-primary/15 dark:text-primary"
+                    : "bg-udhari-soft text-udhari dark:bg-udhari/15"
+                )}
+              >
+                {pendingPreOrdersCount}
+              </span>
             )}
           </button>
 
@@ -731,6 +763,12 @@ export function AppSidebar({
       icon: HandCoins,
       badgeDot: props.totalUdhariPending > 0,
     },
+    {
+      id: "preorders",
+      label: "Pre-Orders",
+      icon: PackageCheck,
+      badgeDot: (props.pendingPreOrdersCount ?? 0) > 0,
+    },
     { id: "statements", label: "Statements", icon: BarChart3 },
   ];
 
@@ -771,7 +809,7 @@ export function AppSidebar({
         className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card dark:bg-surface-warm md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        <div className="grid h-14 grid-cols-3 px-2">
+        <div className="grid h-14 grid-cols-4 px-2">
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = props.activeView === tab.id;

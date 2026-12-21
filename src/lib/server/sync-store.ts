@@ -27,6 +27,7 @@ import {
   normalizeDeliveryCharge,
   normalizeUdhariBillCutoffs,
 } from "@/lib/udhari";
+import { normalizePreOrder } from "@/lib/preorders";
 import {
   isValidProfiles,
   isValidPouchHandedOver,
@@ -38,6 +39,7 @@ import {
   dbToEntryRow,
   dbToOrderRow,
   dbToPaymentRow,
+  dbToPreOrderRow,
   dbToPouchSettlementRow,
   dbToProductRow,
   dbToSettingsRow,
@@ -46,6 +48,7 @@ import {
   type DbLedgerEntry,
   type DbLedgerSettings,
   type DbPouchSettlement,
+  type DbPreOrder,
   type DbProduct,
   type DbUdhariOrder,
   type DbUdhariPayment,
@@ -286,6 +289,10 @@ function validateOperation(op: unknown): op is SyncOperation {
     }
     case "delete_udhari_order":
       return Boolean(typeof candidate.id === "string" && candidate.id.trim());
+    case "upsert_pre_order":
+      return normalizePreOrder(candidate.order) !== null;
+    case "delete_pre_order":
+      return Boolean(typeof candidate.id === "string" && candidate.id.trim());
     case "upsert_udhari_payment": {
       const p = candidate.payment;
       const e = candidate.linkedEntry;
@@ -379,6 +386,41 @@ function isMissingSchemaError(
     msg.includes("does not exist") ||
     msg.includes("schema cache")
   );
+}
+
+function isMissingPreOrdersTableError(
+  err: { code?: string | null; message?: string | null } | null | undefined
+): boolean {
+  if (!err) return false;
+  const code = err.code ?? "";
+  const msg = (err.message ?? "").toLowerCase();
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    (msg.includes("pre_orders") &&
+      (msg.includes("does not exist") || msg.includes("schema cache")))
+  );
+}
+
+const PRE_ORDERS_SCHEMA_HINT =
+  "Supabase schema needs update: run supabase/pre-orders-migration.sql to enable Pre-Order cloud sync.";
+
+async function getExistingPreOrderClientTs(
+  supabase: SupabaseClient,
+  id: string
+): Promise<{ exists: boolean; clientUpdatedAt: number }> {
+  try {
+    return await getExistingClientTs(supabase, "pre_orders", "id", id);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : "";
+    if (
+      msg.includes("pre_orders") &&
+      (msg.includes("does not exist") || msg.includes("schema cache"))
+    ) {
+      throw new Error(PRE_ORDERS_SCHEMA_HINT);
+    }
+    throw err;
+  }
 }
 
 function isMissingOrderIdColumnError(
@@ -811,6 +853,78 @@ async function applySupabaseOperation(
       return;
     }
 
+    case "upsert_pre_order": {
+      const normalized = normalizePreOrder(op.order);
+      if (!normalized) return;
+      const existing = await getExistingPreOrderClientTs(
+        supabase,
+        normalized.id
+      );
+      if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase.from("pre_orders").upsert(
+          {
+            id: normalized.id,
+            campaign: normalized.campaign ?? null,
+            delivery_date: normalized.deliveryDate,
+            delivery_slot: normalized.deliverySlot ?? null,
+            customer: normalized.customer,
+            phone: normalized.phone ?? null,
+            channel: normalized.channel ?? null,
+            items: normalized.items,
+            delivery_charge: normalized.deliveryCharge ?? 0,
+            total_amount: normalized.totalAmount,
+            advance_amount: normalized.advanceAmount,
+            advance_mode: normalized.advanceMode ?? null,
+            advance_date: normalized.advanceDate ?? null,
+            advance_ledger_entry_id: normalized.advanceLedgerEntryId ?? null,
+            status: normalized.status,
+            delivered_date: normalized.deliveredDate ?? null,
+            balance_amount: normalized.balanceAmount ?? null,
+            balance_settlement_mode: normalized.balanceSettlementMode ?? null,
+            balance_ledger_entry_id: normalized.balanceLedgerEntryId ?? null,
+            balance_udhari_order_ids: normalized.balanceUdhariOrderIds ?? [],
+            note: normalized.note ?? null,
+            handled_by: normalized.handledBy?.trim() || null,
+            created_at: normalized.createdAt || serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            deleted_at: null,
+            updated_by_device: deviceId,
+          },
+          { onConflict: "id" }
+        );
+        if (error) {
+          if (isMissingPreOrdersTableError(error)) {
+            throw new Error(PRE_ORDERS_SCHEMA_HINT);
+          }
+          throw new Error(`[supabase] upsert_pre_order failed: ${error.message}`);
+        }
+      }
+      return;
+    }
+
+    case "delete_pre_order": {
+      const existing = await getExistingPreOrderClientTs(supabase, op.id);
+      if (existing.exists && existing.clientUpdatedAt <= op.clientTs) {
+        const { error } = await supabase
+          .from("pre_orders")
+          .update({
+            deleted_at: serverNowIso,
+            updated_at: serverNowIso,
+            client_updated_at: op.clientTs,
+            updated_by_device: deviceId,
+          })
+          .eq("id", op.id);
+        if (error) {
+          if (isMissingPreOrdersTableError(error)) {
+            throw new Error(PRE_ORDERS_SCHEMA_HINT);
+          }
+          throw new Error(`[supabase] delete_pre_order failed: ${error.message}`);
+        }
+      }
+      return;
+    }
+
     case "upsert_udhari_payment": {
       const existingPay = await getExistingClientTs(
         supabase,
@@ -1208,13 +1322,14 @@ async function replaceStoreInSupabase(
   const rows = storeToSyncRows(normalized, serverNowIso);
 
   // Fetch active PKs across tables so removed items receive tombstones
-  const [eRes, dRes, pRes, oRes, payRes, psRes] = await Promise.all([
+  const [eRes, dRes, pRes, oRes, payRes, psRes, preRes] = await Promise.all([
     supabase.from("ledger_entries").select("id").is("deleted_at", null),
     supabase.from("day_reconciliations").select("date").is("deleted_at", null),
     supabase.from("products").select("id").is("deleted_at", null),
     supabase.from("udhari_orders").select("id").is("deleted_at", null),
     supabase.from("udhari_payments").select("id").is("deleted_at", null),
     supabase.from("pouch_settlements").select("year_month").is("deleted_at", null),
+    supabase.from("pre_orders").select("id").is("deleted_at", null),
   ]);
 
   for (const r of [eRes, dRes, pRes, oRes, payRes]) {
@@ -1228,6 +1343,12 @@ async function replaceStoreInSupabase(
       `[supabase] replace_store scan failed: ${psRes.error.message}`
     );
   }
+  const hasPreOrdersTable = !preRes.error;
+  if (preRes.error && !isMissingSchemaError(preRes.error)) {
+    throw new Error(
+      `[supabase] replace_store scan failed: ${preRes.error.message}`
+    );
+  }
 
   const incomingEntryIds = new Set(rows.ledgerEntries.map((r) => r.id));
   const incomingDayDates = new Set(rows.dayReconciliations.map((r) => r.date));
@@ -1236,6 +1357,9 @@ async function replaceStoreInSupabase(
   const incomingPaymentIds = new Set(rows.udhariPayments.map((r) => r.id));
   const incomingSettlementMonths = new Set(
     (rows.pouchSettlements ?? []).map((r) => r.yearMonth)
+  );
+  const incomingPreOrderIds = new Set(
+    (rows.preOrders ?? []).map((r) => r.id)
   );
 
   const softDeleteIds = async (
@@ -1304,6 +1428,17 @@ async function replaceStoreInSupabase(
             (psRes.data ?? [])
               .map((r) => (r as { year_month: string }).year_month)
               .filter((ym) => !incomingSettlementMonths.has(ym))
+          ),
+        ]
+      : []),
+    ...(hasPreOrdersTable
+      ? [
+          softDeleteIds(
+            "pre_orders",
+            "id",
+            (preRes.data ?? [])
+              .map((r) => (r as { id: string }).id)
+              .filter((id) => !incomingPreOrderIds.has(id))
           ),
         ]
       : []),
@@ -1568,6 +1703,47 @@ async function replaceStoreInSupabase(
     }
   }
 
+  if ((rows.preOrders ?? []).length > 0) {
+    if (!hasPreOrdersTable) {
+      throw new Error(PRE_ORDERS_SCHEMA_HINT);
+    }
+    const { error } = await supabase.from("pre_orders").upsert(
+      (rows.preOrders ?? []).map((o) => ({
+        id: o.id,
+        campaign: o.campaign ?? null,
+        delivery_date: o.deliveryDate,
+        delivery_slot: o.deliverySlot ?? null,
+        customer: o.customer,
+        phone: o.phone ?? null,
+        channel: o.channel ?? null,
+        items: o.items,
+        delivery_charge: o.deliveryCharge ?? 0,
+        total_amount: o.totalAmount,
+        advance_amount: o.advanceAmount,
+        advance_mode: o.advanceMode ?? null,
+        advance_date: o.advanceDate ?? null,
+        advance_ledger_entry_id: o.advanceLedgerEntryId ?? null,
+        status: o.status,
+        delivered_date: o.deliveredDate ?? null,
+        balance_amount: o.balanceAmount ?? null,
+        balance_settlement_mode: o.balanceSettlementMode ?? null,
+        balance_ledger_entry_id: o.balanceLedgerEntryId ?? null,
+        balance_udhari_order_ids: o.balanceUdhariOrderIds ?? [],
+        note: o.note ?? null,
+        handled_by: o.handledBy?.trim() || null,
+        created_at: o.createdAt,
+        updated_at: serverNowIso,
+        client_updated_at: clientTs,
+        deleted_at: null,
+        updated_by_device: deviceId,
+      })),
+      { onConflict: "id" }
+    );
+    if (error) {
+      throw new Error(`[supabase] pre_orders upsert failed: ${error.message}`);
+    }
+  }
+
   if (rows.settings) {
     const baseSettings = {
       id: "default",
@@ -1701,42 +1877,48 @@ export async function pullSyncChanges(
     }
 
     if (!cleanSince) {
-      const [eRes, dRes, pRes, oRes, payRes, psRes, sRes] = await Promise.all([
-        supabase
-          .from("ledger_entries")
-          .select("*")
-          .is("deleted_at", null)
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("day_reconciliations")
-          .select("*")
-          .is("deleted_at", null),
-        supabase
-          .from("products")
-          .select("*")
-          .is("deleted_at", null)
-          .order("sort_order", { ascending: true }),
-        supabase
-          .from("udhari_orders")
-          .select("*")
-          .is("deleted_at", null)
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("udhari_payments")
-          .select("*")
-          .is("deleted_at", null)
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("pouch_settlements")
-          .select("*")
-          .is("deleted_at", null)
-          .order("year_month", { ascending: true }),
-        supabase
-          .from("ledger_settings")
-          .select("*")
-          .eq("id", "default")
-          .maybeSingle(),
-      ]);
+      const [eRes, dRes, pRes, oRes, payRes, psRes, preRes, sRes] =
+        await Promise.all([
+          supabase
+            .from("ledger_entries")
+            .select("*")
+            .is("deleted_at", null)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("day_reconciliations")
+            .select("*")
+            .is("deleted_at", null),
+          supabase
+            .from("products")
+            .select("*")
+            .is("deleted_at", null)
+            .order("sort_order", { ascending: true }),
+          supabase
+            .from("udhari_orders")
+            .select("*")
+            .is("deleted_at", null)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("udhari_payments")
+            .select("*")
+            .is("deleted_at", null)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("pouch_settlements")
+            .select("*")
+            .is("deleted_at", null)
+            .order("year_month", { ascending: true }),
+          supabase
+            .from("pre_orders")
+            .select("*")
+            .is("deleted_at", null)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("ledger_settings")
+            .select("*")
+            .eq("id", "default")
+            .maybeSingle(),
+        ]);
 
       for (const res of [eRes, dRes, pRes, oRes, payRes, sRes]) {
         if (res.error) {
@@ -1745,6 +1927,9 @@ export async function pullSyncChanges(
       }
       if (psRes.error && !isMissingSchemaError(psRes.error)) {
         throw new Error(`[supabase] pull(full) failed: ${psRes.error.message}`);
+      }
+      if (preRes.error && !isMissingPreOrdersTableError(preRes.error)) {
+        throw new Error(`[supabase] pull(full) failed: ${preRes.error.message}`);
       }
 
       const ledgerEntries = ((eRes.data ?? []) as DbLedgerEntry[]).map(
@@ -1763,6 +1948,9 @@ export async function pullSyncChanges(
       const pouchSettlements = psRes.error
         ? []
         : ((psRes.data ?? []) as DbPouchSettlement[]).map(dbToPouchSettlementRow);
+      const preOrders = preRes.error
+        ? []
+        : ((preRes.data ?? []) as DbPreOrder[]).map(dbToPreOrderRow);
       const settings = sRes.data
         ? mapSettingsRow(sRes.data as DbLedgerSettings)
         : null;
@@ -1774,6 +1962,7 @@ export async function pullSyncChanges(
         products.length === 0 &&
         udhariOrders.length === 0 &&
         udhariPayments.length === 0 &&
+        preOrders.length === 0 &&
         pouchSettlements.length === 0;
 
       const nowIso = new Date().toISOString();
@@ -1785,6 +1974,7 @@ export async function pullSyncChanges(
           ...products.map((r) => r.updatedAt),
           ...udhariOrders.map((r) => r.updatedAt),
           ...udhariPayments.map((r) => r.updatedAt),
+          ...preOrders.map((r) => r.updatedAt),
           ...pouchSettlements.map((r) => r.updatedAt),
         ],
         nowIso
@@ -1801,6 +1991,7 @@ export async function pullSyncChanges(
           products,
           udhariOrders,
           udhariPayments,
+          preOrders,
           pouchSettlements,
           settings,
         },
@@ -1812,43 +2003,49 @@ export async function pullSyncChanges(
       Math.max(0, Date.parse(cleanSince) - 1000)
     ).toISOString();
 
-    const [eRes, dRes, pRes, oRes, payRes, psRes, sRes] = await Promise.all([
-      supabase
-        .from("ledger_entries")
-        .select("*")
-        .gte("updated_at", overlapSince)
-        .order("updated_at", { ascending: true }),
-      supabase
-        .from("day_reconciliations")
-        .select("*")
-        .gte("updated_at", overlapSince),
-      supabase
-        .from("products")
-        .select("*")
-        .gte("updated_at", overlapSince)
-        .order("sort_order", { ascending: true }),
-      supabase
-        .from("udhari_orders")
-        .select("*")
-        .gte("updated_at", overlapSince)
-        .order("updated_at", { ascending: true }),
-      supabase
-        .from("udhari_payments")
-        .select("*")
-        .gte("updated_at", overlapSince)
-        .order("updated_at", { ascending: true }),
-      supabase
-        .from("pouch_settlements")
-        .select("*")
-        .gte("updated_at", overlapSince)
-        .order("year_month", { ascending: true }),
-      supabase
-        .from("ledger_settings")
-        .select("*")
-        .eq("id", "default")
-        .gte("updated_at", overlapSince)
-        .maybeSingle(),
-    ]);
+    const [eRes, dRes, pRes, oRes, payRes, psRes, preRes, sRes] =
+      await Promise.all([
+        supabase
+          .from("ledger_entries")
+          .select("*")
+          .gte("updated_at", overlapSince)
+          .order("updated_at", { ascending: true }),
+        supabase
+          .from("day_reconciliations")
+          .select("*")
+          .gte("updated_at", overlapSince),
+        supabase
+          .from("products")
+          .select("*")
+          .gte("updated_at", overlapSince)
+          .order("sort_order", { ascending: true }),
+        supabase
+          .from("udhari_orders")
+          .select("*")
+          .gte("updated_at", overlapSince)
+          .order("updated_at", { ascending: true }),
+        supabase
+          .from("udhari_payments")
+          .select("*")
+          .gte("updated_at", overlapSince)
+          .order("updated_at", { ascending: true }),
+        supabase
+          .from("pouch_settlements")
+          .select("*")
+          .gte("updated_at", overlapSince)
+          .order("year_month", { ascending: true }),
+        supabase
+          .from("pre_orders")
+          .select("*")
+          .gte("updated_at", overlapSince)
+          .order("updated_at", { ascending: true }),
+        supabase
+          .from("ledger_settings")
+          .select("*")
+          .eq("id", "default")
+          .gte("updated_at", overlapSince)
+          .maybeSingle(),
+      ]);
 
     for (const res of [eRes, dRes, pRes, oRes, payRes, sRes]) {
       if (res.error) {
@@ -1857,6 +2054,9 @@ export async function pullSyncChanges(
     }
     if (psRes.error && !isMissingSchemaError(psRes.error)) {
       throw new Error(`[supabase] pull(delta) failed: ${psRes.error.message}`);
+    }
+    if (preRes.error && !isMissingPreOrdersTableError(preRes.error)) {
+      throw new Error(`[supabase] pull(delta) failed: ${preRes.error.message}`);
     }
 
     const ledgerEntries = ((eRes.data ?? []) as DbLedgerEntry[]).map(
@@ -1875,6 +2075,9 @@ export async function pullSyncChanges(
     const pouchSettlements = psRes.error
       ? []
       : ((psRes.data ?? []) as DbPouchSettlement[]).map(dbToPouchSettlementRow);
+    const preOrders = preRes.error
+      ? []
+      : ((preRes.data ?? []) as DbPreOrder[]).map(dbToPreOrderRow);
     const settings = sRes.data
       ? mapSettingsRow(sRes.data as DbLedgerSettings)
       : null;
@@ -1887,6 +2090,7 @@ export async function pullSyncChanges(
         ...products.map((r) => r.updatedAt),
         ...udhariOrders.map((r) => r.updatedAt),
         ...udhariPayments.map((r) => r.updatedAt),
+        ...preOrders.map((r) => r.updatedAt),
         ...pouchSettlements.map((r) => r.updatedAt),
       ],
       cleanSince
@@ -1902,6 +2106,7 @@ export async function pullSyncChanges(
         products,
         udhariOrders,
         udhariPayments,
+        preOrders,
         pouchSettlements,
         settings,
       },
@@ -1923,6 +2128,7 @@ export async function pullSyncChanges(
         products: [],
         udhariOrders: [],
         udhariPayments: [],
+        preOrders: [],
         pouchSettlements: [],
         settings: null,
       },

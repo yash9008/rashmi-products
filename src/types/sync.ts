@@ -8,6 +8,7 @@ import {
   type LedgerStore,
   type PartyRateMap,
   type PouchSettlement,
+  type PreOrder,
   type ProductItem,
   type UdhariBillCutoff,
   type UdhariOrder,
@@ -48,6 +49,8 @@ export interface SyncProductRow extends ProductItem, SyncRowMeta {
 export interface SyncUdhariOrderRow extends UdhariOrder, SyncRowMeta {}
 
 export interface SyncUdhariPaymentRow extends UdhariPayment, SyncRowMeta {}
+
+export interface SyncPreOrderRow extends PreOrder, SyncRowMeta {}
 
 export interface SyncPouchSettlementRow extends PouchSettlement, SyncRowMeta {}
 
@@ -140,6 +143,18 @@ export type SyncOperation =
       id: string;
     }
   | {
+      kind: "upsert_pre_order";
+      opId: string;
+      clientTs: number;
+      order: PreOrder;
+    }
+  | {
+      kind: "delete_pre_order";
+      opId: string;
+      clientTs: number;
+      id: string;
+    }
+  | {
       kind: "upsert_udhari_payment";
       opId: string;
       clientTs: number;
@@ -197,6 +212,7 @@ export interface SyncPullChanges {
   products: SyncProductRow[];
   udhariOrders: SyncUdhariOrderRow[];
   udhariPayments: SyncUdhariPaymentRow[];
+  preOrders?: SyncPreOrderRow[];
   pouchSettlements?: SyncPouchSettlementRow[];
   settings: SyncSettingsRow | null;
 }

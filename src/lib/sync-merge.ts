@@ -19,11 +19,13 @@ import {
 } from "@/lib/party-rates";
 import { normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
 import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
+import { normalizePreOrder } from "@/lib/preorders";
 import {
   type DayRecord,
   type LedgerEntry,
   type LedgerStore,
   type PouchSettlement,
+  type PreOrder,
   type ProductItem,
   type UdhariOrder,
   type UdhariPayment,
@@ -33,6 +35,7 @@ import {
   type SyncLedgerEntryRow,
   type SyncOperation,
   type SyncPouchSettlementRow,
+  type SyncPreOrderRow,
   type SyncProductRow,
   type SyncPullChanges,
   type SyncPullResponse,
@@ -213,6 +216,10 @@ function stripPaymentMeta(row: SyncUdhariPaymentRow): UdhariPayment {
   };
 }
 
+function stripPreOrderMeta(row: SyncPreOrderRow): PreOrder | null {
+  return normalizePreOrder(row);
+}
+
 function stripPouchSettlementMeta(row: SyncPouchSettlementRow): PouchSettlement {
   return {
     yearMonth: row.yearMonth,
@@ -313,6 +320,20 @@ export function storeToSyncRows(
     })
   );
 
+  const preOrders: SyncPreOrderRow[] = (store.preOrders ?? []).map((order) => {
+    const normalized = normalizePreOrder(order) ?? order;
+    return {
+      ...normalized,
+      items: normalized.items.map((item) => ({ ...item })),
+      ...(normalized.balanceUdhariOrderIds
+        ? { balanceUdhariOrderIds: [...normalized.balanceUdhariOrderIds] }
+        : {}),
+      updatedAt: nowIso,
+      clientUpdatedAt,
+      deletedAt: null,
+    };
+  });
+
   const pouchSettlements: SyncPouchSettlementRow[] = Object.values(
     store.pouchSettlements ?? {}
   ).map((settlement) => ({
@@ -351,6 +372,7 @@ export function storeToSyncRows(
     products,
     udhariOrders,
     udhariPayments,
+    preOrders,
     pouchSettlements,
     settings,
   };
@@ -397,6 +419,7 @@ export function applySyncOperationToStore(
     case "replace_store": {
       const hasIncomingProfiles =
         Array.isArray(op.store.profiles) && op.store.profiles.length > 0;
+      const hasIncomingPreOrders = Array.isArray(op.store.preOrders);
       const normalized = normalizeStore(op.store);
       if (!normalized) return store;
       return {
@@ -405,6 +428,16 @@ export function applySyncOperationToStore(
         // custom/renamed list with the seeded defaults.
         ...(!hasIncomingProfiles && store.profiles
           ? { profiles: normalizeProfiles(store.profiles) }
+          : {}),
+        // Same preservation rule for pre-orders: an older Android backup
+        // cannot silently erase the web-only pre-order book.
+        ...(!hasIncomingPreOrders && store.preOrders
+          ? {
+              preOrders: store.preOrders.map((order) => ({
+                ...order,
+                items: order.items.map((item) => ({ ...item })),
+              })),
+            }
           : {}),
         updatedAt: Math.max(normalized.updatedAt ?? 0, op.clientTs),
       };
@@ -561,6 +594,35 @@ export function applySyncOperationToStore(
       };
     }
 
+    case "upsert_pre_order": {
+      const normalizedOrder = normalizePreOrder(op.order);
+      if (!normalizedOrder) return store;
+      const currentPreOrders = store.preOrders ?? [];
+      const exists = currentPreOrders.some((o) => o.id === normalizedOrder.id);
+      const nextPreOrders = exists
+        ? currentPreOrders.map((o) =>
+            o.id === normalizedOrder.id ? normalizedOrder : o
+          )
+        : [...currentPreOrders, normalizedOrder];
+      return {
+        ...store,
+        updatedAt: Math.max(store.updatedAt ?? 0, op.clientTs),
+        knownIncomeParties: dedupeStringsCaseInsensitive([
+          ...store.knownIncomeParties,
+          normalizedOrder.customer,
+        ]),
+        preOrders: nextPreOrders,
+      };
+    }
+
+    case "delete_pre_order": {
+      return {
+        ...store,
+        updatedAt: Math.max(store.updatedAt ?? 0, op.clientTs),
+        preOrders: (store.preOrders ?? []).filter((o) => o.id !== op.id),
+      };
+    }
+
     case "upsert_udhari_payment": {
       const exists = store.udhariPayments.some((p) => p.id === op.payment.id);
       const nextPayments = exists
@@ -697,6 +759,7 @@ interface PendingTouchIndex {
   productTs: Map<string, number>;
   orderTs: Map<string, number>;
   paymentTs: Map<string, number>;
+  preOrderTs: Map<string, number>;
   settlementTs: Map<string, number>;
   settingsTs: number;
   hasReplaceStore: boolean;
@@ -709,6 +772,7 @@ function indexPendingOps(pendingOps: SyncOperation[]): PendingTouchIndex {
     productTs: new Map(),
     orderTs: new Map(),
     paymentTs: new Map(),
+    preOrderTs: new Map(),
     settlementTs: new Map(),
     settingsTs: 0,
     hasReplaceStore: false,
@@ -778,6 +842,18 @@ function indexPendingOps(pendingOps: SyncOperation[]): PendingTouchIndex {
         index.orderTs.set(
           op.id,
           Math.max(index.orderTs.get(op.id) ?? 0, op.clientTs)
+        );
+        break;
+      case "upsert_pre_order":
+        index.preOrderTs.set(
+          op.order.id,
+          Math.max(index.preOrderTs.get(op.order.id) ?? 0, op.clientTs)
+        );
+        break;
+      case "delete_pre_order":
+        index.preOrderTs.set(
+          op.id,
+          Math.max(index.preOrderTs.get(op.id) ?? 0, op.clientTs)
         );
         break;
       case "upsert_udhari_payment":
@@ -876,15 +952,24 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .map(stripPaymentMeta);
 
+  const activePreOrders = (changes.preOrders ?? [])
+    .filter((row) => row.deletedAt === null)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map(stripPreOrderMeta)
+    .filter((order): order is PreOrder => order !== null);
+
   const activeSettlements: Record<string, PouchSettlement> = {};
   for (const row of changes.pouchSettlements ?? []) {
     if (row.deletedAt !== null) continue;
     activeSettlements[row.yearMonth] = stripPouchSettlementMeta(row);
   }
 
-  const derivedIncomeParties = activeEntries
-    .filter((e) => e.type === "income" && e.party.trim().length > 0)
-    .map((e) => e.party.trim());
+  const derivedIncomeParties = [
+    ...activeEntries
+      .filter((e) => e.type === "income" && e.party.trim().length > 0)
+      .map((e) => e.party.trim()),
+    ...activePreOrders.map((o) => o.customer),
+  ];
   const derivedExpenseLabels = activeEntries
     .filter((e) => e.type === "expense" && e.party.trim().length > 0)
     .map((e) => e.party.trim());
@@ -906,6 +991,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     ...changes.products.map((r) => r.clientUpdatedAt),
     ...changes.udhariOrders.map((r) => r.clientUpdatedAt),
     ...changes.udhariPayments.map((r) => r.clientUpdatedAt),
+    ...(changes.preOrders ?? []).map((r) => r.clientUpdatedAt),
     ...(changes.pouchSettlements ?? []).map((r) => r.clientUpdatedAt),
     0
   );
@@ -932,6 +1018,7 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     profiles: normalizeProfiles(settings?.profiles),
     udhariOrders: activeOrders,
     udhariPayments: activePayments,
+    preOrders: activePreOrders,
     knownUdhariCustomers: dedupeStringsCaseInsensitive([
       ...(settings?.knownUdhariCustomers ?? []),
       ...derivedCustomers,
@@ -959,6 +1046,17 @@ export function mergeSyncPullIntoStore(
 
   if (pull.mode === "full" || !currentStore) {
     baseStore = buildStoreFromFullChanges(pull.changes);
+    // A pre-migration server / older snapshot omits `preOrders` entirely:
+    // keep the local book instead of wiping it to `[]`.
+    if (pull.changes.preOrders === undefined && currentStore) {
+      baseStore = {
+        ...baseStore,
+        preOrders: (currentStore.preOrders ?? []).map((order) => ({
+          ...order,
+          items: order.items.map((item) => ({ ...item })),
+        })),
+      };
+    }
   } else {
     const next: LedgerStore = {
       ...currentStore,
@@ -966,6 +1064,7 @@ export function mergeSyncPullIntoStore(
       products: [...currentStore.products],
       udhariOrders: [...currentStore.udhariOrders],
       udhariPayments: [...currentStore.udhariPayments],
+      preOrders: [...(currentStore.preOrders ?? [])],
       pouchSettlements: { ...(currentStore.pouchSettlements ?? {}) },
       knownIncomeParties: [...currentStore.knownIncomeParties],
       knownExpenseLabels: [...currentStore.knownExpenseLabels],
@@ -1140,6 +1239,28 @@ export function mergeSyncPullIntoStore(
         a.createdAt.localeCompare(b.createdAt)
       );
 
+      // 5b. Apply pre-orders (absent field = older server, keep local)
+      for (const row of pull.changes.preOrders ?? []) {
+        maxTs = Math.max(maxTs, row.clientUpdatedAt);
+        const pendingTs = pendingIndex.preOrderTs.get(row.id) ?? 0;
+        if (pendingTs > row.clientUpdatedAt) continue;
+
+        const currentPreOrders = next.preOrders ?? [];
+        if (row.deletedAt !== null) {
+          next.preOrders = currentPreOrders.filter((o) => o.id !== row.id);
+        } else {
+          const stripped = stripPreOrderMeta(row);
+          if (!stripped) continue;
+          const exists = currentPreOrders.some((o) => o.id === row.id);
+          next.preOrders = exists
+            ? currentPreOrders.map((o) => (o.id === row.id ? stripped : o))
+            : [...currentPreOrders, stripped];
+        }
+      }
+      next.preOrders = (next.preOrders ?? []).sort((a, b) =>
+        a.createdAt.localeCompare(b.createdAt)
+      );
+
       // 6. Apply pouch settlements
       for (const row of pull.changes.pouchSettlements ?? []) {
         maxTs = Math.max(maxTs, row.clientUpdatedAt);
@@ -1228,6 +1349,7 @@ export function mergeSyncPullIntoStore(
       ...allEntries
         .filter((e) => e.type === "income" && e.party.trim())
         .map((e) => e.party),
+      ...(merged.preOrders ?? []).map((o) => o.customer),
     ]),
     knownExpenseLabels: dedupeStringsCaseInsensitive([
       ...DEFAULT_EXPENSE_LABELS,
@@ -1329,6 +1451,26 @@ export function coalesceOutbox(
     last.settlement.yearMonth === nextOp.settlement.yearMonth
   ) {
     return [...ops.slice(0, -1), nextOp];
+  }
+
+  if (nextOp.kind === "upsert_pre_order") {
+    if (
+      (last.kind === "upsert_pre_order" &&
+        last.order.id === nextOp.order.id) ||
+      (last.kind === "delete_pre_order" && last.id === nextOp.order.id)
+    ) {
+      return [...ops.slice(0, -1), nextOp];
+    }
+  }
+
+  if (nextOp.kind === "delete_pre_order") {
+    if (
+      (last.kind === "upsert_pre_order" &&
+        last.order.id === nextOp.id) ||
+      (last.kind === "delete_pre_order" && last.id === nextOp.id)
+    ) {
+      return [...ops.slice(0, -1), nextOp];
+    }
   }
 
   return [...ops, nextOp];

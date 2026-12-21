@@ -8,11 +8,15 @@ import {
   type ProductUnit,
 } from "@/types/ledger";
 import { normalizePouchHandedOver } from "@/lib/cash-profiles";
-import { sanitizeSaleLineItemsForEntry } from "@/lib/party-rates";
+import {
+  normalizeSaleLineItems,
+  sanitizeSaleLineItemsForEntry,
+} from "@/lib/party-rates";
 import {
   type SyncDayReconciliationRow,
   type SyncLedgerEntryRow,
   type SyncPouchSettlementRow,
+  type SyncPreOrderRow,
   type SyncProductRow,
   type SyncSettingsRow,
   type SyncUdhariOrderRow,
@@ -146,6 +150,36 @@ export interface DbUdhariPayment {
   note: string | null;
   order_id?: string | null;
   ledger_entry_id: string;
+  created_at: string;
+  updated_at: string;
+  client_updated_at: number | string;
+  deleted_at: string | null;
+  updated_by_device?: string | null;
+}
+
+export interface DbPreOrder {
+  id: string;
+  campaign: string | null;
+  delivery_date: string;
+  delivery_slot: string | null;
+  customer: string;
+  phone: string | null;
+  channel: string | null;
+  items: unknown;
+  delivery_charge: number | string | null;
+  total_amount: number | string;
+  advance_amount: number | string;
+  advance_mode: string | null;
+  advance_date: string | null;
+  advance_ledger_entry_id: string | null;
+  status: string;
+  delivered_date: string | null;
+  balance_amount: number | string | null;
+  balance_settlement_mode: string | null;
+  balance_ledger_entry_id: string | null;
+  balance_udhari_order_ids?: unknown;
+  note: string | null;
+  handled_by?: string | null;
   created_at: string;
   updated_at: string;
   client_updated_at: number | string;
@@ -383,6 +417,83 @@ export function dbToSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
       : [],
     updatedAt: row.updated_at,
     clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+  };
+}
+
+export function dbToPreOrderRow(row: DbPreOrder): SyncPreOrderRow {
+  const campaign = toOptionalString(row.campaign);
+  const deliverySlot = toOptionalString(row.delivery_slot);
+  const phone = toOptionalString(row.phone);
+  const channel =
+    row.channel === "wholesale" || row.channel === "direct"
+      ? row.channel
+      : undefined;
+  const items = normalizeSaleLineItems(row.items) ?? [];
+  const deliveryCharge = toOptionalNumber(row.delivery_charge);
+  const advanceMode =
+    row.advance_mode === "cash" || row.advance_mode === "upi"
+      ? row.advance_mode
+      : undefined;
+  const advanceDate = toOptionalString(row.advance_date);
+  const advanceLedgerEntryId = toOptionalString(row.advance_ledger_entry_id);
+  const status =
+    row.status === "booked" ||
+    row.status === "preparing" ||
+    row.status === "ready" ||
+    row.status === "delivered" ||
+    row.status === "cancelled"
+      ? row.status
+      : "booked";
+  const deliveredDate = toOptionalString(row.delivered_date);
+  const balanceAmount = toNullableNumber(row.balance_amount);
+  const balanceSettlementMode =
+    row.balance_settlement_mode === "cash" ||
+    row.balance_settlement_mode === "upi" ||
+    row.balance_settlement_mode === "udhari"
+      ? row.balance_settlement_mode
+      : undefined;
+  const balanceLedgerEntryId = toOptionalString(row.balance_ledger_entry_id);
+  const balanceUdhariOrderIds = Array.isArray(row.balance_udhari_order_ids)
+    ? row.balance_udhari_order_ids
+        .map((id) => toOptionalString(id))
+        .filter((id): id is string => id !== undefined)
+    : [];
+  const note = toOptionalString(row.note);
+  const handledBy = toOptionalString(row.handled_by);
+
+  return {
+    id: row.id,
+    ...(campaign !== undefined ? { campaign } : {}),
+    deliveryDate: row.delivery_date,
+    ...(deliverySlot !== undefined ? { deliverySlot } : {}),
+    customer: row.customer,
+    ...(phone !== undefined ? { phone } : {}),
+    ...(channel !== undefined ? { channel } : {}),
+    items,
+    ...(deliveryCharge !== undefined && deliveryCharge > 0
+      ? { deliveryCharge }
+      : {}),
+    totalAmount: toFiniteNumber(row.total_amount, 0),
+    advanceAmount: toFiniteNumber(row.advance_amount, 0),
+    ...(advanceMode !== undefined ? { advanceMode } : {}),
+    ...(advanceDate !== undefined ? { advanceDate } : {}),
+    ...(advanceLedgerEntryId !== undefined ? { advanceLedgerEntryId } : {}),
+    status,
+    ...(deliveredDate !== undefined ? { deliveredDate } : {}),
+    ...(balanceAmount !== null && balanceAmount >= 0
+      ? { balanceAmount }
+      : {}),
+    ...(balanceSettlementMode !== undefined
+      ? { balanceSettlementMode }
+      : {}),
+    ...(balanceLedgerEntryId !== undefined ? { balanceLedgerEntryId } : {}),
+    ...(balanceUdhariOrderIds.length > 0 ? { balanceUdhariOrderIds } : {}),
+    ...(note !== undefined ? { note } : {}),
+    ...(handledBy !== undefined ? { handledBy } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),
+    deletedAt: row.deleted_at ?? null,
   };
 }
 

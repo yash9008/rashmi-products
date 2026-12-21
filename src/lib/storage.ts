@@ -4,12 +4,15 @@ import {
   type PouchLeftoverAction,
   type PouchSettlement,
   type PouchShortfallSource,
+  type PreOrder,
   type ProductItem,
   type ProductUnit,
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
 import { normalizePartyChannels } from "@/lib/party-channels";
+import { getTodayISO, shiftDate } from "@/lib/format";
+import { normalizePreOrder } from "@/lib/preorders";
 import {
   normalizePartyRates,
   sanitizeSaleLineItemsForEntry,
@@ -106,6 +109,142 @@ function cloneDefaultProducts(): ProductItem[] {
 }
 
 export function createSampleStore(): LedgerStore {
+  const today = getTodayISO();
+  const tomorrow = shiftDate(today, 1);
+  const dayAfter = shiftDate(today, 2);
+  const sampleCreatedAt = `${today}T09:00:00.000Z`;
+  const samplePreOrders: PreOrder[] = [
+    {
+      id: "sample-preorder-anand",
+      campaign: "Ganpati Modak",
+      deliveryDate: tomorrow,
+      deliverySlot: "06:30 AM",
+      customer: "Anand Sweets",
+      phone: "9820012345",
+      channel: "wholesale",
+      items: [
+        {
+          productId: "ukdiche-modak",
+          productName: "Ukdiche Modak",
+          quantity: 100,
+          unit: "pc",
+          unitRate: 25,
+          amount: 2500,
+        },
+        {
+          productId: "puranpoli",
+          productName: "Puranpoli",
+          quantity: 10,
+          unit: "pkt",
+          piecesPerPacket: 2,
+          unitRate: 36,
+          amount: 360,
+        },
+      ],
+      totalAmount: 2860,
+      advanceAmount: 1000,
+      advanceMode: "cash",
+      advanceDate: today,
+      status: "preparing",
+      note: "Morning steamed batch for the festival counter",
+      createdAt: sampleCreatedAt,
+    },
+    {
+      id: "sample-preorder-suruchi",
+      campaign: "Ganpati Modak",
+      deliveryDate: tomorrow,
+      deliverySlot: "07:30 AM",
+      customer: "Suruchi Sweets",
+      phone: "9820023456",
+      channel: "wholesale",
+      items: [
+        {
+          productId: "ukdiche-modak",
+          productName: "Ukdiche Modak",
+          quantity: 60,
+          unit: "pc",
+          unitRate: 25,
+          amount: 1500,
+        },
+        {
+          productId: "ladu",
+          productName: "Ladu",
+          quantity: 5,
+          unit: "kg",
+          unitRate: 320,
+          amount: 1600,
+        },
+      ],
+      totalAmount: 3100,
+      advanceAmount: 1500,
+      advanceMode: "upi",
+      advanceDate: today,
+      status: "booked",
+      createdAt: sampleCreatedAt,
+    },
+    {
+      id: "sample-preorder-kulkarni",
+      campaign: "Ganpati Modak",
+      deliveryDate: dayAfter,
+      deliverySlot: "09:00 AM",
+      customer: "Mrs. Kulkarni",
+      phone: "9820034567",
+      channel: "direct",
+      items: [
+        {
+          productId: "ukdiche-modak",
+          productName: "Ukdiche Modak",
+          quantity: 21,
+          unit: "pc",
+          unitRate: 28,
+          amount: 588,
+        },
+      ],
+      deliveryCharge: 40,
+      totalAmount: 628,
+      advanceAmount: 200,
+      advanceMode: "cash",
+      advanceDate: today,
+      status: "booked",
+      note: "Home delivery — Kothrud",
+      createdAt: sampleCreatedAt,
+    },
+    {
+      id: "sample-preorder-hanuman",
+      campaign: "Ganpati Modak",
+      deliveryDate: dayAfter,
+      deliverySlot: "06:30 AM",
+      customer: "Hanuman Corner",
+      phone: "9820045678",
+      channel: "wholesale",
+      items: [
+        {
+          productId: "ukdiche-modak",
+          productName: "Ukdiche Modak",
+          quantity: 80,
+          unit: "pc",
+          unitRate: 24,
+          amount: 1920,
+        },
+        {
+          productId: "puranpoli",
+          productName: "Puranpoli",
+          quantity: 12,
+          unit: "pkt",
+          piecesPerPacket: 2,
+          unitRate: 35,
+          amount: 420,
+        },
+      ],
+      totalAmount: 2340,
+      advanceAmount: 2340,
+      advanceMode: "upi",
+      advanceDate: today,
+      status: "ready",
+      note: "Fully paid in advance — ready for pickup",
+      createdAt: sampleCreatedAt,
+    },
+  ];
   return {
     version: 1,
     cashBoxMode: "continuous",
@@ -118,6 +257,7 @@ export function createSampleStore(): LedgerStore {
     profiles: cloneDefaultProfiles(),
     udhariOrders: [],
     udhariPayments: [],
+    preOrders: samplePreOrders,
     knownUdhariCustomers: [],
     partyRates: {},
     days: {
@@ -251,6 +391,7 @@ export function createEmptyStore(): LedgerStore {
     profiles: cloneDefaultProfiles(),
     udhariOrders: [],
     udhariPayments: [],
+    preOrders: [],
     knownUdhariCustomers: [],
     partyRates: {},
     days: {},
@@ -332,6 +473,19 @@ function normalizeProducts(raw: unknown): ProductItem[] {
         allowedUnits: [...defaultProduct.allowedUnits],
       });
     }
+  }
+  return result;
+}
+
+function normalizePreOrders(raw: unknown): PreOrder[] {
+  if (!Array.isArray(raw)) return [];
+  const result: PreOrder[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const normalized = normalizePreOrder(item);
+    if (!normalized || seen.has(normalized.id)) continue;
+    seen.add(normalized.id);
+    result.push(normalized);
   }
   return result;
 }
@@ -593,6 +747,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
   const products = normalizeProducts(candidate.products);
   const udhariOrders = normalizeUdhariOrders(candidate.udhariOrders);
   const udhariPayments = normalizeUdhariPayments(candidate.udhariPayments);
+  const preOrders = normalizePreOrders(candidate.preOrders);
 
   const rawCustomers = Array.isArray(candidate.knownUdhariCustomers)
     ? candidate.knownUdhariCustomers.filter(
@@ -646,6 +801,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
     profiles,
     udhariOrders,
     udhariPayments,
+    preOrders,
     knownUdhariCustomers,
     // Keep existing stores byte-identical when no override exists.
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
@@ -685,6 +841,12 @@ export function getStoreFreshness(store: LedgerStore): number {
   }
   for (const payment of store.udhariPayments ?? []) {
     const parsed = Date.parse(payment.createdAt);
+    if (Number.isFinite(parsed) && parsed > maxTs) {
+      maxTs = parsed;
+    }
+  }
+  for (const preOrder of store.preOrders ?? []) {
+    const parsed = Date.parse(preOrder.createdAt);
     if (Number.isFinite(parsed) && parsed > maxTs) {
       maxTs = parsed;
     }
