@@ -2,15 +2,15 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (21 Dec) — Rupee-R Monogram Brand Logo (`feature/brand-logo` → `main`, Web & Android)
-- **Brand identity (Web & iOS PWA):** Added `src/components/BrandLogo.tsx` (geometric Rupee-R Monogram in Zoho cobalt blue `#2563EB`→`#1E3A8A` + gold leg) to `AppSidebar.tsx` and `PinGate.tsx`; regenerated `src/app/icon.svg`, `src/app/favicon.ico`, `public/icons/logo.svg`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, and `icon-maskable-512.png`; wired SVG icon in `src/app/layout.tsx`.
-- **Android launcher icon:** Replaced the default Android robot launcher icon with adaptive vector `ic_launcher_background.xml`, `ic_launcher_foreground.xml`, Material You `ic_launcher_monochrome.xml`, updated `mipmap-anydpi-v26/ic_launcher*.xml`, and regenerated all `mipmap-{mdpi..xxxhdpi}/ic_launcher*.webp` legacy icons.
-- **Verification:** Web `tsc`, `eslint`, `npm test` (`163/163`), `next build` green; Android `./gradlew assembleDebug lintDebug` green.
+## Done This Session (21 Dec) — Festival & Bulk Pre-Order Command Center (Web + Android `v1.8`, `feature/preorder-command-center` → `main`)
+- **Web & Android Pre-Order Command Center:** Added dedicated `Pre-Orders` (`आगाऊ ऑर्डर`) 4th tab with 4-card KPI strip (`Total Booked`, `Advance / Collected`, `Balance Due`, `Kitchen Target`), date-filtered **Kitchen Prep Target (`उत्पादन यादी`)** + Marathi copy/share, slot-sorted Delivery & Collection Queue (`Booked → Preparing → Ready`), 1-tap **Deliver** settlement (`Cash | UPI | Udhari`), Marathi WhatsApp receipts, and `PreOrderSheet` drawer with future delivery dates, saved shop rates, and locked-advance editing.
+- **Money, Sync & Schema Safety:** Zero changes to `accounting.ts` / `AccountingEngine.kt` — advances & delivery balances flow through standard Cashbook `LedgerEntry` / `UdhariOrder` rows with idempotent double-deliver guards, zero double-counting on 100%-advance orders, and today-clamped ledger dates. Added idempotent Supabase `pre_orders` table (`supabase/pre-orders-migration.sql`, applied live) and Android Room v9→v10 (`MIGRATION_9_10`).
+- **Verification:** Web `tsc`, `lint`, `npm test` (`173/173`), `npm run build` green; Android `186/186` unit tests, `lintDebug`, signed `RashmiProducts-v1.8-release.apk` (`versionCode = 9`) uploaded via `./release-apk.sh`.
 
 ## Current State & Bugs
-- **Live (`main` on both Web & Android):** Rupee-R brand logo & icons, Auto-today date rollover, Verified Pouch Count 10-day checkpoint, Items-First Income entry (`v1.7`), Unified Shop Names, Signed Release APK + In-App Auto-Updater, and Daily Packet Dispatch Matrix.
-- **Local-only untracked/unstaged files:** Web has `design/`, `elyx.json`, `package.json`/`package-lock.json` (`node: 26.x`, `@types/node`); Android has `AGENTS.md`, `.githooks/`.
+- **Live (`main` on both Web & Android):** Festival & Bulk Pre-Order Command Center (`v1.8`), Auto-today date rollover, Verified Pouch Count 10-day checkpoint, Items-First Income entry, Unified Shop Names, Signed Release APK + In-App Auto-Updater, and Daily Packet Dispatch Matrix.
+- **Local-only untracked/unstaged files:** Web has `design/`, `elyx.json`, `src/app/favicon.ico.png`, `package.json`/`package-lock.json` (`node: 26.x`, `@types/node`); Android has `AGENTS.md`, `.githooks/`.
 
 ## Exact Next Step
-1. If you want the new Rupee-R launcher icon on Mother's Android phone, bump `versionCode`/`versionName` (`v1.8`) and run `./release-apk.sh` in `rashmi-products-android`.
+1. On Mother's phone, install **`v1.8`** in-app via Cloud Sync → **Check for app update** (includes Pre-Orders + Verified Pouch Count).
 2. Phase 2 backlog: Android 2-tap wholesale shop/expense shortcuts + widget, evening close-day reminder, and `README.md` cleanup.

@@ -1,0 +1,1288 @@
+"use client";
+
+import * as React from "react";
+import {
+  Ban,
+  Copy,
+  MessageSquareText,
+  PackageCheck,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { cn } from "cn";
+import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { ChannelBadge } from "@/components/LedgerWorkspace";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { formatINR } from "@/lib/format";
+import {
+  collectUdhariPartyKeys,
+  resolvePartyChannel,
+} from "@/lib/party-channels";
+import { formatSaleLineItemSummary } from "@/lib/party-rates";
+import {
+  aggregateKitchenPrep,
+  buildMarathiKitchenPrepText,
+  buildMarathiPreOrderReceipt,
+  computePreOrderBalance,
+  computePreOrderKpis,
+  formatPreOrderDateLabel,
+  type KitchenPrepItem,
+} from "@/lib/preorders";
+import type {
+  CustomerChannel,
+  LedgerStore,
+  PreOrder,
+  PreOrderSettlementMode,
+  ProductUnit,
+} from "@/types/ledger";
+
+type QueueStatusFilter = "active" | "delivered" | "cancelled" | "all";
+type ActiveStatus = "booked" | "preparing" | "ready";
+
+interface PreOrdersViewProps {
+  store: LedgerStore;
+  todayISO: string;
+  search: string;
+  onSearchChange?: (value: string) => void;
+  onOpenNewPreOrder?: () => void;
+  onEditPreOrder: (order: PreOrder) => void;
+  onDeletePreOrder: (id: string) => void;
+  onCancelPreOrder: (id: string) => void;
+  onSetPreOrderStatus: (id: string, status: ActiveStatus) => void;
+  onDeliverPreOrder: (
+    order: PreOrder,
+    settlementMode: PreOrderSettlementMode
+  ) => void;
+}
+
+const ACTIVE_STATUS_STEPS: ReadonlyArray<{
+  id: ActiveStatus;
+  label: string;
+}> = [
+  { id: "booked", label: "Booked" },
+  { id: "preparing", label: "Preparing" },
+  { id: "ready", label: "Ready" },
+];
+
+function MetricAccent({ tone }: { tone: "primary" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-y-0 left-0 w-[3px]",
+        tone === "primary" && "bg-primary"
+      )}
+    />
+  );
+}
+
+function resolveOrderChannel(
+  order: PreOrder,
+  store: LedgerStore,
+  udhariPartyKeys: Set<string>
+): CustomerChannel {
+  if (order.channel === "wholesale" || order.channel === "direct") {
+    return order.channel;
+  }
+  return resolvePartyChannel(
+    order.customer,
+    store.partyChannels,
+    udhariPartyKeys
+  );
+}
+
+function buildWhatsAppUrl(phone: string, text: string): string {
+  const digits = phone.replace(/\D/g, "");
+  const normalized =
+    digits.length === 10 ? `91${digits}` : digits;
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+}
+
+function formatUnitLabel(unit: ProductUnit): string {
+  if (unit === "pkt") return "pkt";
+  if (unit === "kg") return "kg";
+  return "pc";
+}
+
+function StatusBadge({ status }: { status: PreOrder["status"] }) {
+  if (status === "delivered") {
+    return (
+      <Badge
+        variant="secondary"
+        className="h-5 border-transparent bg-income-soft px-2 text-[10px] font-medium text-income"
+      >
+        Delivered
+      </Badge>
+    );
+  }
+  if (status === "cancelled") {
+    return (
+      <Badge
+        variant="secondary"
+        className="h-5 border-transparent bg-expense-soft px-2 text-[10px] font-medium text-expense"
+      >
+        Cancelled
+      </Badge>
+    );
+  }
+  return null;
+}
+
+function StatusProgression({
+  order,
+  onSetStatus,
+}: {
+  order: PreOrder;
+  onSetStatus: (id: string, status: ActiveStatus) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Pre-order status"
+      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-md bg-muted p-0.5 dark:bg-background"
+    >
+      {ACTIVE_STATUS_STEPS.map((step) => {
+        const active = order.status === step.id;
+        return (
+          <button
+            key={step.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onSetStatus(order.id, step.id)}
+            className={cn(
+              "h-7 rounded-sm px-2 text-[10px] font-medium whitespace-nowrap transition-colors",
+              active
+                ? "bg-card text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {step.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function DeliverPopover({
+  order,
+  onDeliver,
+  compact = false,
+}: {
+  order: PreOrder;
+  onDeliver: (order: PreOrder, mode: PreOrderSettlementMode) => void;
+  compact?: boolean;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const balance = computePreOrderBalance(order);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="sm"
+            variant={balance > 0 ? "default" : "outline"}
+            className={cn(
+              "h-8 px-2.5 text-[11px] font-medium",
+              compact && "h-10 text-xs",
+              balance === 0 &&
+                "border-income/40 bg-income-soft text-income hover:bg-income-soft/80 hover:text-income"
+            )}
+          >
+            {balance > 0 ? "Deliver" : "Mark Delivered"}
+          </Button>
+        }
+      />
+      <PopoverContent align="end" className="w-[min(17rem,calc(100vw-2rem))] p-3">
+        <PopoverHeader className="gap-1">
+          <PopoverTitle className="text-xs font-semibold text-foreground">
+            {balance > 0
+              ? `Settle ${formatINR(balance)} on delivery`
+              : "Fully paid in advance"}
+          </PopoverTitle>
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            {balance > 0
+              ? "Choose how the balance is collected. This posts today's linked entry."
+              : "Mark delivered with zero Cashbook or Udhari entries — no double-counting."}
+          </p>
+        </PopoverHeader>
+
+        {balance > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            {(
+              [
+                { mode: "cash" as const, label: "Cash", hint: "Cashbook income" },
+                { mode: "upi" as const, label: "UPI", hint: "Cashbook UPI income" },
+                {
+                  mode: "udhari" as const,
+                  label: "Udhari",
+                  hint: "Adds balance to customer Khata",
+                },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.mode}
+                type="button"
+                onClick={() => {
+                  onDeliver(order, option.mode);
+                  setOpen(false);
+                }}
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors hover:border-primary/50 hover:bg-primary-soft sm:min-h-0"
+              >
+                <span className="text-xs font-medium text-foreground">
+                  {option.label}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  {option.hint}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              onDeliver(order, "cash");
+              setOpen(false);
+            }}
+            className="h-9 w-full text-xs font-semibold"
+          >
+            Mark Delivered
+          </Button>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function ConfirmPopover({
+  trigger,
+  title,
+  description,
+  confirmLabel,
+  onConfirm,
+  destructive = false,
+}: {
+  trigger: React.ReactElement;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  destructive?: boolean;
+}) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={trigger} />
+      <PopoverContent align="end" className="w-[min(17rem,calc(100vw-2rem))] p-3">
+        <PopoverHeader className="gap-1">
+          <PopoverTitle className="text-xs font-semibold text-foreground">
+            {title}
+          </PopoverTitle>
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            {description}
+          </p>
+        </PopoverHeader>
+        <div className="flex items-center justify-end gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setOpen(false)}
+            className="h-9 text-xs"
+          >
+            Keep
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={destructive ? "destructive" : "default"}
+            onClick={() => {
+              onConfirm();
+              setOpen(false);
+            }}
+            className="h-9 text-xs"
+          >
+            {confirmLabel}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function KitchenPrepTile({
+  item,
+  marathiName,
+}: {
+  item: KitchenPrepItem;
+  marathiName?: string;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-surface-warm px-3 py-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-foreground">
+            {item.productName}
+          </p>
+          {marathiName && (
+            <p className="marathi-cue mt-0.5 truncate text-[11px] text-muted-foreground">
+              {marathiName}
+            </p>
+          )}
+        </div>
+        <span className="num-tabular shrink-0 rounded-full border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+          {item.orderCount} ord
+        </span>
+      </div>
+      <div className="num-tabular mt-2 flex items-baseline gap-1">
+        <span className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground">
+          {item.totalQty}
+        </span>
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {formatUnitLabel(item.unit)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function PreOrdersView({
+  store,
+  todayISO,
+  search,
+  onSearchChange,
+  onOpenNewPreOrder,
+  onEditPreOrder,
+  onDeletePreOrder,
+  onCancelPreOrder,
+  onSetPreOrderStatus,
+  onDeliverPreOrder,
+}: PreOrdersViewProps) {
+  const orders = React.useMemo(() => store.preOrders ?? [], [store.preOrders]);
+  const udhariPartyKeys = React.useMemo(
+    () =>
+      collectUdhariPartyKeys({
+        udhariOrders: store.udhariOrders,
+        udhariPayments: store.udhariPayments,
+        knownUdhariCustomers: store.knownUdhariCustomers,
+      }),
+    [store.udhariOrders, store.udhariPayments, store.knownUdhariCustomers]
+  );
+
+  const kpis = React.useMemo(
+    () => computePreOrderKpis(orders, store.partyChannels, udhariPartyKeys),
+    [orders, store.partyChannels, udhariPartyKeys]
+  );
+
+  const [campaignFilter, setCampaignFilter] = React.useState<string>("all");
+  const [statusFilter, setStatusFilter] =
+    React.useState<QueueStatusFilter>("active");
+  const [prepDateFilter, setPrepDateFilter] = React.useState<string>("all");
+
+  const campaigns = React.useMemo(() => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const order of orders) {
+      const name = order.campaign?.trim() || "General";
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(name);
+    }
+    return result.sort((a, b) => a.localeCompare(b));
+  }, [orders]);
+
+  const queue = React.useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const campaignKey =
+      campaignFilter === "all" ? null : campaignFilter.toLowerCase();
+    return orders
+      .filter((order) => {
+        if (campaignKey) {
+          const orderCampaign = (order.campaign?.trim() || "General").toLowerCase();
+          if (orderCampaign !== campaignKey) return false;
+        }
+        if (statusFilter === "active") {
+          if (order.status === "delivered" || order.status === "cancelled") {
+            return false;
+          }
+        } else if (statusFilter === "delivered") {
+          if (order.status !== "delivered") return false;
+        } else if (statusFilter === "cancelled") {
+          if (order.status !== "cancelled") return false;
+        }
+        if (!query) return true;
+        const haystack = [
+          order.customer,
+          order.phone ?? "",
+          order.campaign ?? "",
+          order.deliverySlot ?? "",
+          order.note ?? "",
+          ...order.items.map((item) => item.productName),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(query);
+      })
+      .sort((a, b) => {
+        if (a.deliveryDate !== b.deliveryDate) {
+          return a.deliveryDate.localeCompare(b.deliveryDate);
+        }
+        const slotA = a.deliverySlot ?? "";
+        const slotB = b.deliverySlot ?? "";
+        if (slotA !== slotB) {
+          if (!slotA) return 1;
+          if (!slotB) return -1;
+          return slotA.localeCompare(slotB);
+        }
+        return a.createdAt.localeCompare(b.createdAt);
+      });
+  }, [orders, campaignFilter, statusFilter, search]);
+
+  const activeOrders = React.useMemo(
+    () =>
+      orders.filter(
+        (order) =>
+          order.status !== "delivered" && order.status !== "cancelled"
+      ),
+    [orders]
+  );
+
+  const dateTabs = React.useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const order of activeOrders) {
+      counts.set(order.deliveryDate, (counts.get(order.deliveryDate) ?? 0) + 1);
+    }
+    const dates = Array.from(counts.keys())
+      .filter((date) => !todayISO || date >= todayISO)
+      .sort()
+      .slice(0, 3);
+    if (prepDateFilter !== "all" && !dates.includes(prepDateFilter)) {
+      dates.push(prepDateFilter);
+    }
+    return dates.map((date) => ({
+      date,
+      count: counts.get(date) ?? 0,
+    }));
+  }, [activeOrders, todayISO, prepDateFilter]);
+
+  const prepItems = React.useMemo(
+    () =>
+      aggregateKitchenPrep(orders, {
+        deliveryDate: prepDateFilter,
+        campaign: campaignFilter,
+        includeDelivered: false,
+      }),
+    [orders, prepDateFilter, campaignFilter]
+  );
+
+  const topPrep = prepItems[0] ?? null;
+  const slotCount = React.useMemo(() => {
+    const slots = new Set<string>();
+    for (const order of activeOrders) {
+      if (prepDateFilter !== "all" && order.deliveryDate !== prepDateFilter) {
+        continue;
+      }
+      if (
+        campaignFilter !== "all" &&
+        (order.campaign?.trim() || "General").toLowerCase() !==
+          campaignFilter.toLowerCase()
+      ) {
+        continue;
+      }
+      const slot = order.deliverySlot?.trim();
+      if (slot) slots.add(slot);
+    }
+    return slots.size;
+  }, [activeOrders, prepDateFilter, campaignFilter]);
+
+  const productMarathiByKey = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const product of store.products ?? []) {
+      if (!product.marathiName) continue;
+      map.set(product.id.trim().toLowerCase(), product.marathiName);
+      map.set(product.name.trim().toLowerCase(), product.marathiName);
+    }
+    return map;
+  }, [store.products]);
+
+  const getMarathiName = (item: KitchenPrepItem): string | undefined => {
+    const id = item.productId?.trim().toLowerCase();
+    if (id && productMarathiByKey.has(id)) return productMarathiByKey.get(id);
+    const name = item.productName.trim().toLowerCase();
+    return productMarathiByKey.get(name);
+  };
+
+  const handleCopyPrep = async () => {
+    const text = buildMarathiKitchenPrepText(
+      prepItems,
+      prepDateFilter === "all"
+        ? "सर्व आगामी ऑर्डर"
+        : formatPreOrderDateLabel(prepDateFilter),
+      campaignFilter === "all" ? undefined : campaignFilter
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Copied Marathi prep list", {
+        description:
+          prepItems.length > 0
+            ? `${prepItems.length} ${prepItems.length === 1 ? "item" : "items"} · ready for WhatsApp`
+            : "No active prep items in this view",
+      });
+    } catch {
+      toast.error("Could not access clipboard");
+    }
+  };
+
+  const handleWhatsApp = async (order: PreOrder) => {
+    const text = buildMarathiPreOrderReceipt(order);
+    const phone = order.phone?.trim() ?? "";
+    if (phone.replace(/\D/g, "").length >= 10) {
+      window.open(
+        buildWhatsAppUrl(phone, text),
+        "_blank",
+        "noopener,noreferrer"
+      );
+      toast.success(`Opening WhatsApp for ${order.customer}`);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`Copied Marathi message for ${order.customer}`);
+    } catch {
+      toast.error("Could not access clipboard");
+    }
+  };
+
+  const renderActions = (order: PreOrder, compact: boolean) => {
+    const isActive =
+      order.status !== "delivered" && order.status !== "cancelled";
+    const iconButtonClass = compact ? "size-10" : "size-8";
+    return (
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-1",
+          compact ? "justify-start" : "justify-end"
+        )}
+      >
+        {isActive && (
+          <>
+            <DeliverPopover
+              order={order}
+              onDeliver={onDeliverPreOrder}
+              compact={compact}
+            />
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Send WhatsApp message to ${order.customer}`}
+              title="WhatsApp Marathi message"
+              onClick={() => void handleWhatsApp(order)}
+              className={cn(
+                iconButtonClass,
+                "text-muted-foreground hover:bg-income-soft hover:text-income"
+              )}
+            >
+              <MessageSquareText strokeWidth={1.6} />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Edit pre-order for ${order.customer}`}
+              title="Edit"
+              onClick={() => onEditPreOrder(order)}
+              className={cn(
+                iconButtonClass,
+                "text-muted-foreground hover:bg-primary-soft hover:text-primary"
+              )}
+            >
+              <Pencil strokeWidth={1.6} />
+            </Button>
+            <ConfirmPopover
+              trigger={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Cancel pre-order for ${order.customer}`}
+                  title="Cancel pre-order"
+                  className={cn(
+                    iconButtonClass,
+                    "text-muted-foreground hover:bg-udhari-soft hover:text-udhari"
+                  )}
+                >
+                  <Ban strokeWidth={1.6} />
+                </Button>
+              }
+              title="Cancel this pre-order?"
+              description="The order is marked cancelled and leaves kitchen prep. Any advance already logged in the Cashbook stays untouched."
+              confirmLabel="Cancel Order"
+              onConfirm={() => onCancelPreOrder(order.id)}
+            />
+          </>
+        )}
+        {order.status === "delivered" && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void handleWhatsApp(order)}
+            className={cn(
+              "h-8 gap-1.5 px-2.5 text-[11px] font-medium",
+              compact && "h-10 text-xs"
+            )}
+          >
+            <MessageSquareText data-icon="inline-start" strokeWidth={1.6} />
+            <span>WhatsApp Receipt</span>
+          </Button>
+        )}
+        <ConfirmPopover
+          trigger={
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Delete pre-order for ${order.customer}`}
+              title="Delete pre-order"
+              className={cn(
+                iconButtonClass,
+                "text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+              )}
+            >
+              <Trash2 strokeWidth={1.6} />
+            </Button>
+          }
+          title="Delete this pre-order?"
+          description="This removes only the pre-order record. Cashbook entries and Udhari orders already posted are kept."
+          confirmLabel="Delete"
+          destructive
+          onConfirm={() => onDeletePreOrder(order.id)}
+        />
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-background">
+      <section
+        aria-label="Pre-order overview"
+        className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <h1 className="text-[22px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[24px]">
+              Pre-Orders
+            </h1>
+            <span className="marathi-cue text-[11px] font-medium text-muted-foreground">
+              आगाऊ ऑर्डर
+            </span>
+          </div>
+          <span className="num-tabular text-[11px] text-muted-foreground">
+            {kpis.totalOrders} booked · {kpis.pendingCount} pending ·{" "}
+            {kpis.deliveredCount} delivered
+          </span>
+        </div>
+
+        {/* 4-card KPI strip */}
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-[1.35fr_1fr_1fr_1.15fr]">
+          <div className="metric-card relative col-span-2 overflow-hidden px-4 py-3.5 lg:col-span-1">
+            <MetricAccent tone="primary" />
+            <span className="metric-label">Total Booked</span>
+            <div className="mt-1.5">
+              <CurrencyAmount
+                value={kpis.totalBooked}
+                variant="hero"
+                className="text-[28px] leading-none font-semibold tracking-[-0.025em] text-foreground"
+              />
+            </div>
+            <span className="num-tabular mt-2 block text-[11px] text-muted-foreground">
+              {kpis.totalOrders} {kpis.totalOrders === 1 ? "order" : "orders"} ·{" "}
+              {kpis.shopCount} shops · {kpis.directCount} direct
+            </span>
+          </div>
+
+          <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
+            <MetricAccent tone="primary" />
+            <span className="metric-label">Advance &amp; Collected (जमा)</span>
+            <div className="mt-1.5">
+              <CurrencyAmount
+                value={kpis.totalCollected}
+                className={cn(
+                  "text-[20px] leading-none font-semibold tracking-[-0.02em] sm:text-[22px]",
+                  kpis.totalCollected > 0
+                    ? "text-income"
+                    : "text-muted-foreground"
+                )}
+              />
+            </div>
+            <span className="mt-2 block text-[11px] text-muted-foreground">
+              Synced to Cashbook · cash/UPI only
+            </span>
+          </div>
+
+          <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
+            <MetricAccent tone="primary" />
+            <span className="metric-label">Balance on Delivery</span>
+            <div className="mt-1.5">
+              <CurrencyAmount
+                value={kpis.totalBalanceDue}
+                className={cn(
+                  "text-[20px] leading-none font-semibold tracking-[-0.02em] sm:text-[22px]",
+                  kpis.totalBalanceDue > 0
+                    ? "text-udhari"
+                    : "text-muted-foreground"
+                )}
+              />
+            </div>
+            <span className="num-tabular mt-2 block text-[11px] text-muted-foreground">
+              {kpis.pendingCount} pending{" "}
+              {kpis.pendingCount === 1 ? "order" : "orders"}
+            </span>
+          </div>
+
+          <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
+            <MetricAccent tone="primary" />
+            <span className="metric-label">Kitchen Target</span>
+            <div className="num-tabular mt-1.5 text-[20px] leading-none font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
+              {topPrep
+                ? `${topPrep.totalQty} ${formatUnitLabel(topPrep.unit)}`
+                : "—"}
+            </div>
+            <span className="mt-2 block truncate text-[11px] text-muted-foreground">
+              {topPrep
+                ? `${topPrep.productName} · ${slotCount} ${
+                    slotCount === 1 ? "slot" : "slots"
+                  }`
+                : "No active prep"}
+            </span>
+          </div>
+        </div>
+
+        {/* Campaign & status filter bar */}
+        <div className="mt-4 flex flex-col gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 sm:px-3.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Campaign
+            </span>
+            {["all", ...campaigns].map((campaign) => {
+              const active =
+                campaignFilter.toLowerCase() === campaign.toLowerCase();
+              const label = campaign === "all" ? "All" : campaign;
+              return (
+                <button
+                  key={campaign}
+                  type="button"
+                  onClick={() => setCampaignFilter(campaign)}
+                  aria-pressed={active}
+                  className={cn(
+                    "inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                    active
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <ToggleGroup
+              value={[statusFilter]}
+              onValueChange={(vals) => {
+                const next = vals[vals.length - 1];
+                if (
+                  next === "active" ||
+                  next === "delivered" ||
+                  next === "cancelled" ||
+                  next === "all"
+                ) {
+                  setStatusFilter(next);
+                }
+              }}
+              spacing={0}
+              className="rounded-lg bg-muted p-0.5 dark:bg-background"
+              aria-label="Filter pre-orders by status"
+            >
+              {(
+                [
+                  { id: "active", label: "Active" },
+                  { id: "delivered", label: "Delivered" },
+                  { id: "cancelled", label: "Cancelled" },
+                  { id: "all", label: "All" },
+                ] as const
+              ).map((option) => (
+                <ToggleGroupItem
+                  key={option.id}
+                  value={option.id}
+                  className="h-8 rounded-md border-0 px-2.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] sm:h-7"
+                >
+                  {option.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+
+            <div className="relative min-w-0 flex-1 sm:max-w-64">
+              <Search
+                strokeWidth={1.6}
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                value={search}
+                onChange={(e) => onSearchChange?.(e.target.value)}
+                placeholder="Search customer, item, slot..."
+                aria-label="Search pre-orders"
+                readOnly={!onSearchChange}
+                className="h-9 bg-card pr-2.5 pl-8 text-base sm:h-8 sm:text-xs"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {orders.length === 0 ? (
+        <div className="mx-4 mb-6 rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:mx-6">
+          <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <PackageCheck className="size-5" strokeWidth={1.6} />
+          </div>
+          <h2 className="mt-4 text-base font-medium text-foreground">
+            No pre-orders yet
+          </h2>
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">
+            Book festival and bulk orders ahead of time, track advances and
+            balances, and copy a ready kitchen prep list in Marathi.
+          </p>
+          {onOpenNewPreOrder && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={onOpenNewPreOrder}
+              className="mt-5 h-9 text-xs font-medium"
+            >
+              <Plus data-icon="inline-start" strokeWidth={1.6} />
+              <span>New Pre-Order</span>
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="mx-4 mb-6 flex flex-col gap-3 sm:mx-6">
+          {/* Kitchen Prep Target card */}
+          <section
+            aria-label="Kitchen prep target"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-3">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+                  Kitchen Prep Target
+                </h2>
+                <span className="marathi-cue text-[11px] text-muted-foreground">
+                  उत्पादन यादी
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void handleCopyPrep()}
+                className="h-9 gap-1.5 px-2.5 text-[11px] font-medium sm:h-8"
+              >
+                <Copy data-icon="inline-start" strokeWidth={1.6} />
+                <span>Copy Marathi Prep List</span>
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5">
+              <button
+                type="button"
+                onClick={() => setPrepDateFilter("all")}
+                aria-pressed={prepDateFilter === "all"}
+                className={cn(
+                  "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                  prepDateFilter === "all"
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                )}
+              >
+                All Upcoming
+              </button>
+              {dateTabs.map((tab) => {
+                const active = prepDateFilter === tab.date;
+                return (
+                  <button
+                    key={tab.date}
+                    type="button"
+                    onClick={() => setPrepDateFilter(tab.date)}
+                    aria-pressed={active}
+                    className={cn(
+                      "num-tabular inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                      active
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                    )}
+                  >
+                    <span>{formatPreOrderDateLabel(tab.date)}</span>
+                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-3.5 sm:p-4">
+              {prepItems.length === 0 ? (
+                <p className="py-5 text-center text-xs text-muted-foreground">
+                  No active prep items for this date and campaign.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                  {prepItems.map((item) => (
+                    <KitchenPrepTile
+                      key={`${item.productKey}::${item.unit}`}
+                      item={item}
+                      marathiName={getMarathiName(item)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Delivery & Collection Queue card */}
+          <section
+            aria-label="Delivery and collection queue"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-3">
+              <div>
+                <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+                  Delivery &amp; Collection Queue
+                </h2>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Sorted by delivery date and slot · {queue.length}{" "}
+                  {queue.length === 1 ? "order" : "orders"} shown
+                </p>
+              </div>
+            </div>
+
+            {queue.length === 0 ? (
+              <div className="px-4 py-10 text-center">
+                <p className="text-[13px] font-medium text-foreground">
+                  No pre-orders match these filters
+                </p>
+                <p className="mx-auto mt-1 max-w-xs text-[11px] leading-4 text-muted-foreground">
+                  Switch the status or campaign filter, or clear the search bar.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Desktop / tablet table */}
+                <div className="hidden overflow-x-auto md:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="border-b border-border bg-surface-warm hover:bg-surface-warm">
+                        <TableHead className="metric-label h-9 w-[112px] pl-4">
+                          Delivery
+                        </TableHead>
+                        <TableHead className="metric-label h-9 min-w-[190px]">
+                          Customer &amp; Status
+                        </TableHead>
+                        <TableHead className="metric-label h-9 min-w-[200px]">
+                          Items
+                        </TableHead>
+                        <TableHead className="metric-label h-9 w-[108px] text-right">
+                          Order / Adv
+                        </TableHead>
+                        <TableHead className="metric-label h-9 w-[96px] text-right">
+                          Balance
+                        </TableHead>
+                        <TableHead className="metric-label h-9 w-[210px] pr-4 text-right">
+                          Actions
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {queue.map((order) => {
+                        const balance = computePreOrderBalance(order);
+                        const channel = resolveOrderChannel(
+                          order,
+                          store,
+                          udhariPartyKeys
+                        );
+                        const isActive =
+                          order.status !== "delivered" &&
+                          order.status !== "cancelled";
+                        return (
+                          <TableRow
+                            key={order.id}
+                            className={cn(
+                              "border-b border-border text-[13px] hover:bg-surface-warm",
+                              order.status === "cancelled" &&
+                                "opacity-65"
+                            )}
+                          >
+                            <TableCell className="py-3 pl-4 align-top">
+                              <div className="num-tabular text-xs font-medium text-foreground">
+                                {formatPreOrderDateLabel(order.deliveryDate)}
+                              </div>
+                              <div className="num-tabular mt-0.5 text-[11px] text-muted-foreground">
+                                {order.deliverySlot || "No slot"}
+                              </div>
+                              {order.campaign && (
+                                <div className="mt-1 text-[10px] font-medium text-primary">
+                                  {order.campaign}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="py-3 align-top whitespace-normal">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[13px] font-medium text-foreground">
+                                  {order.customer}
+                                </span>
+                                <ChannelBadge channel={channel} />
+                              </div>
+                              {order.phone && (
+                                <div className="num-tabular mt-0.5 text-[11px] text-muted-foreground">
+                                  {order.phone}
+                                </div>
+                              )}
+                              <div className="mt-1.5">
+                                {isActive ? (
+                                  <StatusProgression
+                                    order={order}
+                                    onSetStatus={onSetPreOrderStatus}
+                                  />
+                                ) : (
+                                  <StatusBadge status={order.status} />
+                                )}
+                              </div>
+                              {order.note && (
+                                <div className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">
+                                  {order.note}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="py-3 align-top whitespace-normal">
+                              <div className="text-[12px] leading-5 text-body-ink">
+                                {formatSaleLineItemSummary(order.items) ||
+                                  "No items"}
+                              </div>
+                              {order.deliveryCharge !== undefined &&
+                                order.deliveryCharge > 0 && (
+                                  <div className="num-tabular mt-0.5 text-[11px] text-muted-foreground">
+                                    + {formatINR(order.deliveryCharge)} delivery
+                                  </div>
+                                )}
+                            </TableCell>
+                            <TableCell className="py-3 text-right align-top">
+                              <CurrencyAmount
+                                value={order.totalAmount}
+                                className="text-[13px] font-semibold text-foreground"
+                              />
+                              <div className="num-tabular mt-0.5 text-[11px] text-muted-foreground">
+                                Adv{" "}
+                                <span className="text-income">
+                                  {formatINR(order.advanceAmount)}
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="py-3 text-right align-top">
+                              {order.status === "cancelled" ? (
+                                <span className="text-[11px] text-muted-foreground">
+                                  —
+                                </span>
+                              ) : order.status === "delivered" ? (
+                                <>
+                                  <span className="num-tabular text-[13px] font-medium text-income">
+                                    ₹0
+                                  </span>
+                                  {order.balanceSettlementMode === "udhari" &&
+                                    (order.balanceAmount ?? 0) > 0 && (
+                                      <div className="num-tabular mt-0.5 text-[10px] text-udhari">
+                                        Udhari{" "}
+                                        {formatINR(order.balanceAmount ?? 0)}
+                                      </div>
+                                    )}
+                                </>
+                              ) : (
+                                <CurrencyAmount
+                                  value={balance}
+                                  className={cn(
+                                    "text-[13px] font-semibold",
+                                    balance > 0
+                                      ? "text-udhari"
+                                      : "text-income"
+                                  )}
+                                />
+                              )}
+                            </TableCell>
+                            <TableCell className="py-3 pr-4 text-right align-top">
+                              {renderActions(order, false)}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                {/* Mobile stacked cards (< md — zero clipping) */}
+                <div className="divide-y divide-border md:hidden">
+                  {queue.map((order) => {
+                    const balance = computePreOrderBalance(order);
+                    const channel = resolveOrderChannel(
+                      order,
+                      store,
+                      udhariPartyKeys
+                    );
+                    const isActive =
+                      order.status !== "delivered" &&
+                      order.status !== "cancelled";
+                    return (
+                      <div
+                        key={order.id}
+                        className={cn(
+                          "space-y-3 p-3.5",
+                          order.status === "cancelled" && "opacity-65"
+                        )}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="num-tabular text-xs font-medium text-foreground">
+                              {formatPreOrderDateLabel(order.deliveryDate)}
+                              {order.deliverySlot ? ` · ${order.deliverySlot}` : ""}
+                            </div>
+                            {order.campaign && (
+                              <div className="mt-0.5 text-[10px] font-medium text-primary">
+                                {order.campaign}
+                              </div>
+                            )}
+                          </div>
+                          {!isActive && <StatusBadge status={order.status} />}
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-medium break-words text-foreground">
+                              {order.customer}
+                            </span>
+                            <ChannelBadge channel={channel} />
+                          </div>
+                          {order.phone && (
+                            <div className="num-tabular mt-0.5 text-[11px] text-muted-foreground">
+                              {order.phone}
+                            </div>
+                          )}
+                          {isActive && (
+                            <div className="mt-2">
+                              <StatusProgression
+                                order={order}
+                                onSetStatus={onSetPreOrderStatus}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="rounded-lg border border-border bg-surface-warm px-3 py-2 text-xs">
+                          <p className="break-words text-body-ink">
+                            {formatSaleLineItemSummary(order.items) ||
+                              "No items"}
+                          </p>
+                          {order.deliveryCharge !== undefined &&
+                            order.deliveryCharge > 0 && (
+                              <p className="num-tabular mt-0.5 text-[11px] text-muted-foreground">
+                                + {formatINR(order.deliveryCharge)} delivery
+                              </p>
+                            )}
+                          {order.note && (
+                            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                              {order.note}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-xs">
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                              Order
+                            </span>
+                            <CurrencyAmount
+                              value={order.totalAmount}
+                              className="mt-0.5 text-[13px] font-semibold text-foreground"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                              Advance
+                            </span>
+                            <CurrencyAmount
+                              value={order.advanceAmount}
+                              className="mt-0.5 text-[13px] font-semibold text-income"
+                            />
+                          </div>
+                          <div className="min-w-0 text-right">
+                            <span className="block text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                              Balance
+                            </span>
+                            {order.status === "cancelled" ? (
+                              <span className="num-tabular mt-0.5 block text-[13px] text-muted-foreground">
+                                —
+                              </span>
+                            ) : order.status === "delivered" ? (
+                              <span className="num-tabular mt-0.5 block text-[13px] font-semibold text-income">
+                                ₹0
+                              </span>
+                            ) : (
+                              <CurrencyAmount
+                                value={balance}
+                                className={cn(
+                                  "mt-0.5 text-[13px] font-semibold",
+                                  balance > 0 ? "text-udhari" : "text-income"
+                                )}
+                              />
+                            )}
+                          </div>
+                        </div>
+
+                        {renderActions(order, true)}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

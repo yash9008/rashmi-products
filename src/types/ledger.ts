@@ -5,6 +5,41 @@ export type EntryType = "income" | "expense";
 /** Wholesale (`Shop`) business accounts vs Direct (`Counter`) retail buyers. */
 export type CustomerChannel = "wholesale" | "direct";
 
+export type PreOrderStatus =
+  | "booked"
+  | "preparing"
+  | "ready"
+  | "delivered"
+  | "cancelled";
+
+export type PreOrderSettlementMode = "cash" | "upi" | "udhari";
+
+export interface PreOrder {
+  id: string;
+  campaign?: string; // e.g. "Ganpati Modak", "Diwali Faral", "Bulk Catering", "General"
+  deliveryDate: string; // YYYY-MM-DD (future dates allowed!)
+  deliverySlot?: string; // e.g. "06:30 AM"
+  customer: string;
+  phone?: string;
+  channel?: CustomerChannel;
+  items: SaleLineItem[];
+  deliveryCharge?: number;
+  totalAmount: number;
+  advanceAmount: number;
+  advanceMode?: PaymentMode;
+  advanceDate?: string; // YYYY-MM-DD (clamped <= today when logged)
+  advanceLedgerEntryId?: string;
+  status: PreOrderStatus;
+  deliveredDate?: string; // YYYY-MM-DD (clamped <= today)
+  balanceAmount?: number;
+  balanceSettlementMode?: PreOrderSettlementMode;
+  balanceLedgerEntryId?: string;
+  balanceUdhariOrderIds?: string[];
+  note?: string;
+  handledBy?: string;
+  createdAt: string;
+}
+
 export type CashBoxMode = "monthly-reset" | "continuous" | "daily-zero";
 
 export type CashAddedSource = "pocket" | "bank";
@@ -173,6 +208,7 @@ export interface LedgerStore {
   products: ProductItem[];
   udhariOrders: UdhariOrder[];
   udhariPayments: UdhariPayment[];
+  preOrders?: PreOrder[];
   knownUdhariCustomers: string[];
   /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
   partyChannels?: Record<string, CustomerChannel>;

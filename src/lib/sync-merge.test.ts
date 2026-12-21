@@ -9,12 +9,14 @@ import {
 } from "@/lib/sync-merge";
 import type {
   LedgerStore,
+  PreOrder,
   SaleLineItem,
   UdhariOrder,
   UdhariPayment,
 } from "@/types/ledger";
 import type {
   SyncOperation,
+  SyncPreOrderRow,
   SyncPullResponse,
   SyncSettingsRow,
   SyncUdhariOrderRow,
@@ -847,4 +849,191 @@ test("products sync 4: pull preserves entry items and strips them from expense/u
   assert.deepEqual(sale.items, [saleItem()]);
   assert.equal("items" in expense, false);
   assert.equal("items" in udhariPay, false);
+});
+
+// --- Festival & Bulk Pre-Orders sync ---------------------------------------
+
+function makePreOrder(overrides: Partial<PreOrder> = {}): PreOrder {
+  return {
+    id: "pre-1",
+    campaign: "Ganpati Modak",
+    deliveryDate: "2026-12-25",
+    deliverySlot: "06:30 AM",
+    customer: "Anand Sweets",
+    channel: "wholesale",
+    items: [saleItem({ productId: "ukdiche-modak", productName: "Ukdiche Modak", quantity: 10, unit: "pc", piecesPerPacket: undefined, unitRate: 25, amount: 250 })],
+    totalAmount: 250,
+    advanceAmount: 100,
+    advanceMode: "cash",
+    advanceDate: "2026-12-20",
+    status: "booked",
+    createdAt: "2026-12-20T10:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makePreOrderRow(
+  overrides: Partial<SyncPreOrderRow> = {}
+): SyncPreOrderRow {
+  return {
+    ...makePreOrder(),
+    updatedAt: "2026-12-20T10:05:00.000Z",
+    clientUpdatedAt: 5000,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+test("pre-orders sync 1: full pull round-trip preserves pre-orders and storeToSyncRows emits rows", () => {
+  const order = makePreOrder({ balanceUdhariOrderIds: ["uord-1"] });
+  const pushed = storeToSyncRows({
+    ...createEmptyStore(),
+    preOrders: [order],
+  });
+  assert.equal(pushed.preOrders?.length, 1);
+  assert.equal(pushed.preOrders?.[0].id, "pre-1");
+  assert.equal(pushed.preOrders?.[0].customer, "Anand Sweets");
+  assert.equal(pushed.preOrders?.[0].deliveryDate, "2026-12-25");
+
+  const base = makePull(makeSettings({ clientUpdatedAt: 5000 }), "full");
+  const full = mergeSyncPullIntoStore(
+    null,
+    {
+      ...base,
+      changes: {
+        ...base.changes,
+        preOrders: [makePreOrderRow({ balanceUdhariOrderIds: ["uord-1"] })],
+      },
+    },
+    []
+  );
+  assert.equal(full.preOrders?.length, 1);
+  assert.equal(full.preOrders?.[0].id, "pre-1");
+  assert.equal(full.preOrders?.[0].status, "booked");
+  assert.deepEqual(full.preOrders?.[0].balanceUdhariOrderIds, ["uord-1"]);
+  assert.ok(full.knownIncomeParties.includes("Anand Sweets"));
+});
+
+test("pre-orders sync 2: delta update and delete tombstone remove the row", () => {
+  const initial = applySyncOperationToStore(createEmptyStore(), {
+    kind: "upsert_pre_order",
+    opId: "op-1",
+    clientTs: 1000,
+    order: makePreOrder(),
+  });
+  assert.equal(initial.preOrders?.length, 1);
+  assert.equal(initial.preOrders?.[0].status, "booked");
+
+  const baseUpdate = makePull(
+    makeSettings({ clientUpdatedAt: 6000 }),
+    "delta"
+  );
+  const updated = mergeSyncPullIntoStore(
+    initial,
+    {
+      ...baseUpdate,
+      changes: {
+        ...baseUpdate.changes,
+        preOrders: [
+          makePreOrderRow({
+            status: "ready",
+            clientUpdatedAt: 6000,
+            updatedAt: "2026-12-20T11:00:00.000Z",
+          }),
+        ],
+      },
+    },
+    []
+  );
+  assert.equal(updated.preOrders?.[0].status, "ready");
+
+  const baseDelete = makePull(
+    makeSettings({ clientUpdatedAt: 7000 }),
+    "delta"
+  );
+  const deleted = mergeSyncPullIntoStore(
+    updated,
+    {
+      ...baseDelete,
+      changes: {
+        ...baseDelete.changes,
+        preOrders: [
+          makePreOrderRow({
+            deletedAt: "2026-12-20T12:00:00.000Z",
+            clientUpdatedAt: 7000,
+            updatedAt: "2026-12-20T12:00:00.000Z",
+          }),
+        ],
+      },
+    },
+    []
+  );
+  assert.equal(deleted.preOrders?.length, 0);
+
+  const afterDeleteOp = applySyncOperationToStore(initial, {
+    kind: "delete_pre_order",
+    opId: "op-2",
+    clientTs: 2000,
+    id: "pre-1",
+  });
+  assert.equal(afterDeleteOp.preOrders?.length, 0);
+});
+
+test("pre-orders sync 3: older server pull omitting preOrders never wipes local pre-orders or crashes", () => {
+  const local: LedgerStore = {
+    ...createEmptyStore(),
+    preOrders: [makePreOrder()],
+  };
+  const baseFull = makePull(makeSettings({ clientUpdatedAt: 5000 }), "full");
+  // Explicitly simulate a pre-migration server whose changes payload has no preOrders key.
+  const legacyChanges = { ...baseFull.changes };
+  delete (legacyChanges as { preOrders?: SyncPreOrderRow[] }).preOrders;
+
+  const fullMerged = mergeSyncPullIntoStore(
+    local,
+    { ...baseFull, changes: legacyChanges },
+    []
+  );
+  assert.equal(fullMerged.preOrders?.length, 1);
+  assert.equal(fullMerged.preOrders?.[0].id, "pre-1");
+
+  const baseDelta = makePull(makeSettings({ clientUpdatedAt: 6000 }), "delta");
+  const legacyDeltaChanges = { ...baseDelta.changes };
+  delete (legacyDeltaChanges as { preOrders?: SyncPreOrderRow[] }).preOrders;
+  const deltaMerged = mergeSyncPullIntoStore(
+    local,
+    { ...baseDelta, changes: legacyDeltaChanges },
+    []
+  );
+  assert.equal(deltaMerged.preOrders?.length, 1);
+});
+
+test("pre-orders sync 4: coalesceOutbox merges consecutive upserts and delete tombstones", () => {
+  let outbox: SyncOperation[] = [];
+  outbox = coalesceOutbox(outbox, {
+    kind: "upsert_pre_order",
+    opId: "op-a",
+    clientTs: 1000,
+    order: makePreOrder({ status: "booked" }),
+  });
+  outbox = coalesceOutbox(outbox, {
+    kind: "upsert_pre_order",
+    opId: "op-b",
+    clientTs: 1001,
+    order: makePreOrder({ status: "preparing" }),
+  });
+  assert.equal(outbox.length, 1);
+  assert.equal(outbox[0].kind, "upsert_pre_order");
+  if (outbox[0].kind === "upsert_pre_order") {
+    assert.equal(outbox[0].order.status, "preparing");
+  }
+
+  outbox = coalesceOutbox(outbox, {
+    kind: "delete_pre_order",
+    opId: "op-c",
+    clientTs: 1002,
+    id: "pre-1",
+  });
+  assert.equal(outbox.length, 1);
+  assert.equal(outbox[0].kind, "delete_pre_order");
 });
