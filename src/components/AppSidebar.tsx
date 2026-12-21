@@ -22,6 +22,7 @@ import {
   Upload,
 } from "lucide-react";
 import { cn } from "cn";
+import { BrandLogo } from "@/components/BrandLogo";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { ProfileMenu } from "@/components/Profiles";
 import { useTheme } from "@/components/ThemeProvider";
@@ -260,9 +261,7 @@ function SidebarBody({
       <div className="flex min-h-0 flex-1 flex-col gap-5 px-3 py-4">
         {/* Brand */}
         <div className="flex shrink-0 items-center gap-2.5 px-2">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(0,0,0,0.28)]">
-            <BookOpen className="size-4" strokeWidth={1.9} />
-          </div>
+          <BrandLogo className="size-8 rounded-lg shadow-[0_1px_2px_rgba(0,0,0,0.28)]" />
           <div className="flex min-w-0 flex-col leading-tight">
             <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-white">
               Rashmi Products
