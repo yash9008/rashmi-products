@@ -9,7 +9,7 @@
  * - Only immutable static assets are cache-first.
  */
 
-const CACHE_NAME = "rashmi-pwa-v1";
+const CACHE_NAME = "rashmi-pwa-v2";
 const SHELL_URL = "/";
 const STATIC_ASSET_PREFIXES = ["/_next/static/", "/icons/"];
 const STATIC_ASSET_PATHS = new Set(["/favicon.ico", "/manifest.webmanifest"]);
