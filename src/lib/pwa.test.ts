@@ -245,7 +245,7 @@ async function readCached(
   harness: ReturnType<typeof createServiceWorkerHarness>,
   key: string
 ): Promise<string | null> {
-  const cache = await harness.caches.open("rashmi-pwa-v2");
+  const cache = await harness.caches.open("rashmi-pwa-v3");
   const response = await cache.match(key);
   return response ? response.text() : null;
 }
@@ -419,10 +419,11 @@ test("adversarial 4: activate removes stale caches and preserves the active cach
   const harness = createServiceWorkerHarness([
     "rashmi-pwa-v0",
     "rashmi-pwa-v1",
-    "old-cache",
     "rashmi-pwa-v2",
+    "old-cache",
+    "rashmi-pwa-v3",
   ]);
-  const activeCache = await harness.caches.open("rashmi-pwa-v2");
+  const activeCache = await harness.caches.open("rashmi-pwa-v3");
   await activeCache.put(
     "/",
     new Response("<html>keep me</html>", { status: 200 })
@@ -431,7 +432,7 @@ test("adversarial 4: activate removes stale caches and preserves the active cach
   await harness.dispatchLifecycle("activate");
 
   const keys = await harness.caches.keys();
-  assert.deepEqual([...keys].sort(), ["rashmi-pwa-v2"]);
+  assert.deepEqual([...keys].sort(), ["rashmi-pwa-v3"]);
   assert.equal(await readCached(harness, "/"), "<html>keep me</html>");
   assert.equal(harness.claimCalls, 1);
 });
