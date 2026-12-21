@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <clipPath id="clip"><rect x="0" y="0" width="108" height="108" rx="24" ry="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+    <rect width="108" height="108" fill="url(#bg)"/>
+    
+      <path d="M33 26 L33 84" stroke="#FFFFFF" stroke-width="11.5" stroke-linecap="round"/>
+      <path d="M28 26 L60 26 C71 26 77 32.5 77 41.5 C77 50.5 71 57 60 57 L33 57" fill="none" stroke="#FFFFFF" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M28 41.5 L65 41.5" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+      <path d="M50 57 L76 84" stroke="url(#gold)" stroke-width="12" stroke-linecap="round"/>
+    
+  </g>
+</svg>

@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, BookOpen, Lock, Moon, Sun } from "lucide-react";
+import { AlertCircle, Lock, Moon, Sun } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/components/ThemeProvider";
@@ -76,9 +77,7 @@ export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
       </button>
       <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-[0_10px_30px_rgba(15,23,42,0.08)]">
         <div className="flex items-center gap-3 pb-5">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(15,23,42,0.2)]">
-            <BookOpen className="size-4" />
-          </div>
+          <BrandLogo className="size-9 rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.2)]" />
           <div className="flex min-w-0 flex-col leading-tight">
             <h1 className="text-[15px] font-semibold tracking-tight text-foreground">
               Rashmi Products
