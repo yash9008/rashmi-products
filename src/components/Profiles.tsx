@@ -482,77 +482,70 @@ export function FirstVisitProfilePicker() {
     <div
       role="region"
       aria-label="Who is using this device?"
-      className="no-print border-b border-primary-soft-border bg-primary-soft px-4 py-2.5 sm:px-6"
+      className="no-print px-4 pt-2.5 pb-0 sm:px-6"
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-foreground">
-            Who is using this device?
-          </p>
-          <p className="text-[11px] text-muted-foreground">
-            Stored on this device only — sets who new entries are filed under.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {profiles.map((profile) => (
-            <button
-              key={profile.id}
-              type="button"
-              onClick={() => onSelectProfile(profile.id)}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary-soft-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg bg-muted/55 px-3 py-1.5">
+        <span className="shrink-0 text-[11px] font-medium tracking-[0.02em] text-muted-foreground">
+          Entry profile:
+        </span>
+        {profiles.map((profile) => (
+          <button
+            key={profile.id}
+            type="button"
+            onClick={() => onSelectProfile(profile.id)}
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border-0 bg-card px-3 text-xs font-medium text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.04)] transition-colors hover:bg-card/80 dark:bg-sidebar-active dark:ring-1 dark:ring-border dark:hover:bg-sidebar-active/80 sm:h-8 sm:min-h-0"
+          >
+            <ProfileAvatar name={profile.name} className="size-4 text-[9px]" />
+            {profile.name}
+          </button>
+        ))}
+        {adding ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleAdd();
+            }}
+            className="flex items-center gap-1"
+          >
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Name"
+              aria-label="New profile name"
+              className="h-8 w-28 bg-card px-2 text-base sm:text-xs"
+              autoFocus
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!name.trim()}
+              className="h-8 px-2.5 text-xs"
             >
-              <ProfileAvatar name={profile.name} className="size-4 text-[9px]" />
-              {profile.name}
-            </button>
-          ))}
-          {adding ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleAdd();
+              Add
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              aria-label="Cancel add profile"
+              onClick={() => {
+                setAdding(false);
+                setName("");
               }}
-              className="flex items-center gap-1"
+              className="h-8 w-8"
             >
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Name"
-                aria-label="New profile name"
-                className="h-8 w-28 bg-card px-2 text-xs"
-                autoFocus
-              />
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!name.trim()}
-                className="h-8 px-2.5 text-xs"
-              >
-                Add
-              </Button>
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Cancel add profile"
-                onClick={() => {
-                  setAdding(false);
-                  setName("");
-                }}
-                className="h-8 w-8"
-              >
-                <X className="size-3.5" strokeWidth={1.6} />
-              </Button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="inline-flex h-8 shrink-0 items-center rounded-full border border-dashed border-primary-soft-border bg-card px-3 text-xs font-medium text-primary transition-colors hover:border-primary"
-            >
-              + Add
-            </button>
-          )}
-        </div>
+              <X className="size-3.5" strokeWidth={1.6} />
+            </Button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="inline-flex h-8 shrink-0 items-center rounded-full border-0 bg-transparent px-2.5 text-xs font-medium text-primary transition-colors hover:bg-card/70"
+          >
+            + Add
+          </button>
+        )}
       </div>
     </div>
   );

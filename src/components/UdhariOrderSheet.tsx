@@ -748,12 +748,13 @@ export function UdhariOrderSheet({
                     <button
                       key={chip}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => handleSelectCustomer(chip)}
                       className={cn(
-                        "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-2.5 sm:py-1",
+                        "inline-flex min-h-11 items-center rounded-full border border-transparent px-3 py-1.5 text-xs font-medium transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-2.5 sm:py-1",
                         active
-                          ? "border-primary bg-primary-soft text-primary"
-                          : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                          ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                          : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                       )}
                     >
                       {chip}
@@ -820,10 +821,10 @@ export function UdhariOrderSheet({
                     type="button"
                     onClick={() => handleSelectProduct(prod)}
                     className={cn(
-                      "relative flex min-h-[68px] flex-col items-start rounded-xl border px-3 py-3 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:rounded-lg sm:px-3 sm:py-2.5",
+                      "relative flex min-h-[68px] flex-col items-start rounded-lg border px-3 py-3 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-3 sm:py-2.5",
                       active
-                        ? "border-primary bg-primary-soft ring-1 ring-primary/20"
-                        : "border-border bg-card hover:border-input hover:bg-surface-warm"
+                        ? "border-primary bg-primary-soft/60"
+                        : "border-border/80 bg-surface-warm/60 hover:bg-surface-warm"
                     )}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
@@ -858,8 +859,8 @@ export function UdhariOrderSheet({
                 className={cn(
                   "col-span-2 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97]",
                   productId === "custom"
-                    ? "border-primary bg-primary-soft ring-1 ring-primary/20"
-                    : "border-border bg-card hover:border-input hover:bg-surface-warm"
+                    ? "border-primary bg-primary-soft/60"
+                    : "border-border/80 bg-surface-warm/60 hover:bg-surface-warm"
                 )}
               >
                 <span
@@ -1028,8 +1029,8 @@ export function UdhariOrderSheet({
                 className={cn(
                   "h-11 shrink-0 rounded-full border px-3 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-8 sm:px-2.5",
                   deliveryOpen
-                    ? "border-primary bg-primary-soft text-primary"
-                    : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                    ? "border-primary/40 bg-primary-soft text-primary"
+                    : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                 )}
               >
                 {deliveryOpen ? "− Delivery" : "+ Delivery"}

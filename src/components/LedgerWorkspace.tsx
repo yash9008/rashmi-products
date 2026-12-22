@@ -1400,7 +1400,7 @@ function QuickAddComposer({
         <button
           type="button"
           onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari/15"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-transparent bg-udhari-soft/85 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-udhari transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-udhari-soft active:scale-[0.97]"
         >
           <Plus className="size-3" strokeWidth={1.75} />
           <span>Udhari</span>
@@ -1445,10 +1445,10 @@ function QuickAddComposer({
           // Quiet by default: a quick pick is a shortcut, not a state. Only the
           // active chip speaks in the primary tint, so the chips never compete
           // with the `Cash | UPI` / `Shop | Direct` toggles beside them.
-          "inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-colors sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
+          "inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
           active
-            ? "border-primary bg-primary-soft text-primary"
-            : "border-border bg-card text-muted-foreground hover:bg-surface-warm hover:text-foreground"
+            ? "border-transparent bg-primary-soft font-medium text-primary"
+            : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
         )}
       >
         {chip}
@@ -1459,18 +1459,18 @@ function QuickAddComposer({
   if (!isSmUp) {
     return (
       <>
-        <div className="border-b border-border bg-surface-warm px-3.5 py-3">
+        <div className="border-b border-border/70 bg-surface-warm/70 px-4 py-3 dark:bg-background/35">
           <div className="flex flex-col gap-2.5">
             {/* Touch-first compound bar: 48px tall, 16px inputs so iOS never
                 zooms on focus, and a full-height Add target. */}
             <div className="relative">
               <div
                 className={cn(
-                  "flex h-12 items-stretch rounded-xl border bg-card transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15",
-                  amountError ? "border-destructive" : "border-input"
+                  "flex h-12 items-stretch rounded-lg border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)] transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25",
+                  amountError ? "border-destructive focus-within:border-destructive" : "border-border"
                 )}
               >
-                <div className="relative flex min-w-0 flex-1 items-center rounded-l-[11px]">
+                <div className="relative flex min-w-0 flex-1 items-center rounded-l-[7px]">
                   <input
                     ref={partyInputRef}
                     value={party}
@@ -1644,7 +1644,7 @@ function QuickAddComposer({
                 <button
                   type="button"
                   onClick={() => commit()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-r-[11px] bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-90"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-r-[7px] bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-90"
                 >
                   <Plus className="size-4" strokeWidth={1.9} />
                   <span>Add</span>
@@ -1701,7 +1701,7 @@ function QuickAddComposer({
                   "flex min-h-[52px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors",
                   itemsOpen || composerItems.length > 0 || party.trim()
                     ? "border-primary/35 bg-primary-soft/60 dark:bg-primary-soft/40"
-                    : "border-input bg-card"
+                    : "border-border/70 bg-card"
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2.5">
@@ -1789,7 +1789,7 @@ function QuickAddComposer({
                   onClick={() =>
                     onOpenUdhariDrawer(party.trim() || undefined)
                   }
-                  className="col-span-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-udhari/35 bg-udhari-soft px-2 text-[13px] font-medium text-udhari transition-colors hover:bg-udhari/15 min-[380px]:col-span-1"
+                  className="col-span-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-transparent bg-udhari-soft/85 px-2 text-[13px] font-medium text-udhari transition-colors hover:bg-udhari-soft min-[380px]:col-span-1"
                 >
                   <Plus className="size-4 shrink-0" strokeWidth={1.9} />
                   <span className="truncate">Udhari</span>
@@ -1855,17 +1855,17 @@ function QuickAddComposer({
 
   return (
     <>
-      <div className="border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
+      <div className="border-b border-border/70 bg-surface-warm/70 px-4 py-3 sm:px-5 dark:bg-background/35">
       <div className="@container flex flex-col gap-1.5">
         {/* ONE Unified Compound Entry Bar (Party | ₹ Amount | Zoho Blue Add) */}
         <div
           className={cn(
-            "relative flex h-10 items-stretch rounded-md border bg-card transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15",
-            amountError ? "border-destructive" : "border-input"
+            "relative flex h-10 items-stretch rounded-lg border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)] transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25",
+            amountError ? "border-destructive focus-within:border-destructive" : "border-border"
           )}
         >
           {/* Party / Label input */}
-          <div className="relative flex min-w-0 flex-1 items-center rounded-l-[6px]">
+          <div className="relative flex min-w-0 flex-1 items-center rounded-l-[7px]">
             <input
               ref={partyInputRef}
               value={party}
@@ -2026,7 +2026,7 @@ function QuickAddComposer({
           <button
             type="button"
             onClick={() => commit()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-r-[6px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-95 sm:px-3.5"
+            className="inline-flex shrink-0 items-center gap-1 rounded-r-[7px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-95 sm:px-3.5"
           >
             <Plus className="size-3.5" strokeWidth={1.75} />
             <span>Add</span>
@@ -2837,10 +2837,10 @@ export function LedgerWorkspace({
         <li
           key={entry.id}
           className={cn(
-            "group relative flex min-h-[48px] items-center justify-between gap-3 py-2.5 pr-4 text-sm transition-colors hover:bg-surface-warm sm:min-h-[44px] sm:py-2 sm:pr-5",
+            "group relative flex min-h-[48px] items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-surface-warm/80 sm:min-h-[44px] sm:px-5",
             nested
               ? "ml-4 border-l-2 border-border pl-8 sm:pl-14"
-              : "pl-4 sm:pl-5"
+              : ""
           )}
         >
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -2959,12 +2959,18 @@ export function LedgerWorkspace({
             amount — the count always stays visible and the band stays 52px. */}
         <div
           className={cn(
-            "h-[52px] items-center justify-between gap-3 border-t-2 border-b border-border bg-surface-warm px-4 sm:px-5",
-            isIncome ? "border-t-income" : "border-t-expense",
+            "h-[52px] items-center justify-between gap-3 border-b border-border/70 bg-surface-warm px-4 py-3 sm:px-5",
             hideHeaderOnMobile ? "hidden lg:flex" : "flex"
           )}
         >
-          <div className="flex min-w-0 items-baseline gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-2 shrink-0 rounded-full",
+                isIncome ? "bg-income" : "bg-expense"
+              )}
+            />
             <h2 className="text-[11px] font-semibold tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase">
               {columnHeading}
             </h2>
@@ -3062,7 +3068,7 @@ export function LedgerWorkspace({
                       type="button"
                       aria-expanded={isExpanded}
                       onClick={() => toggleExpandedGroup(groupKey)}
-                      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-warm focus-visible:bg-surface-warm focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none sm:min-h-[44px] sm:px-5"
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition-colors hover:bg-surface-warm/80 focus-visible:bg-surface-warm/80 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none sm:min-h-[44px] sm:px-5"
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <ChevronRight

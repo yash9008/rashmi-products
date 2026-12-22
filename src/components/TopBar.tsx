@@ -489,7 +489,7 @@ export function TopBar({
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchAriaLabel}
-                  className="h-8 bg-card pr-8 pl-8 text-[13px] placeholder:text-muted-foreground dark:border-border dark:bg-background/60 dark:focus-visible:border-primary/60"
+                  className="h-8 border-transparent bg-muted/65 pr-8 pl-8 text-[13px] placeholder:text-muted-foreground hover:bg-muted focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-primary/25"
                 />
                 {search && (
                   <button

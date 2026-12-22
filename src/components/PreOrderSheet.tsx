@@ -590,12 +590,13 @@ export function PreOrderSheet({
                   <button
                     key={preset}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setCampaign(preset)}
                     className={cn(
-                      "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-2.5 sm:py-1",
+                      "inline-flex min-h-11 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-2.5 sm:py-1",
                       active
-                        ? "border-primary bg-primary-soft text-primary"
-                        : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                        ? "border-transparent bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                        : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                     )}
                   >
                     {preset}
@@ -659,12 +660,13 @@ export function PreOrderSheet({
                 <button
                   key={slot}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setDeliverySlot(slot)}
                   className={cn(
                     "num-tabular inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-[11px] font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0",
                     active
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                      ? "border-transparent bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                      : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                   )}
                 >
                   {slot}
@@ -684,7 +686,7 @@ export function PreOrderSheet({
               </span>
             </div>
 
-            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+            <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
               {orderedProducts.map((product) => {
                 const entry = draft[product.id];
                 const unit =
@@ -711,7 +713,7 @@ export function PreOrderSheet({
                     className={cn(
                       "px-3 py-2.5 transition-colors",
                       isActive
-                        ? "bg-primary-soft/45 dark:bg-primary-soft/30"
+                        ? "bg-primary-soft/35 dark:bg-primary-soft/20"
                         : "bg-card"
                     )}
                   >
@@ -876,8 +878,8 @@ export function PreOrderSheet({
                 className={cn(
                   "h-10 shrink-0 rounded-full border px-3 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-8 sm:px-2.5",
                   deliveryOpen
-                    ? "border-primary bg-primary-soft text-primary"
-                    : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                    ? "border-primary/40 bg-primary-soft text-primary"
+                    : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                 )}
               >
                 {deliveryOpen ? "− Delivery" : "+ Delivery"}

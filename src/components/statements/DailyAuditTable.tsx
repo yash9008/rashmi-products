@@ -94,11 +94,11 @@ export const DailyAuditTable = React.forwardRef<
     <section
       ref={ref}
       className={cn(
-        "print-exact overflow-hidden rounded-lg border border-border bg-card print-reset",
+        "print-exact overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] print-reset",
         statement.activeDaysCount === 0 && "hidden print:block"
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-warm px-4 py-2.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-surface-warm px-5 py-3">
         <div className="flex items-baseline gap-2.5">
           <h2 className="metric-label">
             Daily Statement
@@ -150,11 +150,11 @@ export const DailyAuditTable = React.forwardRef<
 
       {sortedRows.length === 0 ? (
         statement.activeDaysCount === 0 ? (
-          <p className="px-4 py-4 text-center text-sm text-muted-foreground print:hidden">
+          <p className="px-5 py-4 text-center text-sm text-muted-foreground print:hidden">
             {`No recorded days in ${periodLabel} — switch to All (${statement.days.length}) to view calendar`}
           </p>
         ) : (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground print:hidden">
+          <p className="px-5 py-8 text-center text-sm text-muted-foreground print:hidden">
             {tableFilter === "exceptions"
               ? "No exception days in this period."
               : `No recorded activity in ${periodLabel}. Switch to "All" to inspect calendar dates.`}
@@ -163,7 +163,7 @@ export const DailyAuditTable = React.forwardRef<
       ) : (
         <>
           {screenRowsEmpty && (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground print:hidden">
+            <p className="px-5 py-8 text-center text-sm text-muted-foreground print:hidden">
               No exception days in this period.
             </p>
           )}
@@ -172,7 +172,7 @@ export const DailyAuditTable = React.forwardRef<
               the notice while the paper still carries every recorded row. */}
           <div
             className={cn(
-              "divide-y divide-border",
+              "divide-y divide-border/70",
               screenRowsEmpty ? "hidden" : "sm:hidden"
             )}
           >
@@ -189,7 +189,7 @@ export const DailyAuditTable = React.forwardRef<
                   type="button"
                   onClick={() => onAuditDate(day.date)}
                   className={cn(
-                    "flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-warm/70",
+                    "flex w-full flex-col gap-1.5 px-5 py-3 text-left transition-colors hover:bg-surface-warm/75",
                     !isRecorded && isFuture && "opacity-55",
                     hideOnScreen(day) && "hidden print:flex"
                   )}
@@ -285,7 +285,7 @@ export const DailyAuditTable = React.forwardRef<
               );
             })}
 
-            <div className="flex flex-col gap-1 bg-surface-warm px-4 py-3 text-xs">
+            <div className="flex flex-col gap-1 bg-surface-warm px-5 py-3 text-xs">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-semibold text-foreground">
                   {statement.mode === "monthly" ? "Month Total" : "Period Total"}
@@ -329,7 +329,7 @@ export const DailyAuditTable = React.forwardRef<
               screenRowsEmpty ? "hidden print:block" : "hidden sm:block"
             )}
           >
-            <Table>
+            <Table className="[@media_screen]:[&_td]:py-3 [@media_screen]:[&_th]:h-auto [@media_screen]:[&_th]:py-3">
               <TableHeader>
                 {scope === "all" ? (
                   <>
@@ -343,7 +343,7 @@ export const DailyAuditTable = React.forwardRef<
                               : "descending"
                             : "none"
                         }
-                        className="px-4 align-bottom text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
+                        className="px-5 align-bottom text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                       >
                         <button
                           type="button"
@@ -412,7 +412,7 @@ export const DailyAuditTable = React.forwardRef<
                       <TableHead className="border-l border-border bg-muted text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Opening
                       </TableHead>
-                      <TableHead className="bg-muted pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                      <TableHead className="bg-muted pr-5 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                         Closing
                       </TableHead>
                     </TableRow>
@@ -427,7 +427,7 @@ export const DailyAuditTable = React.forwardRef<
                             : "descending"
                           : "none"
                       }
-                      className="px-4 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
+                      className="px-5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                     >
                       <button
                         type="button"
@@ -485,7 +485,7 @@ export const DailyAuditTable = React.forwardRef<
                         )}
                       </button>
                     </TableHead>
-                    <TableHead className="pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                    <TableHead className="pr-5 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                       Closing
                     </TableHead>
                   </TableRow>
@@ -499,7 +499,7 @@ export const DailyAuditTable = React.forwardRef<
                             : "descending"
                           : "none"
                       }
-                      className="px-4 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
+                      className="px-5 text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
                     >
                       <button
                         type="button"
@@ -551,7 +551,7 @@ export const DailyAuditTable = React.forwardRef<
                         )}
                       </button>
                     </TableHead>
-                    <TableHead className="pr-4 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                    <TableHead className="pr-5 text-right text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                       Entries
                     </TableHead>
                   </TableRow>
@@ -563,7 +563,7 @@ export const DailyAuditTable = React.forwardRef<
                   const isRecorded = dayHasRecordedRow(day);
                   const isFuture = Boolean(todayISO) && day.date > todayISO;
                   const rowClass = cn(
-                    "cursor-pointer border-border text-[13px] hover:bg-primary-soft/50",
+                    "cursor-pointer border-border/70 text-[13px] hover:bg-surface-warm/75",
                     !isRecorded && isFuture && "opacity-55",
                     hideOnScreen(day) && "hidden print:table-row"
                   );
@@ -577,7 +577,7 @@ export const DailyAuditTable = React.forwardRef<
                         onClick={() => onAuditDate(day.date)}
                         className={rowClass}
                       >
-                        <TableCell className="px-4 font-medium text-body-ink">
+                        <TableCell className="px-5 font-medium text-body-ink">
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span>{formatDisplayDate(day.date)}</span>
                             {udhariBadge(day)}
@@ -630,7 +630,7 @@ export const DailyAuditTable = React.forwardRef<
                         </TableCell>
                         <TableCell
                           className={cn(
-                            "num-tabular pr-4 text-right font-semibold",
+                            "num-tabular pr-5 text-right font-semibold",
                             day.hasCashShortfall ? "text-expense" : "text-foreground"
                           )}
                         >
@@ -647,7 +647,7 @@ export const DailyAuditTable = React.forwardRef<
                         onClick={() => onAuditDate(day.date)}
                         className={rowClass}
                       >
-                        <TableCell className="px-4 font-medium text-body-ink">
+                        <TableCell className="px-5 font-medium text-body-ink">
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span>{formatDisplayDate(day.date)}</span>
                             {udhariBadge(day)}
@@ -683,7 +683,7 @@ export const DailyAuditTable = React.forwardRef<
                             ? "—"
                             : formatINR(day.upiNet, { signed: true })}
                         </TableCell>
-                        <TableCell className="num-tabular pr-4 text-right text-muted-foreground">
+                        <TableCell className="num-tabular pr-5 text-right text-muted-foreground">
                           {day.upiIncomeCount + day.upiExpenseCount}
                         </TableCell>
                       </TableRow>
@@ -696,7 +696,7 @@ export const DailyAuditTable = React.forwardRef<
                       onClick={() => onAuditDate(day.date)}
                       className={rowClass}
                     >
-                      <TableCell className="px-4 font-medium text-body-ink">
+                      <TableCell className="px-5 font-medium text-body-ink">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{formatDisplayDate(day.date)}</span>
                           {udhariBadge(day)}
@@ -779,7 +779,7 @@ export const DailyAuditTable = React.forwardRef<
                       </TableCell>
                       <TableCell
                         className={cn(
-                          "num-tabular bg-surface-warm/40 pr-4 text-right font-semibold",
+                          "num-tabular bg-surface-warm/40 pr-5 text-right font-semibold",
                           day.hasCashShortfall ? "text-expense" : "text-foreground"
                         )}
                       >
@@ -792,7 +792,7 @@ export const DailyAuditTable = React.forwardRef<
 
               <TableFooter className="border-t border-border bg-surface-warm font-semibold">
                 <TableRow className="text-[13px] hover:bg-surface-warm">
-                  <TableCell className="px-4 text-foreground">
+                  <TableCell className="px-5 text-foreground">
                     {statement.mode === "monthly" ? "Month Total" : "Period Total"}
                   </TableCell>
                   {scope === "all" && (
@@ -818,7 +818,7 @@ export const DailyAuditTable = React.forwardRef<
                       </TableCell>
                       <TableCell
                         className={cn(
-                          "num-tabular pr-4 text-right",
+                          "num-tabular pr-5 text-right",
                           statement.hasCashShortfall ? "text-expense" : "text-foreground"
                         )}
                       >
@@ -866,7 +866,7 @@ export const DailyAuditTable = React.forwardRef<
                       </TableCell>
                       <TableCell
                         className={cn(
-                          "num-tabular pr-4 text-right",
+                          "num-tabular pr-5 text-right",
                           statement.hasCashShortfall ? "text-expense" : "text-foreground"
                         )}
                       >
@@ -893,7 +893,7 @@ export const DailyAuditTable = React.forwardRef<
                       >
                         {formatINR(statement.upiNet, { signed: true })}
                       </TableCell>
-                      <TableCell className="num-tabular pr-4 text-right text-muted-foreground">
+                      <TableCell className="num-tabular pr-5 text-right text-muted-foreground">
                         {statement.days.reduce(
                           (sum, day) =>
                             sum + day.upiIncomeCount + day.upiExpenseCount,
