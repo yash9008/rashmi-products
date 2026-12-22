@@ -25,9 +25,9 @@ export function ProductSalesCard({ breakdown }: ProductSalesCardProps) {
   return (
     <section
       aria-label="Products sold"
-      className="overflow-hidden rounded-lg border border-border bg-card print-exact print-reset print-avoid-break"
+      className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] print-exact print-reset print-avoid-break"
     >
-      <div className="flex items-start justify-between gap-3 border-b border-border bg-surface-warm px-4 py-2.5 sm:items-center sm:px-5">
+      <div className="flex items-start justify-between gap-3 border-b border-border/70 bg-surface-warm px-4 py-3 sm:items-center sm:px-5">
         <div className="flex min-w-0 flex-col gap-0.5">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 className="metric-label">Products Sold</h2>
@@ -51,7 +51,7 @@ export function ProductSalesCard({ breakdown }: ProductSalesCardProps) {
         </div>
       </div>
 
-      <ul className="divide-y divide-border">
+      <ul className="divide-y divide-border/70">
         {breakdown.rows.map((row) => {
           const showSplit =
             row.cashUpiRevenue > 0 && row.udhariRevenue > 0;
@@ -69,7 +69,7 @@ export function ProductSalesCard({ breakdown }: ProductSalesCardProps) {
           return (
             <li
               key={row.productKey}
-              className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
+              className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5"
             >
               <div className="flex min-w-0 items-start justify-between gap-3 sm:contents">
                 <div className="flex min-w-0 flex-col gap-1 lg:w-[200px] lg:shrink-0">
@@ -132,7 +132,7 @@ export function ProductSalesCard({ breakdown }: ProductSalesCardProps) {
       </ul>
 
       {breakdown.untrackedSalesAmount > 0 && (
-        <div className="border-t border-border bg-surface-warm/50 px-4 py-2 text-[11px] text-muted-foreground sm:px-5">
+        <div className="border-t border-border/70 bg-surface-warm/50 px-4 py-2.5 text-[11px] text-muted-foreground sm:px-5">
           Product details recorded on{" "}
           <span className="num-tabular font-medium text-body-ink">
             {breakdown.coveragePercent ?? 0}%

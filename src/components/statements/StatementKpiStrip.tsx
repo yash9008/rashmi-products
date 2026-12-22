@@ -204,9 +204,9 @@ export function StatementKpiStrip({
       aria-label="Statement highlights"
       className="print-exact print-avoid-break"
     >
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.4fr_1fr] print:grid-cols-[1.4fr_1fr] print:gap-4">
-        {/* Card 1 — plain ledger equation (Monthly Account) */}
-        <div className="metric-card relative overflow-hidden px-4 py-4 sm:px-5 print-exact print-reset">
+      <div className="grid grid-cols-1 divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:grid-cols-[1.45fr_1fr] lg:divide-x lg:divide-y-0 print:grid-cols-[1.4fr_1fr] print:divide-x print:divide-y-0 print:divide-border print:border-border print:shadow-none print-reset print-exact">
+        {/* Column 1 — plain ledger equation (Monthly Account) */}
+        <div className="relative overflow-hidden p-5 sm:p-6 print:px-5 print:py-4">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <div className="flex items-baseline gap-2">
               <h2 className="text-[14px] font-semibold tracking-tight text-foreground sm:text-[15px]">
@@ -223,7 +223,7 @@ export function StatementKpiStrip({
 
           {isAllScope ? (
             <>
-              <div className="mt-3.5 flex flex-col gap-3.5">
+              <div className="mt-4 flex flex-col gap-4">
                 <AccountRow
                   label="Total Sales"
                   cue="एकूण जमा"
@@ -251,7 +251,7 @@ export function StatementKpiStrip({
                 />
               </div>
 
-              <div className="mt-3.5 border-t border-border pt-3.5">
+              <div className="mt-4 border-t border-border/70 pt-4">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                   <span className="flex flex-wrap items-baseline gap-x-2 text-[14px] leading-5 font-semibold text-foreground">
                     <span>Monthly Profit</span>
@@ -266,13 +266,13 @@ export function StatementKpiStrip({
                     />
                   )}
                 </div>
-                <div className="mt-1.5">
+                <div className="mt-2">
                   <CurrencyAmount
                     value={earnedProfit}
                     signed
                     variant="hero"
                     className={cn(
-                      "text-[28px] leading-none font-semibold tracking-[-0.025em] sm:text-[32px] print:text-[22px]",
+                      "text-[32px] leading-none font-semibold tracking-[-0.025em] sm:text-[34px] print:text-[22px]",
                       earnedProfit > 0
                         ? "text-income"
                         : earnedProfit < 0
@@ -283,7 +283,7 @@ export function StatementKpiStrip({
                 </div>
 
                 {showReceivedProfit && (
-                  <div className="mt-3 flex items-center justify-between gap-3 rounded-md bg-surface-warm px-3 py-2.5">
+                  <div className="mt-3.5 flex items-center justify-between gap-3 rounded-lg bg-surface-warm px-3.5 py-2.5">
                     <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] font-medium text-foreground">
                         <span>Received Profit</span>
@@ -313,7 +313,7 @@ export function StatementKpiStrip({
             </>
           ) : scope === "cash" ? (
             <>
-              <div className="mt-3.5 flex flex-col gap-3.5">
+              <div className="mt-4 flex flex-col gap-4">
                 <AccountRow
                   label="Cash In"
                   cue="रोख जमा"
@@ -328,7 +328,7 @@ export function StatementKpiStrip({
                   tone={statement.cashExpenses > 0 ? "expense" : "neutral"}
                 />
               </div>
-              <div className="mt-3.5 border-t border-border pt-3.5">
+              <div className="mt-4 border-t border-border/70 pt-4">
                 <AccountRow
                   label="Cash Net"
                   cue="रोख निव्वळ"
@@ -341,7 +341,7 @@ export function StatementKpiStrip({
             </>
           ) : (
             <>
-              <div className="mt-3.5 flex flex-col gap-3.5">
+              <div className="mt-4 flex flex-col gap-4">
                 <AccountRow
                   label="UPI In"
                   cue="UPI जमा"
@@ -356,7 +356,7 @@ export function StatementKpiStrip({
                   tone={statement.upiExpenses > 0 ? "expense" : "neutral"}
                 />
               </div>
-              <div className="mt-3.5 border-t border-border pt-3.5">
+              <div className="mt-4 border-t border-border/70 pt-4">
                 <AccountRow
                   label="UPI Net"
                   cue="UPI निव्वळ"
@@ -370,7 +370,7 @@ export function StatementKpiStrip({
           )}
 
           {scoped.activeDays > 0 && (
-            <p className="num-tabular mt-3.5 border-t border-border pt-2.5 text-xs leading-5 text-muted-foreground">
+            <p className="num-tabular mt-4 border-t border-border/70 pt-3 text-xs leading-5 text-muted-foreground">
               {scoped.activeDays} active{" "}
               {scoped.activeDays === 1 ? "day" : "days"} · Avg{" "}
               {formatINR(Math.round(avgPerActiveDay))}/day
@@ -378,9 +378,9 @@ export function StatementKpiStrip({
           )}
         </div>
 
-        {/* Card 2 — Cash in Box + Pending Udhari */}
-        <div className="metric-card relative overflow-hidden border-t-[3px] border-t-primary print-exact print-reset">
-          <div className="px-4 py-4 sm:px-5">
+        {/* Column 2 — Cash in Box + Pending Udhari */}
+        <div className="relative flex flex-col overflow-hidden bg-surface-warm/65 dark:bg-surface-warm/40 print:bg-surface-warm/65">
+          <div className="p-5 sm:p-6 print:px-5 print:py-4">
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-[14px] font-semibold tracking-tight text-foreground sm:text-[15px]">
                 Cash in Box
@@ -389,12 +389,12 @@ export function StatementKpiStrip({
                 रोख शिल्लक
               </span>
             </div>
-            <div className="mt-1.5">
+            <div className="mt-2">
               <CurrencyAmount
                 value={boxClosingCash}
                 variant="hero"
                 className={cn(
-                  "text-[28px] leading-none font-semibold tracking-[-0.025em] sm:text-[32px] print:text-[22px]",
+                  "text-[32px] leading-none font-semibold tracking-[-0.025em] sm:text-[34px] print:text-[22px]",
                   isBoxShortfall ? "text-expense" : "text-foreground"
                 )}
               />
@@ -427,12 +427,12 @@ export function StatementKpiStrip({
             )}
           </div>
 
-          <div className="border-t border-border px-1.5 py-1.5 sm:px-2.5">
+          <div className="mt-auto border-t border-border/70 print:border-border">
             {statement.totalOutstandingUdhari > 0 ? (
               <button
                 type="button"
                 onClick={onOpenUdhari}
-                className="group flex min-h-[48px] w-full items-center justify-between gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-surface-warm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                className="group flex min-h-[52px] w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-surface-warm focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:px-6 print:px-5 print:py-2"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="flex flex-wrap items-baseline gap-x-1.5 text-[14px] font-medium text-foreground">
@@ -455,7 +455,7 @@ export function StatementKpiStrip({
                 </span>
               </button>
             ) : (
-              <div className="flex min-h-[48px] w-full items-center justify-between gap-3 px-2 py-2">
+              <div className="flex min-h-[52px] w-full items-center justify-between gap-3 px-5 py-3 sm:px-6 print:px-5 print:py-2">
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[14px] font-medium text-foreground">
                   <span>Pending Udhari</span>
                   <span className="marathi-cue text-[13px] font-normal text-muted-foreground">

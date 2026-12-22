@@ -367,7 +367,7 @@ export function MonthlyStatementView({
   );
 
   return (
-    <div className="flex flex-col gap-4 bg-background px-4 pt-3 pb-24 sm:px-6 sm:pt-4 sm:pb-6 print:bg-white print:px-0 print:py-0">
+    <div className="flex flex-col gap-5 bg-background px-4 pt-3 pb-24 sm:px-6 sm:pt-5 sm:pb-6 print:bg-white print:px-0 print:py-0">
       {/* Print-Only A4 Letterhead — always present so a print always yields the
           full statement. */}
       <div className="hidden border-b border-border pb-3 print:block">
@@ -455,7 +455,7 @@ export function MonthlyStatementView({
 
       {/* Conditional attention strip */}
       {showAttentionStrip && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-udhari/30 bg-udhari-soft px-4 py-2.5">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-xl border border-udhari/30 bg-udhari-soft px-4 py-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <AlertCircle
@@ -492,7 +492,7 @@ export function MonthlyStatementView({
         <>
           <section
             aria-label="Empty period"
-            className="print-exact overflow-hidden rounded-lg border border-border bg-card print-reset"
+            className="print-exact overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] print-reset"
           >
             <div className="flex flex-col items-center justify-center gap-1.5 px-5 py-5 text-center">
               <span className="text-sm font-medium text-foreground">
@@ -567,7 +567,7 @@ export function MonthlyStatementView({
             onClick={() => setDetailsOpen((prev) => !prev)}
             aria-expanded={detailsOpen}
             aria-controls="statement-detailed-analysis"
-            className="no-print flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-surface-warm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="no-print flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-3.5 text-left shadow-[0_1px_2px_rgba(22,22,20,0.035)] transition-[background-color,scale] duration-150 active:scale-[0.995] hover:bg-surface-warm/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-sm font-semibold tracking-tight text-foreground">

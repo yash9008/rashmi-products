@@ -85,18 +85,6 @@ const ACTIVE_STATUS_STEPS: ReadonlyArray<{
   { id: "ready", label: "Ready" },
 ];
 
-function MetricAccent({ tone }: { tone: "primary" }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "pointer-events-none absolute top-px bottom-px left-px w-[3px] rounded-full",
-        tone === "primary" && "bg-primary"
-      )}
-    />
-  );
-}
-
 function resolveOrderChannel(
   order: PreOrder,
   store: LedgerStore,
@@ -343,7 +331,7 @@ function KitchenPrepTile({
   marathiName?: string;
 }) {
   return (
-    <div className="rounded-lg border border-border bg-surface-warm px-3 py-2.5">
+    <div className="rounded-lg border border-border/70 bg-surface-warm/75 px-3 py-2.5 transition-colors hover:bg-surface-warm dark:bg-surface-warm/40 dark:hover:bg-surface-warm/60">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-xs font-medium text-foreground">
@@ -355,7 +343,7 @@ function KitchenPrepTile({
             </p>
           )}
         </div>
-        <span className="num-tabular shrink-0 rounded-full border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+        <span className="num-tabular shrink-0 rounded-full bg-card/80 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
           {item.orderCount} ord
         </span>
       </div>
@@ -710,16 +698,15 @@ export function PreOrdersView({
           </span>
         </div>
 
-        {/* 4-card KPI strip */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-[1.35fr_1fr_1fr_1.15fr]">
-          <div className="metric-card relative col-span-2 overflow-hidden px-4 py-3.5 lg:col-span-1">
-            <MetricAccent tone="primary" />
+        {/* Unified 4-column hairline KPI bar */}
+        <div className="mt-4 grid grid-cols-2 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] lg:grid-cols-[1.25fr_1fr_1fr_1fr] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+          <div className="col-span-2 min-w-0 border-b border-border/70 bg-surface-warm/65 px-4 py-3.5 sm:px-5 sm:py-4 lg:col-span-1 lg:border-r lg:border-b-0 dark:bg-surface-warm/40">
             <span className="metric-label">Total Booked</span>
             <div className="mt-1.5">
               <CurrencyAmount
                 value={kpis.totalBooked}
                 variant="hero"
-                className="text-[28px] leading-none font-semibold tracking-[-0.025em] text-foreground"
+                className="text-[26px] leading-none font-semibold tracking-[-0.025em] text-foreground sm:text-[28px]"
               />
             </div>
             <span className="num-tabular mt-2 block text-[11px] text-muted-foreground">
@@ -728,14 +715,13 @@ export function PreOrdersView({
             </span>
           </div>
 
-          <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
-            <MetricAccent tone="primary" />
+          <div className="min-w-0 border-r border-b border-border/70 px-4 py-3.5 sm:px-5 sm:py-4 lg:border-b-0">
             <span className="metric-label">Advance &amp; Collected (जमा)</span>
             <div className="mt-1.5">
               <CurrencyAmount
                 value={kpis.totalCollected}
                 className={cn(
-                  "text-[20px] leading-none font-semibold tracking-[-0.02em] sm:text-[22px]",
+                  "text-[22px] leading-none font-semibold tracking-[-0.02em]",
                   kpis.totalCollected > 0
                     ? "text-income"
                     : "text-muted-foreground"
@@ -747,14 +733,13 @@ export function PreOrdersView({
             </span>
           </div>
 
-          <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
-            <MetricAccent tone="primary" />
+          <div className="min-w-0 border-b border-border/70 px-4 py-3.5 sm:px-5 sm:py-4 lg:border-r lg:border-b-0">
             <span className="metric-label">Balance on Delivery</span>
             <div className="mt-1.5">
               <CurrencyAmount
                 value={kpis.totalBalanceDue}
                 className={cn(
-                  "text-[20px] leading-none font-semibold tracking-[-0.02em] sm:text-[22px]",
+                  "text-[22px] leading-none font-semibold tracking-[-0.02em]",
                   kpis.totalBalanceDue > 0
                     ? "text-udhari"
                     : "text-muted-foreground"
@@ -767,15 +752,14 @@ export function PreOrdersView({
             </span>
           </div>
 
-          <div className="metric-card relative overflow-hidden px-3.5 py-3 sm:px-4 sm:py-3.5">
-            <MetricAccent tone="primary" />
+          <div className="col-span-2 min-w-0 px-4 py-3.5 sm:px-5 sm:py-4 lg:col-span-1">
             <span className="metric-label">Kitchen Target</span>
-            <div className="num-tabular mt-1.5 text-[20px] leading-none font-semibold tracking-[-0.02em] text-foreground sm:text-[22px]">
+            <div className="num-tabular mt-1.5 text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground">
               {topPrep
                 ? `${topPrep.totalQty} ${formatUnitLabel(topPrep.unit)}`
                 : "—"}
             </div>
-            <span className="mt-2 block truncate text-[11px] text-muted-foreground">
+            <span className="mt-2 block text-[11px] text-muted-foreground">
               {topPrep
                 ? `${topPrep.productName} · ${slotCount} ${
                     slotCount === 1 ? "slot" : "slots"
@@ -785,8 +769,8 @@ export function PreOrdersView({
           </div>
         </div>
 
-        {/* Campaign & status filter bar */}
-        <div className="mt-4 flex flex-col gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5 sm:px-3.5">
+        {/* De-boxed campaign & status filter bar */}
+        <div className="mt-4 flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
               Campaign
@@ -802,10 +786,10 @@ export function PreOrdersView({
                   onClick={() => setCampaignFilter(campaign)}
                   aria-pressed={active}
                   className={cn(
-                    "inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                    "inline-flex min-h-11 items-center rounded-full border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
                     active
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                      ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                      : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                   )}
                 >
                   {label}
@@ -861,7 +845,7 @@ export function PreOrdersView({
                 placeholder="Search customer, item, slot..."
                 aria-label="Search pre-orders"
                 readOnly={!onSearchChange}
-                className="h-9 bg-card pr-2.5 pl-8 text-base sm:h-8 sm:text-xs"
+                className="h-9 border-transparent bg-muted/65 pr-2.5 pl-8 text-base hover:bg-muted focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-primary/25 sm:h-8 sm:text-xs"
               />
             </div>
           </div>
@@ -897,9 +881,9 @@ export function PreOrdersView({
           {/* Kitchen Prep Target card */}
           <section
             aria-label="Kitchen prep target"
-            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
+            className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface-warm/65 px-5 py-4 dark:bg-surface-warm/40">
               <div className="flex flex-wrap items-baseline gap-2">
                 <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
                   Kitchen Prep Target
@@ -920,16 +904,16 @@ export function PreOrdersView({
               </Button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 px-5 py-2.5">
               <button
                 type="button"
                 onClick={() => setPrepDateFilter("all")}
                 aria-pressed={prepDateFilter === "all"}
                 className={cn(
-                  "inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                  "inline-flex min-h-11 items-center gap-1.5 rounded-full border border-transparent px-3 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
                   prepDateFilter === "all"
-                    ? "border-primary bg-primary-soft text-primary"
-                    : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                    ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                    : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                 )}
               >
                 All Upcoming
@@ -943,14 +927,21 @@ export function PreOrdersView({
                     onClick={() => setPrepDateFilter(tab.date)}
                     aria-pressed={active}
                     className={cn(
-                      "num-tabular inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                      "num-tabular inline-flex min-h-11 items-center gap-1.5 rounded-full border border-transparent px-3 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
                       active
-                        ? "border-primary bg-primary-soft text-primary"
-                        : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
+                        ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                        : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                     )}
                   >
                     <span>{formatPreOrderDateLabel(tab.date)}</span>
-                    <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[10px]",
+                        active
+                          ? "bg-primary-foreground/15 text-primary-foreground"
+                          : "bg-card/80 text-muted-foreground"
+                      )}
+                    >
                       {tab.count}
                     </span>
                   </button>
@@ -958,7 +949,7 @@ export function PreOrdersView({
               })}
             </div>
 
-            <div className="p-3.5 sm:p-4">
+            <div className="p-4 sm:p-5">
               {prepItems.length === 0 ? (
                 <p className="py-5 text-center text-xs text-muted-foreground">
                   No active prep items for this date and campaign.
@@ -980,9 +971,9 @@ export function PreOrdersView({
           {/* Delivery & Collection Queue card */}
           <section
             aria-label="Delivery and collection queue"
-            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
+            className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface-warm/65 px-5 py-4 dark:bg-surface-warm/40">
               <div>
                 <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">
                   Delivery &amp; Collection Queue
@@ -1009,7 +1000,7 @@ export function PreOrdersView({
                 <div className="hidden overflow-x-auto md:block">
                   <Table>
                     <TableHeader>
-                      <TableRow className="border-b border-border bg-surface-warm hover:bg-surface-warm">
+                      <TableRow className="border-b border-border/70 bg-surface-warm/60 hover:bg-surface-warm/60 dark:bg-surface-warm/25">
                         <TableHead className="metric-label h-9 w-[112px] pl-4">
                           Delivery
                         </TableHead>
@@ -1045,12 +1036,12 @@ export function PreOrdersView({
                           <TableRow
                             key={order.id}
                             className={cn(
-                              "border-b border-border text-[13px] hover:bg-surface-warm",
+                              "border-b border-border/70 text-[13px] last:border-b-0 hover:bg-surface-warm/60",
                               order.status === "cancelled" &&
                                 "opacity-65"
                             )}
                           >
-                            <TableCell className="py-3 pl-4 align-top">
+                            <TableCell className="py-3.5 pl-4 align-top">
                               <div className="num-tabular text-xs font-medium text-foreground">
                                 {formatPreOrderDateLabel(order.deliveryDate)}
                               </div>
@@ -1063,7 +1054,7 @@ export function PreOrdersView({
                                 </div>
                               )}
                             </TableCell>
-                            <TableCell className="py-3 align-top whitespace-normal">
+                            <TableCell className="py-3.5 align-top whitespace-normal">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-[13px] font-medium text-foreground">
                                   {order.customer}
@@ -1091,7 +1082,7 @@ export function PreOrdersView({
                                 </div>
                               )}
                             </TableCell>
-                            <TableCell className="py-3 align-top whitespace-normal">
+                            <TableCell className="py-3.5 align-top whitespace-normal">
                               <div className="text-[12px] leading-5 text-body-ink">
                                 {formatSaleLineItemSummary(order.items) ||
                                   "No items"}
@@ -1103,7 +1094,7 @@ export function PreOrdersView({
                                   </div>
                                 )}
                             </TableCell>
-                            <TableCell className="py-3 text-right align-top">
+                            <TableCell className="py-3.5 text-right align-top">
                               <CurrencyAmount
                                 value={order.totalAmount}
                                 className="text-[13px] font-semibold text-foreground"
@@ -1115,7 +1106,7 @@ export function PreOrdersView({
                                 </span>
                               </div>
                             </TableCell>
-                            <TableCell className="py-3 text-right align-top">
+                            <TableCell className="py-3.5 text-right align-top">
                               {order.status === "cancelled" ? (
                                 <span className="text-[11px] text-muted-foreground">
                                   —
@@ -1145,7 +1136,7 @@ export function PreOrdersView({
                                 />
                               )}
                             </TableCell>
-                            <TableCell className="py-3 pr-4 text-right align-top">
+                            <TableCell className="py-3.5 pr-4 text-right align-top">
                               {renderActions(order, false)}
                             </TableCell>
                           </TableRow>
@@ -1156,7 +1147,7 @@ export function PreOrdersView({
                 </div>
 
                 {/* Mobile stacked cards (< md — zero clipping) */}
-                <div className="divide-y divide-border md:hidden">
+                <div className="divide-y divide-border/70 md:hidden">
                   {queue.map((order) => {
                     const balance = computePreOrderBalance(order);
                     const channel = resolveOrderChannel(
