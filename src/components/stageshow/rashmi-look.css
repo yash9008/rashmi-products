@@ -1,0 +1,174 @@
+@import "./kit/stageshow.css";
+
+/*
+ * Rashmi Products look for Stageshow.
+ * Maps DESIGN.md / globals.css tokens onto the kit's --ss-* surface,
+ * ink, accent, status, radius and density tokens so every demo reads
+ * as the Zoho Books–inspired daily cash tally ledger in both themes.
+ */
+
+.look-rashmi .ss-stage {
+  /* Surfaces: cool slate workspace, white sheets, warm header bands */
+  --ss-canvas: #f4f6f9;
+  --ss-surface: #ffffff;
+  --ss-chrome: #ffffff;
+  --ss-well: #f4f6f9;
+  --ss-raised: #ffffff;
+
+  /* Product-specific surfaces used by the demos */
+  --rashmi-sidebar: #1e2430;
+  --rashmi-sidebar-fg: #cbd5e1;
+  --rashmi-sidebar-muted: #94a3b8;
+  --rashmi-sidebar-accent: #2a3346;
+  --rashmi-surface-warm: #f8fafc;
+  --rashmi-accent-ink: #ffffff;
+
+  /* Placeholder ink, lightest to darkest (cool slate) */
+  --ss-ink-1: rgba(15, 23, 42, 0.035);
+  --ss-ink-2: rgba(15, 23, 42, 0.055);
+  --ss-ink-3: rgba(15, 23, 42, 0.08);
+  --ss-ink-4: rgba(15, 23, 42, 0.1);
+  --ss-ink-5: rgba(15, 23, 42, 0.15);
+  --ss-fill: #f1f5f9;
+
+  /* Lines and text */
+  --ss-line: #e2e8f0;
+  --ss-line-faint: #eef2f6;
+  --ss-text: #475569;
+  --ss-text-strong: #0f172a;
+  --ss-text-faint: #64748b;
+  --ss-icon: #475569;
+  --ss-icon-faint: #94a3b8;
+
+  /* One accent: Zoho Blue */
+  --ss-accent: #2563eb;
+  --ss-accent-soft: #eff6ff;
+  --ss-accent-text: #1d4ed8;
+  --ss-accent-2: #2563eb;
+
+  /* Semantic status: income green, udhari amber, expense red */
+  --ss-success: #047857;
+  --ss-success-soft: #ecfdf5;
+  --ss-success-text: #047857;
+  --ss-warning: #b45309;
+  --ss-warning-soft: #fffbeb;
+  --ss-warning-text: #b45309;
+  --ss-danger: #b91c1c;
+  --ss-danger-soft: #fef2f2;
+  --ss-danger-text: #b91c1c;
+
+  /* Elevation: hairline ring and restrained, cool fall */
+  --ss-shadow-window: 0 0 0 1px #e2e8f0, 0 1px 2px rgba(15, 23, 42, 0.04);
+  --ss-shadow-hero:
+    0 0 0 1px #e2e8f0,
+    0 24px 48px -24px rgba(15, 23, 42, 0.22),
+    0 8px 20px -14px rgba(15, 23, 42, 0.16);
+  --ss-shadow-satellite:
+    0 0 0 1px #e2e8f0,
+    0 14px 28px -14px rgba(15, 23, 42, 0.24),
+    0 3px 8px -4px rgba(15, 23, 42, 0.1);
+  --ss-shadow-ground:
+    0 0 0 1px #e2e8f0,
+    0 20px 40px -28px rgba(15, 23, 42, 0.18);
+  --ss-shadow-float:
+    0 0 0 1px #e2e8f0,
+    0 8px 20px -10px rgba(15, 23, 42, 0.18);
+  --ss-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --ss-shadow-lift:
+    0 0 0 1px #e2e8f0,
+    0 12px 24px -12px rgba(15, 23, 42, 0.22);
+
+  /* Concentric integer radii: 6 / 8 / 12 */
+  --ss-radius-sm: 6px;
+  --ss-radius-md: 8px;
+  --ss-radius-lg: 12px;
+  --ss-radius-window: 12px;
+  --ss-radius-pill: 999px;
+
+  /* Density */
+  --ss-control: 34px;
+  --ss-row: 30px;
+
+  /* Type: Inter with tabular numerals + Noto Sans Devanagari harmony */
+  --ss-font:
+    var(--font-inter), "Inter", var(--font-devanagari),
+    "Noto Sans Devanagari", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --ss-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  background: transparent;
+  font-feature-settings:
+    "cv02", "cv03", "cv04", "cv11", "tnum";
+}
+
+.look-rashmi .ss-stage[data-theme="dark"] {
+  --ss-canvas: #0f141d;
+  --ss-surface: #161d29;
+  --ss-chrome: #1c2536;
+  --ss-well: #0f141d;
+  --ss-raised: #1c2536;
+
+  --rashmi-sidebar: #0b1018;
+  --rashmi-sidebar-fg: #cbd5e1;
+  --rashmi-sidebar-muted: #94a3b8;
+  --rashmi-sidebar-accent: #1e293b;
+  --rashmi-surface-warm: #1c2536;
+  --rashmi-accent-ink: #0b1220;
+
+  --ss-ink-1: rgba(255, 255, 255, 0.045);
+  --ss-ink-2: rgba(255, 255, 255, 0.07);
+  --ss-ink-3: rgba(255, 255, 255, 0.1);
+  --ss-ink-4: rgba(255, 255, 255, 0.12);
+  --ss-ink-5: rgba(255, 255, 255, 0.2);
+  --ss-fill: #1e293b;
+
+  --ss-line: #263244;
+  --ss-line-faint: #1e293b;
+  --ss-text: #94a3b8;
+  --ss-text-strong: #f1f5f9;
+  --ss-text-faint: #64748b;
+  --ss-icon: #94a3b8;
+  --ss-icon-faint: #475569;
+
+  --ss-accent: #60a5fa;
+  --ss-accent-soft: #122044;
+  --ss-accent-text: #93c5fd;
+  --ss-accent-2: #60a5fa;
+
+  --ss-success: #34d399;
+  --ss-success-soft: #0d2e26;
+  --ss-success-text: #34d399;
+  --ss-warning: #fbbf24;
+  --ss-warning-soft: #352711;
+  --ss-warning-text: #fbbf24;
+  --ss-danger: #f87171;
+  --ss-danger-soft: #3b181e;
+  --ss-danger-text: #f87171;
+
+  --ss-shadow-window: 0 0 0 1px #263244, 0 1px 2px rgba(0, 0, 0, 0.3);
+  --ss-shadow-hero: 0 0 0 1px #263244, 0 24px 48px -24px rgba(0, 0, 0, 0.7);
+  --ss-shadow-satellite:
+    0 0 0 1px #2b3a4f,
+    0 14px 28px -14px rgba(0, 0, 0, 0.65);
+  --ss-shadow-ground:
+    0 0 0 1px #263244,
+    0 20px 40px -28px rgba(0, 0, 0, 0.6);
+  --ss-shadow-float:
+    0 0 0 1px #2b3a4f,
+    0 8px 20px -10px rgba(0, 0, 0, 0.55);
+  --ss-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --ss-shadow-lift:
+    0 0 0 1px #2b3a4f,
+    0 12px 24px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Dark primary fill carries dark ink on the lighter #60A5FA shade */
+.look-rashmi .ss-stage[data-theme="dark"] .ss-button[data-variant="primary"] {
+  color: var(--rashmi-accent-ink);
+}
+
+.look-rashmi .ss-stage[data-theme="dark"]
+  .ss-button[data-variant="primary"][data-hover] {
+  background: color-mix(in srgb, var(--ss-accent), #000 8%);
+}

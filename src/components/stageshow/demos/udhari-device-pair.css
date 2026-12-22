@@ -1,0 +1,277 @@
+/* UdhariDevicePairDemo — desktop Udhari Khata statement + iPhone notification. */
+
+.udp .ss-stage {
+  overflow: hidden;
+}
+
+.udp-window {
+  position: absolute;
+  left: 24px;
+  top: 24px;
+  width: 520px;
+  height: 430px;
+  background: var(--ss-surface);
+  border-radius: var(--ss-radius-window);
+  box-shadow: var(--ss-shadow-hero);
+}
+
+.udp-window .ss-window__side {
+  background: var(--rashmi-sidebar);
+  border-right-color: rgba(255, 255, 255, 0.07);
+}
+
+.udp-side {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  padding: 6px 8px 12px;
+}
+
+.udp-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 12px;
+}
+
+.udp-brand-logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.udp-brand-name {
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.udp-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.udp-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 7px;
+  border-radius: 7px;
+  color: var(--rashmi-sidebar-fg);
+  font-size: 10.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.udp-nav-item[data-active] {
+  background: var(--ss-accent);
+  color: var(--rashmi-accent-ink);
+  font-weight: 500;
+}
+
+.udp-nav-icon {
+  flex: none;
+}
+
+.udp-window .ss-window__main {
+  background: var(--ss-canvas);
+}
+
+.udp-window .ss-window__main > .ss-window__bar {
+  padding: 0 16px;
+  background: var(--ss-chrome);
+  border-bottom: 1px solid var(--ss-line);
+}
+
+.udp-window .ss-window__heading {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ss-text-strong);
+}
+
+.udp-window .ss-window__body {
+  display: flex;
+  min-height: 0;
+}
+
+.udp-main {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 16px 0;
+}
+
+/* Keep the statement's focal block clear of the phone straddling the right edge */
+.udp-content {
+  width: 252px;
+}
+
+.udp-customer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 26px;
+}
+
+.udp-customer-who {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.udp-avatar {
+  flex: none;
+  font-weight: 600;
+}
+
+.udp-customer-name {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ss-text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.udp-balance {
+  margin-top: 12px;
+}
+
+.udp-balance-label {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ss-text-faint);
+}
+
+.udp-balance-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  margin-top: 1px;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: var(--ss-warning-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.udp-rupee {
+  font-size: 0.68em;
+  font-weight: 500;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.udp-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+.udp-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.udp-actions .ss-button {
+  --ss-button-height: 28px;
+  --ss-button-pad: 10px;
+  --ss-button-pad-icon: 8px;
+  --ss-button-icon: 12px;
+  --ss-button-gap: 5px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 11.5px;
+}
+
+.udp-rows {
+  margin-top: 16px;
+  border-top: 1px solid var(--ss-line);
+  padding-bottom: 20px;
+}
+
+.udp-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 32px;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--ss-line-faint);
+}
+
+.udp-row--head {
+  height: 26px;
+  border-bottom-color: var(--ss-line);
+}
+
+/* The phone straddles the window's right edge over placeholder rows only;
+   its notification stays true iOS size and fully in frame. */
+.udp-phone {
+  position: absolute;
+  top: 72px;
+  right: 16px;
+  z-index: 5;
+  box-shadow:
+    var(--ss-shadow-satellite),
+    0 26px 46px -24px rgba(15, 23, 42, 0.38);
+}
+
+.udp-notif-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- Compact: sidebar drops, statement and phone stack; action stays above phone ---- */
+
+.udp .ss-stage[data-layout="compact"] .udp-window {
+  left: 12px;
+  top: 14px;
+  width: 388px;
+  height: 440px;
+}
+
+.udp .ss-stage[data-layout="compact"] .udp-window .ss-window__side {
+  display: none;
+}
+
+.udp .ss-stage[data-layout="compact"] .udp-main {
+  padding: 12px 14px 0;
+}
+
+.udp .ss-stage[data-layout="compact"] .udp-content,
+.udp .ss-stage[data-layout="compact"] .udp-rows {
+  width: 318px;
+}
+
+.udp .ss-stage[data-layout="compact"] .udp-balance {
+  margin-top: 8px;
+}
+
+.udp .ss-stage[data-layout="compact"] .udp-actions {
+  margin-top: 10px;
+}
+
+.udp .ss-stage[data-layout="compact"] .udp-rows {
+  margin-top: 12px;
+}
+
+.udp .ss-stage[data-layout="compact"] .udp-phone {
+  top: 192px;
+  right: 8px;
+}
