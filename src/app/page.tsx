@@ -4119,6 +4119,7 @@ export default function DailyCashTallyPage() {
         allUdhariOrders={store.udhariOrders}
         onSavePartyRates={handleSavePartyRates}
         onSaveCatalogDefaults={handleSaveCatalogDefaults}
+        onAddProduct={handleAddProduct}
       />
 
       <ReconcileSheet

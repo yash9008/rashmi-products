@@ -484,7 +484,7 @@ export function FirstVisitProfilePicker() {
       aria-label="Who is using this device?"
       className="no-print px-4 pt-2.5 pb-0 sm:px-6"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg bg-muted/55 px-3 py-1.5">
+      <div className="flex flex-nowrap items-center gap-x-2 gap-y-1.5 overflow-x-auto rounded-lg bg-muted/55 px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible">
         <span className="shrink-0 text-[11px] font-medium tracking-[0.02em] text-muted-foreground">
           Entry profile:
         </span>

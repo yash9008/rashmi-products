@@ -16,6 +16,15 @@ import {
 import { cn } from "cn";
 import { toast } from "sonner";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { MobileCashbookEntrySheet } from "@/components/MobileCashbookEntrySheet";
+import {
+  computeDraftLineAmount,
+  findLastSaleItemsForParty,
+  findProductForItem,
+  parseNumericInput,
+  partyMonogram,
+  roundDraftQuantity,
+} from "@/components/mobile-cashbook-helpers";
 import { ByProfilePill, useProfileControls } from "@/components/Profiles";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -308,95 +317,6 @@ interface ComposeItemDraft {
   /** Once true, the rate input keeps the operator's typed value. */
   rateManual: boolean;
   rate: string;
-}
-
-function parseNumericInput(raw: string): number | null {
-  const trimmed = raw.replace(/,/g, "").trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
-}
-
-function roundDraftQuantity(quantity: number, unit: ProductUnit): number {
-  if (unit === "kg") {
-    const rounded = Math.round(quantity * 1000) / 1000;
-    return Math.abs(rounded) < 1e-9 ? 0 : rounded;
-  }
-  return Math.round(quantity);
-}
-
-/** Paise-safe line amount matching `normalizeSaleLineItems`. */
-function computeDraftLineAmount(quantity: number, unitRate: number): number {
-  const qtyMilli = Math.round(quantity * 1000);
-  const ratePaise = Math.round(unitRate * 100);
-  if (
-    !Number.isFinite(qtyMilli) ||
-    !Number.isFinite(ratePaise) ||
-    qtyMilli <= 0 ||
-    ratePaise < 0
-  ) {
-    return 0;
-  }
-  return Math.round((qtyMilli * ratePaise) / 1000) / 100;
-}
-
-function findLastSaleItemsForParty(
-  party: string,
-  allDays?: Record<string, DayRecord>,
-  allUdhariOrders?: UdhariOrder[]
-): SaleLineItem[] {
-  const key = party.trim().toLowerCase();
-  if (!key) return [];
-  let bestTs = "";
-  let bestItems: SaleLineItem[] = [];
-  for (const day of Object.values(allDays ?? {})) {
-    for (const entry of day.entries) {
-      if (entry.type !== "income" || !entry.items?.length) continue;
-      if (entry.party.trim().toLowerCase() !== key) continue;
-      const timePart = entry.createdAt?.slice(11) ?? "00:00:00.000Z";
-      const ts = `${day.date}T${timePart}`;
-      if (ts >= bestTs) {
-        bestTs = ts;
-        bestItems = entry.items;
-      }
-    }
-  }
-  for (const order of allUdhariOrders ?? []) {
-    if (order.customer.trim().toLowerCase() !== key) continue;
-    const timePart = order.createdAt?.slice(11) ?? "00:00:00.000Z";
-    const ts = `${order.date}T${timePart}`;
-    if (ts >= bestTs) {
-      bestTs = ts;
-      bestItems = [
-        {
-          productId: order.productId,
-          productName: order.productName,
-          quantity: order.quantity,
-          unit: order.unit,
-          ...(order.piecesPerPacket
-            ? { piecesPerPacket: order.piecesPerPacket }
-            : {}),
-          unitRate: order.unitRate,
-          amount: computeDraftLineAmount(order.quantity, order.unitRate),
-        },
-      ];
-    }
-  }
-  return bestItems;
-}
-
-function findProductForItem(
-  item: SaleLineItem,
-  products: ProductItem[]
-): ProductItem | undefined {
-  const id = item.productId?.trim().toLowerCase();
-  if (id) {
-    const byId = products.find((p) => p.id.trim().toLowerCase() === id);
-    if (byId) return byId;
-  }
-  const name = item.productName.trim().toLowerCase();
-  if (!name) return undefined;
-  return products.find((p) => p.name.trim().toLowerCase() === name);
 }
 
 function buildInitialItemDraft(
@@ -2266,6 +2186,20 @@ export function LedgerWorkspace({
   onClearPersonFilter,
 }: LedgerWorkspaceProps) {
   const [mobileColumn, setMobileColumn] = React.useState<MobileColumnTab>("income");
+  const [mobileScope, setMobileScope] = React.useState<
+    "all" | "income" | "expense"
+  >("all");
+  const [mobileExpandedId, setMobileExpandedId] = React.useState<string | null>(
+    null
+  );
+  const [tableExpandedId, setTableExpandedId] = React.useState<string | null>(
+    null
+  );
+  const [mobileSheet, setMobileSheet] = React.useState<{
+    open: boolean;
+    type: EntryType;
+  }>({ open: false, type: "income" });
+  const isSmUp = useIsSmUp();
   const { profiles } = useProfileControls();
   const personFilterName = React.useMemo(() => {
     if (!personFilter) return null;
@@ -2401,6 +2335,17 @@ export function LedgerWorkspace({
   const expenseEntries = React.useMemo(
     () => filteredEntries.filter((e) => e.type === "expense"),
     [filteredEntries]
+  );
+
+  // Phone Slice-Flow activity feed scope: All rows or a single direction.
+  const mobileFeedEntries = React.useMemo(
+    () =>
+      mobileScope === "income"
+        ? incomeEntries
+        : mobileScope === "expense"
+          ? expenseEntries
+          : filteredEntries,
+    [mobileScope, filteredEntries, incomeEntries, expenseEntries]
   );
 
   const isFiltered =
@@ -2747,7 +2692,7 @@ export function LedgerWorkspace({
                   if (e.key === "Enter") commitEdit();
                   if (e.key === "Escape") setEditingId(null);
                 }}
-                className="h-8 min-w-32 flex-1 bg-card text-sm"
+                className="h-11 min-w-32 flex-1 bg-card text-base sm:h-8 sm:text-sm"
                 autoFocus={!entry.udhariPaymentId}
               />
               {/* Payment-mode toggle only exists on a mixed ledger — a
@@ -2792,12 +2737,13 @@ export function LedgerWorkspace({
                   if (e.key === "Enter") commitEdit();
                   if (e.key === "Escape") setEditingId(null);
                 }}
-                className="num-tabular h-8 w-24 bg-card text-right text-sm"
+                className="num-tabular h-11 w-24 bg-card text-right text-base sm:h-8 sm:text-sm"
               />
               <div className="flex items-center gap-1">
                 <Button
                   type="button"
                   size="icon-sm"
+                  className="size-11 sm:size-8"
                   aria-label="Save entry"
                   onClick={() => commitEdit()}
                 >
@@ -2806,6 +2752,7 @@ export function LedgerWorkspace({
                 <Button
                   type="button"
                   size="icon-sm"
+                  className="size-11 sm:size-8"
                   variant="ghost"
                   aria-label="Cancel edit"
                   onClick={() => setEditingId(null)}
@@ -2826,7 +2773,7 @@ export function LedgerWorkspace({
                   setEditItems([]);
                 }
               }}
-              className="h-8 bg-card text-xs"
+              className="h-11 bg-card text-base sm:h-7.5 sm:text-xs"
             />
             {renderEditItemsBlock(entry)}
           </li>
@@ -3179,6 +3126,289 @@ export function LedgerWorkspace({
     const fallback = getDefaultEntryLabel(entry.type, entry.mode);
     const isEditing = editingId === entry.id;
 
+    if (!isSmUp) {
+      if (isEditing) {
+        return (
+          <TableRow
+            key={entry.id}
+            className="bg-surface-warm hover:bg-surface-warm"
+          >
+            <TableCell
+              colSpan={showModeColumn ? 4 : 3}
+              className="px-3 py-3 whitespace-normal"
+            >
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    ref={editPartyRef}
+                    value={editParty}
+                    onChange={(e) => setEditParty(e.target.value)}
+                    placeholder={fallback}
+                    disabled={Boolean(entry.udhariPaymentId)}
+                    title={
+                      entry.udhariPaymentId
+                        ? "Linked to Udhari customer — edit in Udhari tab"
+                        : undefined
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitEdit();
+                      if (e.key === "Escape") setEditingId(null);
+                    }}
+                    className="h-11 min-w-0 flex-1 rounded-xl bg-card text-base"
+                    autoFocus={!entry.udhariPaymentId}
+                  />
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="any"
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitEdit();
+                      if (e.key === "Escape") setEditingId(null);
+                    }}
+                    aria-label="Entry amount"
+                    className="num-tabular h-11 w-28 shrink-0 rounded-xl bg-card text-right text-base"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!fixedMode && (
+                    <ToggleGroup
+                      value={[editMode]}
+                      onValueChange={(vals) => {
+                        const next = vals[vals.length - 1];
+                        if (next === "cash" || next === "upi") {
+                          setEditMode(next);
+                        }
+                      }}
+                      spacing={0}
+                      className="rounded-xl bg-muted p-1 dark:bg-background"
+                      aria-label="Payment mode"
+                    >
+                      <ToggleGroupItem
+                        value="cash"
+                        className="min-h-[40px] rounded-[9px] border-0 px-3 text-[13px] text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                      >
+                        Cash
+                      </ToggleGroupItem>
+                      <ToggleGroupItem
+                        value="upi"
+                        className="min-h-[40px] rounded-[9px] border-0 px-3 text-[13px] text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                      >
+                        UPI
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                  )}
+                  <ByProfilePill
+                    valueId={editHandledBy}
+                    onChange={setEditHandledBy}
+                    allowUnassigned
+                    touch
+                    className="min-w-0 flex-1"
+                  />
+                </div>
+                <Input
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  placeholder="Optional note..."
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitEdit();
+                    if (e.key === "Escape") {
+                      setEditingId(null);
+                      setEditItemsOpen(false);
+                      setEditItems([]);
+                    }
+                  }}
+                  className="h-11 rounded-xl bg-card text-base"
+                />
+                {renderEditItemsBlock(entry)}
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => commitEdit()}
+                    className="min-h-[44px] flex-1 rounded-xl text-[13px]"
+                  >
+                    <Check strokeWidth={1.8} aria-hidden="true" />
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setEditingId(null)}
+                    className="min-h-[44px] rounded-xl text-[13px]"
+                  >
+                    <X strokeWidth={1.8} aria-hidden="true" />
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            </TableCell>
+          </TableRow>
+        );
+      }
+
+      const mobileExpanded = tableExpandedId === entry.id;
+      const displayName = entry.party || fallback;
+      const itemsSummary =
+        entry.type === "income" && entry.items && entry.items.length > 0
+          ? formatSaleLineItemSummary(entry.items)
+          : "";
+
+      return (
+        <React.Fragment key={entry.id}>
+          <TableRow
+            className={cn(
+              "cursor-pointer text-sm hover:bg-surface-warm",
+              nested && "bg-surface-warm"
+            )}
+            onClick={() =>
+              setTableExpandedId((prev) =>
+                prev === entry.id ? null : entry.id
+              )
+            }
+          >
+            <TableCell className="min-w-0 px-3 py-3 whitespace-normal align-top">
+              <div
+                className={cn(
+                  "flex min-w-0 flex-col",
+                  nested && "ml-4 border-l-2 border-border pl-4"
+                )}
+              >
+                <button
+                  type="button"
+                  aria-expanded={mobileExpanded}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setTableExpandedId((prev) =>
+                      prev === entry.id ? null : entry.id
+                    );
+                  }}
+                  className="block w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <span
+                    title={entry.party || undefined}
+                    className={cn(
+                      "block font-medium break-words",
+                      entry.party
+                        ? "text-foreground"
+                        : "font-normal text-muted-foreground italic"
+                    )}
+                  >
+                    {displayName}
+                  </span>
+                </button>
+                <div
+                  className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {itemsSummary && (
+                    <span className="inline-flex min-w-0 items-center gap-1">
+                      <Package
+                        className="size-3 shrink-0"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                      />
+                      <span className="num-tabular line-clamp-2 break-words">
+                        {itemsSummary}
+                      </span>
+                    </span>
+                  )}
+                  {renderChannelBadge(entry)}
+                  {entry.udhariPaymentId && (
+                    <Badge
+                      variant="secondary"
+                      className="h-auto border-udhari/30 bg-udhari-soft px-1.5 py-px text-[10px] font-medium text-udhari"
+                    >
+                      Udhari
+                    </Badge>
+                  )}
+                  {renderHandlerBadge(entry)}
+                  {showModeColumn && entry.mode === "upi" && <UpiBadge />}
+                  {entry.note && (
+                    <span className="min-w-0 line-clamp-2 break-words">
+                      {entry.note}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </TableCell>
+            {showModeColumn && (
+              <TableCell className="hidden sm:table-cell" />
+            )}
+            <TableCell className="px-1.5 py-3 text-right whitespace-nowrap tabular-nums">
+              {isIncome ? (
+                <CurrencyAmount
+                  value={entry.amount}
+                  signed
+                  className="text-[13px] font-medium text-income"
+                />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </TableCell>
+            <TableCell className="max-sm:pl-1.5 max-sm:pr-3 py-3 text-right whitespace-nowrap tabular-nums sm:px-2 sm:pr-5">
+              {!isIncome ? (
+                <CurrencyAmount
+                  value={entry.amount}
+                  className="text-[13px] font-medium text-foreground"
+                />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </TableCell>
+          </TableRow>
+          {mobileExpanded && (
+            <TableRow className="bg-surface-warm/60 hover:bg-surface-warm/60">
+              <TableCell
+                colSpan={showModeColumn ? 4 : 3}
+                className="px-3 py-2 whitespace-normal"
+              >
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      startEditing(entry);
+                      setTableExpandedId(null);
+                    }}
+                    className="min-h-[44px] flex-1 rounded-xl text-[13px]"
+                  >
+                    <Pencil
+                      className="size-3.5"
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onDeleteEntry(entry.id);
+                      setTableExpandedId(null);
+                    }}
+                    className="min-h-[44px] flex-1 rounded-xl border-expense/30 text-[13px] text-expense hover:bg-expense-soft hover:text-expense"
+                  >
+                    <Trash2
+                      className="size-3.5"
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                    Delete
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          )}
+        </React.Fragment>
+      );
+    }
+
     if (isEditing) {
       return (
         <TableRow
@@ -3201,14 +3431,14 @@ export function LedgerWorkspace({
                 onChange={(e) => setEditParty(e.target.value)}
                 placeholder={fallback}
                 disabled={Boolean(entry.udhariPaymentId)}
-                className="h-8 bg-card text-sm"
+                className="h-11 bg-card text-base sm:h-8 sm:text-sm"
                 autoFocus={!entry.udhariPaymentId}
               />
               <Input
                 value={editNote}
                 onChange={(e) => setEditNote(e.target.value)}
                 placeholder="Optional note..."
-                className="h-7.5 bg-card text-xs"
+                className="h-11 bg-card text-base sm:h-7.5 sm:text-xs"
               />
               <div className="flex items-center gap-1.5">
                 <ByProfilePill
@@ -3258,11 +3488,12 @@ export function LedgerWorkspace({
                   if (e.key === "Enter") commitEdit();
                   if (e.key === "Escape") setEditingId(null);
                 }}
-                className="num-tabular h-8 w-28 bg-card text-right text-sm"
+                className="num-tabular h-11 w-28 bg-card text-right text-base sm:h-8 sm:text-sm"
               />
               <Button
                 type="button"
                 size="icon-xs"
+                className="size-11 sm:size-8"
                 aria-label="Save entry"
                 onClick={() => commitEdit()}
               >
@@ -3271,6 +3502,7 @@ export function LedgerWorkspace({
               <Button
                 type="button"
                 size="icon-xs"
+                className="size-11 sm:size-8"
                 variant="ghost"
                 aria-label="Cancel edit"
                 onClick={() => setEditingId(null)}
@@ -3554,65 +3786,347 @@ export function LedgerWorkspace({
     );
   };
 
+  const renderMobileActivityRow = (entry: LedgerEntry) => {
+    const isIncome = entry.type === "income";
+    const fallbackName = getDefaultEntryLabel(entry.type, entry.mode);
+
+    if (editingId === entry.id) {
+      return (
+        <li key={entry.id} className="bg-surface-warm px-4 py-3">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                ref={editPartyRef}
+                value={editParty}
+                onChange={(e) => setEditParty(e.target.value)}
+                placeholder={fallbackName}
+                disabled={Boolean(entry.udhariPaymentId)}
+                title={
+                  entry.udhariPaymentId
+                    ? "Linked to Udhari customer — edit in Udhari tab"
+                    : undefined
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitEdit();
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+                className="h-11 min-w-0 flex-1 rounded-xl bg-card text-base"
+                autoFocus={!entry.udhariPaymentId}
+              />
+              <Input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitEdit();
+                  if (e.key === "Escape") setEditingId(null);
+                }}
+                aria-label="Entry amount"
+                className="num-tabular h-11 w-28 shrink-0 rounded-xl bg-card text-right text-base"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!fixedMode && (
+                <ToggleGroup
+                  value={[editMode]}
+                  onValueChange={(vals) => {
+                    const next = vals[vals.length - 1];
+                    if (next === "cash" || next === "upi") setEditMode(next);
+                  }}
+                  spacing={0}
+                  className="rounded-xl bg-muted p-1 dark:bg-background"
+                  aria-label="Payment mode"
+                >
+                  <ToggleGroupItem
+                    value="cash"
+                    className="min-h-[40px] rounded-[9px] border-0 px-3 text-[13px] text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                  >
+                    Cash
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="upi"
+                    className="min-h-[40px] rounded-[9px] border-0 px-3 text-[13px] text-muted-foreground aria-pressed:bg-card aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                  >
+                    UPI
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              )}
+              <ByProfilePill
+                valueId={editHandledBy}
+                onChange={setEditHandledBy}
+                allowUnassigned
+                touch
+                className="min-w-0 flex-1"
+              />
+            </div>
+            <Input
+              value={editNote}
+              onChange={(e) => setEditNote(e.target.value)}
+              placeholder="Optional note..."
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitEdit();
+                if (e.key === "Escape") {
+                  setEditingId(null);
+                  setEditItemsOpen(false);
+                  setEditItems([]);
+                }
+              }}
+              className="h-11 rounded-xl bg-card text-base"
+            />
+            {renderEditItemsBlock(entry)}
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => commitEdit()}
+                className="min-h-[44px] flex-1 rounded-xl text-[13px]"
+              >
+                <Check strokeWidth={1.8} aria-hidden="true" />
+                Save
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setEditingId(null)}
+                className="min-h-[44px] rounded-xl text-[13px]"
+              >
+                <X strokeWidth={1.8} aria-hidden="true" />
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </li>
+      );
+    }
+
+    const displayName = entry.party || fallbackName;
+    const isExpanded = mobileExpandedId === entry.id;
+    const itemsSummary =
+      entry.type === "income" && entry.items && entry.items.length > 0
+        ? formatSaleLineItemSummary(entry.items)
+        : "";
+    const channel =
+      isIncome && isChannelTaggableParty(entry.party)
+        ? resolvePartyChannel(entry.party, partyChannels, udhariPartyKeys)
+        : null;
+
+    return (
+      <li key={entry.id} className="bg-card">
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          onClick={() =>
+            setMobileExpandedId((prev) =>
+              prev === entry.id ? null : entry.id
+            )
+          }
+          className="flex min-h-[64px] w-full items-start gap-3 rounded-lg px-4 py-3 text-left transition-colors hover:bg-surface-warm/70 focus-visible:bg-surface-warm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "inline-flex size-10 shrink-0 items-center justify-center rounded-full text-[13px] leading-none font-semibold",
+              isIncome
+                ? "bg-income-soft text-income"
+                : "bg-expense-soft text-expense"
+            )}
+          >
+            {partyMonogram(displayName)}
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span
+              className={cn(
+                "line-clamp-2 text-[15px] leading-snug font-medium break-words",
+                entry.party
+                  ? "text-foreground"
+                  : "font-normal text-muted-foreground italic"
+              )}
+            >
+              {displayName}
+            </span>
+            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] leading-tight text-muted-foreground">
+              {itemsSummary && (
+                <span className="line-clamp-2 break-words">{itemsSummary}</span>
+              )}
+              {itemsSummary && <span aria-hidden="true">·</span>}
+              {entry.mode === "upi" ? <UpiBadge /> : <span>Cash</span>}
+              {channel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <ChannelBadge channel={channel} />
+                </>
+              )}
+              {entry.udhariPaymentId && (
+                <Badge
+                  variant="secondary"
+                  className="border-udhari/30 bg-udhari-soft text-[10px] font-medium text-udhari"
+                >
+                  Udhari
+                </Badge>
+              )}
+            </span>
+            {entry.note && (
+              <span className="line-clamp-1 text-[12px] leading-tight text-muted-foreground">
+                {entry.note}
+              </span>
+            )}
+          </span>
+          <CurrencyAmount
+            value={entry.amount}
+            signed={isIncome}
+            forceMinus={!isIncome}
+            className={cn(
+              "mt-0.5 shrink-0 text-[15px] font-semibold",
+              isIncome ? "text-income" : "text-expense"
+            )}
+          />
+        </button>
+        {isExpanded && (
+          <div className="flex items-center gap-2 border-t border-border/70 bg-surface-warm/60 px-4 py-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                startEditing(entry);
+                setMobileExpandedId(null);
+              }}
+              className="min-h-[44px] flex-1 rounded-xl text-[13px]"
+            >
+              <Pencil className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              Edit
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onDeleteEntry(entry.id);
+                setMobileExpandedId(null);
+              }}
+              className="min-h-[44px] flex-1 rounded-xl border-expense/30 text-[13px] text-expense hover:bg-expense-soft hover:text-expense"
+            >
+              <Trash2 className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              Delete
+            </Button>
+          </div>
+        )}
+      </li>
+    );
+  };
+
   return (
-    <div className={cn("flex flex-col pb-6", inset && "px-4 sm:px-6")}>
-      <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)]">
+    <div
+      className={cn(
+        "flex flex-col pb-40 sm:pb-6",
+        inset && "px-4 sm:px-6"
+      )}
+    >
+      <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:rounded-lg">
         {/* Mobile 1-Tap Column / Table Switcher (<1024px) — 40px touch-friendly height */}
         <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-1.5 lg:hidden">
-          <div
-            role="tablist"
-            aria-label="Mobile ledger view"
-            className="grid w-full grid-cols-3 rounded-lg bg-muted p-0.5 dark:bg-background"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "split" && mobileColumn === "income"}
-              onClick={() => {
-                setMobileColumn("income");
-                if (viewMode !== "split") onViewModeChange("split");
-              }}
-              className={cn(
-                "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
-                viewMode === "split" && mobileColumn === "income"
-                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                  : "font-normal text-muted-foreground"
-              )}
+          {isSmUp ? (
+            <div
+              role="tablist"
+              aria-label="Mobile ledger view"
+              className="grid w-full grid-cols-3 rounded-lg bg-muted p-0.5 dark:bg-background"
             >
-              Income ({incomeEntries.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "split" && mobileColumn === "expense"}
-              onClick={() => {
-                setMobileColumn("expense");
-                if (viewMode !== "split") onViewModeChange("split");
-              }}
-              className={cn(
-                "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
-                viewMode === "split" && mobileColumn === "expense"
-                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                  : "font-normal text-muted-foreground"
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "split" && mobileColumn === "income"}
+                onClick={() => {
+                  setMobileColumn("income");
+                  if (viewMode !== "split") onViewModeChange("split");
+                }}
+                className={cn(
+                  "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  viewMode === "split" && mobileColumn === "income"
+                    ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                    : "font-normal text-muted-foreground"
+                )}
+              >
+                Income ({incomeEntries.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "split" && mobileColumn === "expense"}
+                onClick={() => {
+                  setMobileColumn("expense");
+                  if (viewMode !== "split") onViewModeChange("split");
+                }}
+                className={cn(
+                  "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  viewMode === "split" && mobileColumn === "expense"
+                    ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                    : "font-normal text-muted-foreground"
+                )}
+              >
+                Expenses ({expenseEntries.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === "table"}
+                onClick={() => onViewModeChange("table")}
+                className={cn(
+                  "h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  viewMode === "table"
+                    ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                    : "font-normal text-muted-foreground"
+                )}
+              >
+                Table
+              </button>
+            </div>
+          ) : (
+            <div
+              role="tablist"
+              aria-label="Today's activity view"
+              className="grid w-full grid-cols-4 rounded-xl bg-muted p-0.5 dark:bg-background"
             >
-              Expenses ({expenseEntries.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === "table"}
-              onClick={() => onViewModeChange("table")}
-              className={cn(
-                "h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
-                viewMode === "table"
-                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                  : "font-normal text-muted-foreground"
-              )}
-            >
-              Table
-            </button>
-          </div>
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "income", label: "Income" },
+                  { id: "expense", label: "Expenses" },
+                  { id: "table", label: "Table" },
+                ] as const
+              ).map((tab) => {
+                const active =
+                  tab.id === "table"
+                    ? viewMode === "table"
+                    : viewMode === "split" && mobileScope === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      if (tab.id === "table") {
+                        onViewModeChange("table");
+                        return;
+                      }
+                      setMobileScope(tab.id);
+                      if (viewMode !== "split") onViewModeChange("split");
+                    }}
+                    className={cn(
+                      "h-10 rounded-[9px] px-1 text-[12px] whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none",
+                      active
+                        ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                        : "font-normal text-muted-foreground"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Channel scope cue. The control itself lives in the page title row, so
@@ -3671,22 +4185,45 @@ export function LedgerWorkspace({
         {/* Main Content */}
         {viewMode === "split" ? (
           <>
-            {/* Mobile single-column active tab (<1024px) */}
-            <div className="lg:hidden">
-              {mobileColumn === "income"
-                ? renderSplitColumn(
-                    "income",
-                    incomeEntries,
-                    displayedIncomeTotal,
-                    true
-                  )
-                : renderSplitColumn(
-                    "expense",
-                    expenseEntries,
-                    displayedExpenseTotal,
-                    true
-                  )}
-            </div>
+            {isSmUp ? (
+              /* Mobile single-column active tab (sm–<lg, <1024px) */
+              <div className="lg:hidden">
+                {mobileColumn === "income"
+                  ? renderSplitColumn(
+                      "income",
+                      incomeEntries,
+                      displayedIncomeTotal,
+                      true
+                    )
+                  : renderSplitColumn(
+                      "expense",
+                      expenseEntries,
+                      displayedExpenseTotal,
+                      true
+                    )}
+              </div>
+            ) : mobileFeedEntries.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center">
+                <p className="text-[15px] font-medium text-foreground">
+                  {isFiltered
+                    ? "No matching entries"
+                    : mobileScope === "income"
+                      ? "No income yet"
+                      : mobileScope === "expense"
+                        ? "No expenses yet"
+                        : "Nothing logged yet"}
+                </p>
+                <p className="max-w-[240px] text-[12px] leading-relaxed text-muted-foreground">
+                  Tap + Income or + Expense below to add one.
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-border">
+                {mobileFeedEntries.map((entry) =>
+                  renderMobileActivityRow(entry)
+                )}
+              </ul>
+            )}
 
             {/* Desktop 50/50 Rojmel Split (>=1024px) */}
             <div className="hidden lg:grid lg:grid-cols-2 lg:divide-x lg:divide-border">
@@ -3699,8 +4236,10 @@ export function LedgerWorkspace({
           </>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            {/* Single Unified Table Toolbar (Filter + Add-as in ONE calm bar — zero triple-toggle clutter!) */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2.5 sm:px-5">
+            {/* Single Unified Table Toolbar (Filter + Add-as in ONE calm bar — zero triple-toggle clutter!)
+                Hidden below `sm`: the phone's top `All | Income | Expenses | Table`
+                switcher already owns the scope, so this is a duplicate bar there. */}
+            <div className="hidden flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2.5 sm:flex sm:px-5">
               <div className="flex flex-wrap items-center gap-2">
                 <ToggleGroup
                   value={[typeFilter]}
@@ -3756,7 +4295,7 @@ export function LedgerWorkspace({
                   Expenses` above already owns the track look, so `Log as:`
                   reads as a compose switch — plain text that only takes the
                   primary tint when pressed. */}
-              {typeFilter === "all" && (
+              {typeFilter === "all" && isSmUp && (
                 <div className="flex items-center gap-2 text-xs">
                   <span className="text-muted-foreground">Log as:</span>
                   <ToggleGroup
@@ -3788,36 +4327,38 @@ export function LedgerWorkspace({
               )}
             </div>
 
-            <QuickAddComposer
-              type={tableAddType}
-              fixedMode={fixedMode}
-              suggestions={
-                tableAddType === "income"
-                  ? incomeSuggestions
-                  : expenseSuggestions
-              }
-              quickPickOptions={
-                tableAddType === "income" ? incomeQuickPick : expenseQuickPick
-              }
-              partyInputRef={
-                tableAddType === "income" ? incomeInputRef : expenseInputRef
-              }
-              products={products}
-              partyRates={partyRates}
-              allDays={allDays}
-              allUdhariOrders={allUdhariOrders}
-              onOpenShopRates={onOpenShopRates}
-              onAddEntry={onAddEntry}
-              onOpenUdhariDrawer={
-                tableAddType === "income" ? onOpenUdhariDrawer : undefined
-              }
-              pendingUdhariByCustomer={
-                tableAddType === "income" ? pendingUdhariByCustomer : undefined
-              }
-              onOpenCustomerUdhari={
-                tableAddType === "income" ? onOpenCustomerUdhari : undefined
-              }
-            />
+            {isSmUp && (
+              <QuickAddComposer
+                type={tableAddType}
+                fixedMode={fixedMode}
+                suggestions={
+                  tableAddType === "income"
+                    ? incomeSuggestions
+                    : expenseSuggestions
+                }
+                quickPickOptions={
+                  tableAddType === "income" ? incomeQuickPick : expenseQuickPick
+                }
+                partyInputRef={
+                  tableAddType === "income" ? incomeInputRef : expenseInputRef
+                }
+                products={products}
+                partyRates={partyRates}
+                allDays={allDays}
+                allUdhariOrders={allUdhariOrders}
+                onOpenShopRates={onOpenShopRates}
+                onAddEntry={onAddEntry}
+                onOpenUdhariDrawer={
+                  tableAddType === "income" ? onOpenUdhariDrawer : undefined
+                }
+                pendingUdhariByCustomer={
+                  tableAddType === "income" ? pendingUdhariByCustomer : undefined
+                }
+                onOpenCustomerUdhari={
+                  tableAddType === "income" ? onOpenCustomerUdhari : undefined
+                }
+              />
+            )}
 
             {/* Authentic Dual-Column Rojmel Table (no redundant Mode column on single-mode tabs, no empty Actions header!) */}
             <div className="flex-1 overflow-x-auto">
@@ -3838,27 +4379,41 @@ export function LedgerWorkspace({
                 <Table className="max-sm:table-fixed">
                   <TableHeader>
                     <TableRow className="bg-surface-warm hover:bg-surface-warm">
-                      <TableHead className="px-3 text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:px-5 sm:whitespace-nowrap">
+                      <TableHead className="px-3 py-2 align-middle text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:px-5 sm:whitespace-nowrap">
                         Party / Particulars
                       </TableHead>
                       {showModeColumn && (
-                        <TableHead className="hidden text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:table-cell sm:w-20 sm:whitespace-nowrap">
+                        <TableHead className="hidden py-2 align-middle text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:table-cell sm:w-20 sm:whitespace-nowrap">
                           Mode
                         </TableHead>
                       )}
-                      <TableHead className="max-sm:w-20 text-right text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:w-36 sm:whitespace-nowrap">
-                        {tableHeadingIncome}{" "}
-                        <span aria-hidden="true" className="font-normal">
+                      <TableHead className="max-sm:w-[96px] max-sm:px-1.5 py-2 text-right align-middle text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase tabular-nums sm:w-36 sm:px-2 sm:whitespace-nowrap">
+                        <span className="block leading-tight sm:inline">
+                          {tableHeadingIncome}
+                        </span>{" "}
+                        <span
+                          aria-hidden="true"
+                          className="hidden font-normal sm:inline"
+                        >
                           ·
                         </span>{" "}
-                        <span className="marathi-cue">{tableHeadingIncomeMarathi}</span>
+                        <span className="marathi-cue block text-muted-foreground sm:inline">
+                          {tableHeadingIncomeMarathi}
+                        </span>
                       </TableHead>
-                      <TableHead className="max-sm:w-36 pr-2 text-right text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase sm:w-40 sm:pr-5 sm:whitespace-nowrap">
-                        {tableHeadingExpense}{" "}
-                        <span aria-hidden="true" className="font-normal">
+                      <TableHead className="max-sm:w-[98px] max-sm:pl-1.5 max-sm:pr-3 py-2 text-right align-middle text-[11px] font-semibold tracking-[0.06em] whitespace-normal text-muted-foreground uppercase tabular-nums sm:w-40 sm:px-2 sm:pr-5 sm:whitespace-nowrap">
+                        <span className="block leading-tight sm:inline">
+                          {tableHeadingExpense}
+                        </span>{" "}
+                        <span
+                          aria-hidden="true"
+                          className="hidden font-normal sm:inline"
+                        >
                           ·
                         </span>{" "}
-                        <span className="marathi-cue">{tableHeadingExpenseMarathi}</span>
+                        <span className="marathi-cue block text-muted-foreground sm:inline">
+                          {tableHeadingExpenseMarathi}
+                        </span>
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -3897,42 +4452,82 @@ export function LedgerWorkspace({
                             className="cursor-pointer bg-surface-warm text-sm hover:bg-primary-soft"
                             onClick={() => toggleExpandedGroup(groupKey)}
                           >
-                            <TableCell className="min-w-0 px-3 py-3 whitespace-normal sm:px-5">
-                              <button
-                                type="button"
-                                aria-expanded={isExpanded}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  toggleExpandedGroup(groupKey);
-                                }}
-                                className="flex w-full items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
-                              >
-                                <ChevronRight
-                                  className={cn(
-                                    "size-3.5 shrink-0 text-muted-foreground transition-transform",
-                                    isExpanded && "rotate-90"
+                            <TableCell className="min-w-0 px-3 py-3 whitespace-normal align-top sm:px-5">
+                              {isSmUp ? (
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    toggleExpandedGroup(groupKey);
+                                  }}
+                                  className="flex w-full items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+                                >
+                                  <ChevronRight
+                                    className={cn(
+                                      "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                                      isExpanded && "rotate-90"
+                                    )}
+                                    strokeWidth={1.6}
+                                    aria-hidden="true"
+                                  />
+                                  <span
+                                    title={group.displayName || fallback}
+                                    className="truncate font-normal text-foreground"
+                                  >
+                                    {group.displayName || fallback}
+                                  </span>
+                                  <Badge
+                                    variant="secondary"
+                                    className="num-tabular border-transparent bg-muted text-[11px] font-normal text-muted-foreground"
+                                  >
+                                    {group.entries.length}
+                                  </Badge>
+                                  {/* Same phone-only marker as a leaf row: the Mode column is gone
+                                      below `sm`, the UPI cue is not. */}
+                                  {showModeColumn && firstEntry.mode === "upi" && (
+                                    <UpiBadge className="sm:hidden" />
                                   )}
-                                  strokeWidth={1.6}
-                                  aria-hidden="true"
-                                />
-                                <span
-                                  title={group.displayName || fallback}
-                                  className="truncate font-normal text-foreground"
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  aria-expanded={isExpanded}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    toggleExpandedGroup(groupKey);
+                                  }}
+                                  className="flex w-full min-w-0 items-start gap-1.5 text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
                                 >
-                                  {group.displayName || fallback}
-                                </span>
-                                <Badge
-                                  variant="secondary"
-                                  className="num-tabular border-transparent bg-muted text-[11px] font-normal text-muted-foreground"
-                                >
-                                  {group.entries.length}
-                                </Badge>
-                                {/* Same phone-only marker as a leaf row: the Mode column is gone
-                                    below `sm`, the UPI cue is not. */}
-                                {showModeColumn && firstEntry.mode === "upi" && (
-                                  <UpiBadge className="sm:hidden" />
-                                )}
-                              </button>
+                                  <ChevronRight
+                                    className={cn(
+                                      "mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform",
+                                      isExpanded && "rotate-90"
+                                    )}
+                                    strokeWidth={1.6}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="flex min-w-0 flex-1 flex-col">
+                                    <span
+                                      title={group.displayName || fallback}
+                                      className="block font-medium break-words text-foreground"
+                                    >
+                                      {group.displayName || fallback}
+                                    </span>
+                                    <span className="num-tabular mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                                      <span>
+                                        {group.entries.length}{" "}
+                                        {group.entries.length === 1
+                                          ? "entry"
+                                          : "entries"}
+                                      </span>
+                                      {showModeColumn && firstEntry.mode === "upi" && (
+                                        <UpiBadge />
+                                      )}
+                                    </span>
+                                  </span>
+                                </button>
+                              )}
                             </TableCell>
 
                             {showModeColumn && (
@@ -3941,7 +4536,7 @@ export function LedgerWorkspace({
                               </TableCell>
                             )}
 
-                            <TableCell className="text-right">
+                            <TableCell className="px-1.5 text-right whitespace-nowrap tabular-nums sm:px-2">
                               {isIncome ? (
                                 <CurrencyAmount
                                   value={group.totalAmount}
@@ -3953,7 +4548,7 @@ export function LedgerWorkspace({
                               )}
                             </TableCell>
 
-                            <TableCell className="pr-2 text-right sm:pr-5">
+                            <TableCell className="max-sm:pl-1.5 max-sm:pr-3 text-right whitespace-nowrap tabular-nums sm:px-2 sm:pr-5">
                               {!isIncome ? (
                                 <CurrencyAmount
                                   value={group.totalAmount}
@@ -3977,7 +4572,7 @@ export function LedgerWorkspace({
                         Total
                       </TableCell>
                       {showModeColumn && <TableCell className="hidden sm:table-cell" />}
-                      <TableCell className="py-2.5 text-right">
+                      <TableCell className="px-1.5 py-2.5 text-right whitespace-nowrap tabular-nums sm:px-2">
                         {isTypeFiltered && typeFilter === "expense" ? (
                           <span className="text-muted-foreground">—</span>
                         ) : (
@@ -3990,7 +4585,7 @@ export function LedgerWorkspace({
                           />
                         )}
                       </TableCell>
-                      <TableCell className="py-2.5 pr-2 text-right sm:pr-5">
+                      <TableCell className="max-sm:pl-1.5 max-sm:pr-3 py-2.5 text-right whitespace-nowrap tabular-nums sm:px-2 sm:pr-5">
                         {isTypeFiltered && typeFilter === "income" ? (
                           <span className="text-muted-foreground">—</span>
                         ) : (
@@ -4014,6 +4609,70 @@ export function LedgerWorkspace({
           </div>
         )}
       </div>
+
+      {/* Phone Slice-Flow: dedicated entry sheet + floating 2-button dock,
+          pinned above the fixed bottom tab bar (h-14 + safe-area). */}
+      {!fixedMode && (
+        <MobileCashbookEntrySheet
+          open={mobileSheet.open}
+          type={mobileSheet.type}
+          onOpenChange={(nextOpen) => {
+            setMobileSheet((prev) => ({ ...prev, open: nextOpen }));
+          }}
+          incomeSuggestions={incomeSuggestions}
+          expenseSuggestions={expenseSuggestions}
+          incomeQuickPick={incomeQuickPick}
+          expenseQuickPick={expenseQuickPick}
+          products={products}
+          partyRates={partyRates}
+          allDays={allDays}
+          allUdhariOrders={allUdhariOrders}
+          partyChannels={partyChannels}
+          udhariPartyKeys={udhariPartyKeys}
+          pendingUdhariByCustomer={pendingUdhariByCustomer}
+          onOpenShopRates={onOpenShopRates}
+          onAddEntry={onAddEntry}
+          onOpenUdhariDrawer={onOpenUdhariDrawer}
+          onOpenCustomerUdhari={onOpenCustomerUdhari}
+        />
+      )}
+
+      {!isSmUp && !fixedMode && (
+        <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px)+8px)] z-30 px-4 sm:hidden">
+          <div className="chrome-translucent rounded-2xl border border-border bg-card/95 p-1.5 shadow-[0_8px_24px_-8px_rgba(22,22,20,0.2)] backdrop-blur-md dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.65)]">
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setMobileSheet((prev) => ({
+                    ...prev,
+                    open: true,
+                    type: "income",
+                  }))
+                }
+                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl bg-primary px-3 text-[15px] font-medium text-primary-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-hover active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 motion-reduce:transition-none"
+              >
+                <Plus className="size-4" strokeWidth={2} aria-hidden="true" />
+                <span>Income</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setMobileSheet((prev) => ({
+                    ...prev,
+                    open: true,
+                    type: "expense",
+                  }))
+                }
+                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-2xl border border-border bg-card px-3 text-[15px] font-medium text-foreground shadow-sm transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] hover:bg-surface-warm active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none"
+              >
+                <Plus className="size-4" strokeWidth={2} aria-hidden="true" />
+                <span>Expense</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

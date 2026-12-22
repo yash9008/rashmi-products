@@ -42,6 +42,21 @@ const DELIVERY_SLOT_PRESETS = [
   "04:00 PM",
 ] as const;
 
+const ALL_UNITS: ProductUnit[] = ["pkt", "pc", "kg"];
+
+const QUICK_KG_WEIGHTS = [
+  { label: "250g", value: 0.25 },
+  { label: "500g", value: 0.5 },
+  { label: "1kg", value: 1 },
+] as const;
+
+function formatKgDisplay(qty: number): string {
+  const kg = Math.round(qty * 1000) / 1000;
+  const grams = Math.round(kg * 1000);
+  if (grams > 0 && grams < 1000) return `${kg} kg (${grams}g)`;
+  return `${kg} kg`;
+}
+
 export interface PreOrderPayload {
   campaign: string;
   deliveryDate: string;
@@ -153,9 +168,7 @@ function buildInitialDraft(
     if (product && !draft[product.id]) {
       draft[product.id] = {
         qty: String(item.quantity),
-        unit: product.allowedUnits.includes(item.unit)
-          ? item.unit
-          : product.defaultUnit,
+        unit: item.unit,
         rate: String(item.unitRate),
         rateManual: true,
       };
@@ -242,6 +255,13 @@ export function PreOrderSheet({
 
   React.useEffect(() => {
     if (!open) return;
+    // On phones open calm at the 1-tap chips — never pop the keyboard on open.
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 639px)").matches
+    ) {
+      return;
+    }
     const timer = setTimeout(() => {
       if (!initialTrimmedCustomer) customerRef.current?.focus();
     }, 100);
@@ -260,6 +280,21 @@ export function PreOrderSheet({
       ...(editOrder?.customer ? [editOrder.customer] : []),
     ])
   );
+
+  const frequentCustomerChips = React.useMemo(() => {
+    const chips: string[] = [];
+    const seen = new Set<string>();
+    for (const name of allCustomerSuggestions) {
+      const trimmed = name.trim();
+      const key = trimmed.toLowerCase();
+      if (!trimmed || seen.has(key)) continue;
+      seen.add(key);
+      chips.push(trimmed);
+      if (chips.length >= 4) break;
+    }
+    return chips;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [knownIncomeParties, knownUdhariCustomers, editOrder?.customer]);
 
   const filteredCustomerOptions = React.useMemo(() => {
     const query = customer.trim().toLowerCase();
@@ -314,9 +349,7 @@ export function PreOrderSheet({
       if (!entry) continue;
       const qtyNum = parseNumber(entry.qty);
       if (qtyNum === null || qtyNum <= 0) continue;
-      const unit = product.allowedUnits.includes(entry.unit)
-        ? entry.unit
-        : product.defaultUnit;
+      const unit = entry.unit;
       const quantity = roundQty(qtyNum, unit);
       if (!(quantity > 0)) continue;
       const rateRaw = entry.rateManual
@@ -475,11 +508,11 @@ export function PreOrderSheet({
         side="right"
         className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[460px]"
       >
-        <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
-          <SheetTitle className="pr-8 text-base font-semibold tracking-[-0.015em] text-foreground">
+        <SheetHeader className="shrink-0 border-b border-border bg-surface-warm px-5 py-4">
+          <SheetTitle className="pr-12 text-base font-semibold tracking-[-0.015em] text-foreground sm:pr-8">
             {isEditMode ? "Edit Pre-Order" : "New Pre-Order"}
           </SheetTitle>
-          <SheetDescription className="pr-8 text-xs text-muted-foreground">
+          <SheetDescription className="pr-12 text-xs text-muted-foreground sm:pr-8">
             {isEditMode
               ? "Update the booking. Advance already synced to Cashbook stays locked."
               : "Book festival or bulk orders. Advances post to today's Cashbook."}
@@ -492,8 +525,38 @@ export function PreOrderSheet({
             e.preventDefault();
             handleSubmit();
           }}
-          className="flex-1 space-y-5 overflow-y-auto overscroll-contain bg-card px-4 py-4 sm:px-5 sm:py-5"
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-card px-4 py-4 sm:px-5 sm:py-5"
         >
+          {/* Recent / 1-tap customers first so regular shops never trigger the keyboard */}
+          {frequentCustomerChips.length > 0 && (
+            <div
+              role="group"
+              aria-label="Recent customers"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {frequentCustomerChips.map((chip) => {
+                const active =
+                  customer.trim().toLowerCase() === chip.toLowerCase();
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectCustomer(chip)}
+                    className={cn(
+                      "inline-flex min-h-11 items-center rounded-full border border-transparent px-3 py-1.5 text-xs font-medium transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:min-h-0 sm:px-2.5 sm:py-1",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                        : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+                    )}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Customer, phone & channel */}
           <div className="space-y-2.5">
             <div className="relative space-y-1.5">
@@ -512,6 +575,7 @@ export function PreOrderSheet({
                     channel={effectiveChannel}
                     onChange={setChannelOverride}
                     ariaLabel="Pre-order customer channel"
+                    itemClassName="h-11 min-w-[44px] px-3 text-[13px] sm:h-6 sm:min-w-0 sm:px-1.5 sm:text-[11px]"
                   />
                 </div>
               </div>
@@ -544,7 +608,7 @@ export function PreOrderSheet({
                         e.preventDefault();
                         handleSelectCustomer(opt);
                       }}
-                      className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97]"
+                      className="flex min-h-[44px] w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97] motion-reduce:transition-none sm:min-h-0"
                     >
                       <span>{opt}</span>
                       <span className="text-[11px] text-muted-foreground">
@@ -689,10 +753,7 @@ export function PreOrderSheet({
             <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card">
               {orderedProducts.map((product) => {
                 const entry = draft[product.id];
-                const unit =
-                  entry?.unit && product.allowedUnits.includes(entry.unit)
-                    ? entry.unit
-                    : product.defaultUnit;
+                const unit = entry?.unit ?? product.defaultUnit;
                 const rateValue = entry?.rateManual
                   ? entry.rate
                   : (resolvedRates[product.id] ?? "");
@@ -749,46 +810,36 @@ export function PreOrderSheet({
                     </div>
 
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      {product.allowedUnits.length > 1 ? (
-                        <div
-                          role="group"
-                          aria-label={`${product.name} unit`}
-                          className="inline-flex shrink-0 rounded-lg bg-muted p-0.5 dark:bg-background"
-                        >
-                          {product.allowedUnits.map((option) => (
-                            <button
-                              key={option}
-                              type="button"
-                              aria-pressed={unit === option}
-                              onClick={() =>
-                                updateDraft(product, {
-                                  unit: option,
-                                  rateManual: false,
-                                  rate: "",
-                                })
-                              }
-                              className={cn(
-                                "h-9 min-w-9 rounded-[6px] px-2 text-[11px] font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98]",
-                                unit === option
-                                  ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                                  : "text-muted-foreground hover:text-foreground"
-                              )}
-                            >
-                              {option}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="inline-flex h-9 shrink-0 items-center rounded-md bg-muted px-2 text-[11px] font-medium text-muted-foreground">
-                          {unit === "pkt"
-                            ? `pkt (${product.piecesPerPacket ?? 2} pcs)`
-                            : unit === "kg"
-                              ? "kg"
-                              : "pc"}
-                        </span>
-                      )}
+                      <div
+                        role="group"
+                        aria-label={`${product.name} unit`}
+                        className="inline-flex shrink-0 rounded-lg bg-muted p-0.5 dark:bg-background"
+                      >
+                        {ALL_UNITS.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            aria-pressed={unit === option}
+                            onClick={() =>
+                              updateDraft(product, {
+                                unit: option,
+                                rateManual: false,
+                                rate: "",
+                              })
+                            }
+                            className={cn(
+                              "h-11 min-w-11 rounded-[6px] px-2.5 text-[11px] font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none sm:h-9 sm:min-w-9 sm:px-2",
+                              unit === option
+                                ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
 
-                      <label className="flex h-10 min-w-0 flex-1 items-center overflow-hidden rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+                      <label className="flex h-11 min-w-0 flex-1 items-center overflow-hidden rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 sm:h-10">
                         <span className="shrink-0 pl-2.5 text-[10px] font-medium text-muted-foreground">
                           Qty
                         </span>
@@ -807,7 +858,7 @@ export function PreOrderSheet({
                         />
                       </label>
 
-                      <label className="flex h-10 w-[118px] shrink-0 items-center overflow-hidden rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+                      <label className="flex h-11 w-[118px] shrink-0 items-center overflow-hidden rounded-lg border border-input bg-card focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 sm:h-10">
                         <span className="shrink-0 pl-2.5 text-[10px] font-medium text-muted-foreground">
                           @₹
                         </span>
@@ -829,6 +880,44 @@ export function PreOrderSheet({
                         />
                       </label>
                     </div>
+
+                    {unit === "kg" && (
+                      <div
+                        role="group"
+                        aria-label={`${product.name} quick weight`}
+                        className="mt-1.5 flex flex-wrap items-center gap-1.5"
+                      >
+                        {QUICK_KG_WEIGHTS.map((weight) => {
+                          const active =
+                            Math.abs(roundedQty - weight.value) < 1e-9;
+                          return (
+                            <button
+                              key={weight.label}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() =>
+                                updateDraft(product, {
+                                  qty: String(weight.value),
+                                })
+                              }
+                              className={cn(
+                                "num-tabular inline-flex min-h-[38px] items-center justify-center rounded-full border px-3.5 text-[11px] font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none",
+                                active
+                                  ? "border-primary bg-primary-soft text-primary"
+                                  : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+                              )}
+                            >
+                              {weight.label}
+                            </button>
+                          );
+                        })}
+                        {roundedQty > 0 && (
+                          <span className="num-tabular ml-auto text-[11px] text-muted-foreground">
+                            {formatKgDisplay(roundedQty)}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -876,7 +965,7 @@ export function PreOrderSheet({
                 }}
                 aria-expanded={deliveryOpen}
                 className={cn(
-                  "h-10 shrink-0 rounded-full border px-3 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-8 sm:px-2.5",
+                  "h-11 shrink-0 rounded-full border px-3 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:h-8 sm:px-2.5",
                   deliveryOpen
                     ? "border-primary/40 bg-primary-soft text-primary"
                     : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
@@ -905,7 +994,7 @@ export function PreOrderSheet({
                       value={deliveryRaw}
                       onChange={(e) => setDeliveryRaw(e.target.value)}
                       placeholder="0"
-                      className="num-tabular h-10 bg-card pl-6 text-right text-base sm:h-8 sm:text-xs"
+                      className="num-tabular h-11 bg-card pl-6 text-right text-base sm:h-8 sm:text-xs"
                     />
                   </div>
                 </div>
@@ -1065,25 +1154,65 @@ export function PreOrderSheet({
           </div>
         </form>
 
-        <SheetFooter className="flex-row items-center justify-end gap-2 border-t border-border bg-surface-warm px-4 py-3 sm:px-5 sm:py-3.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-            className="h-11 flex-1 px-3 text-[13px] font-medium text-body-ink hover:bg-muted hover:text-foreground sm:h-9 sm:flex-none sm:text-xs"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            form="preorder-sheet-form"
-            size="sm"
-            className="h-11 flex-1 px-4 text-[13px] font-semibold sm:h-9 sm:flex-none sm:text-xs"
-          >
-            <Check data-icon="inline-start" />
-            <span>{isEditMode ? "Save Changes" : "Save Pre-Order"}</span>
-          </Button>
+        <SheetFooter className="shrink-0 gap-2 border-t border-border bg-card/95 px-4 pt-3 pb-3 backdrop-blur-md sm:flex-row sm:items-center sm:justify-end sm:bg-surface-warm sm:px-5 sm:py-3.5 sm:pb-4 sm:backdrop-blur-none">
+          {/* Mobile live total / balance due row inside the shrink-0 bar */}
+          <div className="flex items-center justify-between gap-3 sm:hidden">
+            <div className="min-w-0">
+              <span className="metric-label block">
+                {clampedAdvance > 0 && orderTotal > 0
+                  ? "Balance due"
+                  : "Order total"}
+              </span>
+              <span className="num-tabular mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                Total {formatINR(orderTotal)}
+                {clampedAdvance > 0
+                  ? ` · Adv ${formatINR(clampedAdvance)}`
+                  : ""}
+                {deliveryCharge && deliveryCharge > 0
+                  ? ` · incl. ${formatINR(deliveryCharge)} delivery`
+                  : ""}
+              </span>
+            </div>
+            <CurrencyAmount
+              value={
+                clampedAdvance > 0 && orderTotal > 0
+                  ? balanceOnDelivery
+                  : orderTotal
+              }
+              variant="hero"
+              className={cn(
+                "shrink-0 text-[24px] leading-none font-semibold tracking-[-0.02em]",
+                orderTotal <= 0
+                  ? "text-muted-foreground"
+                  : clampedAdvance > 0 && balanceOnDelivery > 0
+                    ? "text-udhari"
+                    : "text-income"
+              )}
+            />
+          </div>
+
+          <div className="flex items-center gap-2 sm:contents">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+              className="h-11 min-h-[44px] flex-1 px-3 text-[13px] font-medium text-body-ink hover:bg-muted hover:text-foreground sm:h-9 sm:min-h-0 sm:flex-none sm:text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="preorder-sheet-form"
+              size="sm"
+              className="h-12 min-h-[48px] flex-[1.4] px-3 text-[13px] font-semibold sm:h-9 sm:min-h-0 sm:flex-none sm:px-4 sm:text-xs"
+            >
+              <Check data-icon="inline-start" />
+              <span className="truncate">
+                {isEditMode ? "Save Changes" : "Save Pre-Order"}
+              </span>
+            </Button>
+          </div>
         </SheetFooter>
       </SheetContent>
     </Sheet>

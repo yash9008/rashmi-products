@@ -159,7 +159,7 @@ function StatusProgression({
             aria-pressed={active}
             onClick={() => onSetStatus(order.id, step.id)}
             className={cn(
-              "h-7 rounded-[6px] px-2 text-[10px] font-medium whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98]",
+              "h-11 rounded-[6px] px-3 text-[11px] font-medium whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none sm:h-7 sm:px-2 sm:text-[10px]",
               active
                 ? "bg-card text-primary shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                 : "text-muted-foreground hover:text-foreground"
@@ -195,7 +195,7 @@ function DeliverPopover({
             variant={balance > 0 ? "default" : "outline"}
             className={cn(
               "h-8 px-2.5 text-[11px] font-medium",
-              compact && "h-10 text-xs",
+              compact && "h-11 text-xs",
               balance === 0 &&
                 "border-income/40 bg-income-soft text-income hover:bg-income-soft/80 hover:text-income"
             )}
@@ -257,7 +257,7 @@ function DeliverPopover({
               onDeliver(order, "cash");
               setOpen(false);
             }}
-            className="h-9 w-full text-xs font-semibold"
+            className="h-11 w-full text-xs font-semibold sm:h-9"
           >
             Mark Delivered
           </Button>
@@ -301,7 +301,7 @@ function ConfirmPopover({
             size="sm"
             variant="ghost"
             onClick={() => setOpen(false)}
-            className="h-9 text-xs"
+            className="h-11 text-xs sm:h-9"
           >
             Keep
           </Button>
@@ -313,7 +313,7 @@ function ConfirmPopover({
               onConfirm();
               setOpen(false);
             }}
-            className="h-9 text-xs"
+            className="h-11 text-xs sm:h-9"
           >
             {confirmLabel}
           </Button>
@@ -331,7 +331,7 @@ function KitchenPrepTile({
   marathiName?: string;
 }) {
   return (
-    <div className="rounded-lg border border-border/70 bg-surface-warm/75 px-3 py-2.5 transition-colors hover:bg-surface-warm dark:bg-surface-warm/40 dark:hover:bg-surface-warm/60">
+    <div className="rounded-2xl border border-border/70 bg-surface-warm/75 px-3 py-2.5 transition-colors hover:bg-surface-warm sm:rounded-lg dark:bg-surface-warm/40 dark:hover:bg-surface-warm/60">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-xs font-medium text-foreground">
@@ -461,6 +461,15 @@ export function PreOrdersView({
     [orders]
   );
 
+  const dueTodayCount = React.useMemo(
+    () =>
+      todayISO
+        ? activeOrders.filter((order) => order.deliveryDate === todayISO)
+            .length
+        : 0,
+    [activeOrders, todayISO]
+  );
+
   const dateTabs = React.useMemo(() => {
     const counts = new Map<string, number>();
     for (const order of activeOrders) {
@@ -570,7 +579,7 @@ export function PreOrdersView({
   const renderActions = (order: PreOrder, compact: boolean) => {
     const isActive =
       order.status !== "delivered" && order.status !== "cancelled";
-    const iconButtonClass = compact ? "size-10" : "size-8";
+    const iconButtonClass = compact ? "size-11" : "size-8";
     return (
       <div
         className={cn(
@@ -644,7 +653,7 @@ export function PreOrdersView({
             onClick={() => void handleWhatsApp(order)}
             className={cn(
               "h-8 gap-1.5 px-2.5 text-[11px] font-medium",
-              compact && "h-10 text-xs"
+              compact && "h-11 text-xs"
             )}
           >
             <MessageSquareText data-icon="inline-start" strokeWidth={1.6} />
@@ -678,7 +687,7 @@ export function PreOrdersView({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div className="flex min-h-0 flex-1 flex-col bg-background pb-36 sm:pb-0">
       <section
         aria-label="Pre-order overview"
         className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4"
@@ -692,14 +701,84 @@ export function PreOrdersView({
               आगाऊ ऑर्डर
             </span>
           </div>
-          <span className="num-tabular text-[11px] text-muted-foreground">
+          <span className="num-tabular hidden text-[11px] text-muted-foreground sm:inline">
             {kpis.totalOrders} booked · {kpis.pendingCount} pending ·{" "}
             {kpis.deliveredCount} delivered
           </span>
         </div>
 
-        {/* Unified 4-column hairline KPI bar */}
-        <div className="mt-4 grid grid-cols-2 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] lg:grid-cols-[1.25fr_1fr_1fr_1fr] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        {/* Calm Slice-style mobile hero (< sm): centered active count + two stat cards */}
+        <div className="mt-3 sm:hidden">
+          <div className="rounded-2xl border border-border bg-card px-4 py-4 text-center shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <span className="metric-label">Active Orders</span>
+            <div className="mt-1.5 flex items-baseline justify-center gap-1.5">
+              <span className="num-tabular text-[34px] leading-none font-semibold tracking-[-0.03em] text-foreground">
+                {activeOrders.length}
+              </span>
+              <span className="text-xs font-medium text-muted-foreground">
+                {activeOrders.length === 1 ? "order" : "orders"}
+              </span>
+            </div>
+            {dueTodayCount > 0 && (
+              <div className="mt-2.5 flex justify-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-udhari-soft px-2.5 py-1 text-[11px] font-semibold text-udhari">
+                  <span
+                    className="size-1.5 rounded-full bg-udhari"
+                    aria-hidden="true"
+                  />
+                  Due Today · {dueTodayCount}
+                </span>
+              </div>
+            )}
+            <p className="num-tabular mt-2 text-[11px] leading-4 text-muted-foreground">
+              {kpis.totalOrders} booked · Total {formatINR(kpis.totalBooked)}
+              {topPrep
+                ? ` · ${topPrep.totalQty} ${formatUnitLabel(topPrep.unit)} prep`
+                : ""}
+            </p>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <span className="metric-label">Pending Value</span>
+              <div className="mt-1.5">
+                <CurrencyAmount
+                  value={kpis.totalBalanceDue}
+                  className={cn(
+                    "text-[18px] leading-none font-semibold tracking-[-0.02em]",
+                    kpis.totalBalanceDue > 0
+                      ? "text-udhari"
+                      : "text-muted-foreground"
+                  )}
+                />
+              </div>
+              <span className="num-tabular mt-1.5 block text-[11px] leading-4 text-muted-foreground">
+                {kpis.pendingCount} pending{" "}
+                {kpis.pendingCount === 1 ? "order" : "orders"}
+              </span>
+            </div>
+            <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <span className="metric-label">Advance &amp; Collected</span>
+              <div className="mt-1.5">
+                <CurrencyAmount
+                  value={kpis.totalCollected}
+                  className={cn(
+                    "text-[18px] leading-none font-semibold tracking-[-0.02em]",
+                    kpis.totalCollected > 0
+                      ? "text-income"
+                      : "text-muted-foreground"
+                  )}
+                />
+              </div>
+              <span className="mt-1.5 block text-[11px] leading-4 text-muted-foreground">
+                Synced to Cashbook
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Unified 4-column hairline KPI bar (sm+) */}
+        <div className="mt-4 hidden grid-cols-2 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:grid lg:grid-cols-[1.25fr_1fr_1fr_1fr] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="col-span-2 min-w-0 border-b border-border/70 bg-surface-warm/65 px-4 py-3.5 sm:px-5 sm:py-4 lg:col-span-1 lg:border-r lg:border-b-0 dark:bg-surface-warm/40">
             <span className="metric-label">Total Booked</span>
             <div className="mt-1.5">
@@ -786,7 +865,7 @@ export function PreOrdersView({
                   onClick={() => setCampaignFilter(campaign)}
                   aria-pressed={active}
                   className={cn(
-                    "inline-flex min-h-11 items-center rounded-full border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                    "inline-flex min-h-11 items-center rounded-full border border-transparent px-3 py-1 text-[11px] font-medium transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:min-h-0 sm:px-2.5",
                     active
                       ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
                       : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
@@ -798,7 +877,7 @@ export function PreOrdersView({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
             <ToggleGroup
               value={[statusFilter]}
               onValueChange={(vals) => {
@@ -813,7 +892,7 @@ export function PreOrdersView({
                 }
               }}
               spacing={0}
-              className="rounded-lg bg-muted p-0.5 dark:bg-background"
+              className="grid w-full grid-cols-4 rounded-lg bg-muted p-0.5 dark:bg-background sm:flex sm:w-auto"
               aria-label="Filter pre-orders by status"
             >
               {(
@@ -827,14 +906,14 @@ export function PreOrdersView({
                 <ToggleGroupItem
                   key={option.id}
                   value={option.id}
-                  className="h-8 rounded-md border-0 px-2.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] sm:h-7"
+                  className="h-11 rounded-md border-0 px-3 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] sm:h-7 sm:px-2.5"
                 >
                   {option.label}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
 
-            <div className="relative min-w-0 flex-1 sm:max-w-64">
+            <div className="relative w-full min-w-0 sm:max-w-64">
               <Search
                 strokeWidth={1.6}
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -845,7 +924,7 @@ export function PreOrdersView({
                 placeholder="Search customer, item, slot..."
                 aria-label="Search pre-orders"
                 readOnly={!onSearchChange}
-                className="h-9 border-transparent bg-muted/65 pr-2.5 pl-8 text-base hover:bg-muted focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-primary/25 sm:h-8 sm:text-xs"
+                className="h-11 border-transparent bg-muted/65 pr-2.5 pl-8 text-base hover:bg-muted focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-primary/25 sm:h-8 sm:text-xs"
               />
             </div>
           </div>
@@ -853,7 +932,7 @@ export function PreOrdersView({
       </section>
 
       {orders.length === 0 ? (
-        <div className="mx-4 mb-6 rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:mx-6">
+        <div className="mx-4 mb-6 rounded-2xl border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:mx-6 sm:rounded-lg">
           <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <PackageCheck className="size-5" strokeWidth={1.6} />
           </div>
@@ -881,7 +960,7 @@ export function PreOrdersView({
           {/* Kitchen Prep Target card */}
           <section
             aria-label="Kitchen prep target"
-            className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+            className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:rounded-xl dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface-warm/65 px-5 py-4 dark:bg-surface-warm/40">
               <div className="flex flex-wrap items-baseline gap-2">
@@ -897,7 +976,7 @@ export function PreOrdersView({
                 size="sm"
                 variant="outline"
                 onClick={() => void handleCopyPrep()}
-                className="h-9 gap-1.5 px-2.5 text-[11px] font-medium sm:h-8"
+                className="h-11 gap-1.5 px-2.5 text-[11px] font-medium sm:h-8"
               >
                 <Copy data-icon="inline-start" strokeWidth={1.6} />
                 <span>Copy Marathi Prep List</span>
@@ -971,7 +1050,7 @@ export function PreOrdersView({
           {/* Delivery & Collection Queue card */}
           <section
             aria-label="Delivery and collection queue"
-            className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+            className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:rounded-xl dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-surface-warm/65 px-5 py-4 dark:bg-surface-warm/40">
               <div>
@@ -1146,8 +1225,8 @@ export function PreOrdersView({
                   </Table>
                 </div>
 
-                {/* Mobile stacked cards (< md — zero clipping) */}
-                <div className="divide-y divide-border/70 md:hidden">
+                {/* Mobile stacked cards (< md — calm hairline cards, zero clipping) */}
+                <div className="flex flex-col gap-2.5 p-3 md:hidden">
                   {queue.map((order) => {
                     const balance = computePreOrderBalance(order);
                     const channel = resolveOrderChannel(
@@ -1162,7 +1241,7 @@ export function PreOrdersView({
                       <div
                         key={order.id}
                         className={cn(
-                          "space-y-3 p-3.5",
+                          "space-y-3 rounded-2xl border border-border/80 bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]",
                           order.status === "cancelled" && "opacity-65"
                         )}
                       >
@@ -1272,6 +1351,25 @@ export function PreOrdersView({
               </>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Floating primary CTA pinned above the mobile bottom tab bar (< sm) */}
+      {onOpenNewPreOrder && (
+        <div
+          className="pointer-events-none fixed inset-x-0 z-40 px-4 sm:hidden"
+          style={{
+            bottom: "calc(3.5rem + env(safe-area-inset-bottom, 0px) + 0.75rem)",
+          }}
+        >
+          <Button
+            type="button"
+            onClick={onOpenNewPreOrder}
+            className="pointer-events-auto h-12 min-h-[48px] w-full rounded-xl text-sm font-semibold shadow-[0_10px_28px_-10px_rgba(22,22,20,0.45)] motion-reduce:transition-none"
+          >
+            <Plus data-icon="inline-start" strokeWidth={1.8} />
+            <span>New Pre-Order</span>
+          </Button>
         </div>
       )}
     </div>

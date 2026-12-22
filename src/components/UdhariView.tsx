@@ -3,6 +3,8 @@
 import * as React from "react";
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   IndianRupee,
@@ -44,6 +46,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatINR, formatShortDate } from "@/lib/format";
 import {
+  CHANNEL_LABELS,
   collectUdhariPartyKeys,
   resolvePartyChannel,
 } from "@/lib/party-channels";
@@ -339,6 +342,11 @@ export function UdhariView({
 
   const [filter, setFilter] = React.useState<CustomerFilter>("all");
   const [productsOpen, setProductsOpen] = React.useState(false);
+  // Phone (< sm) master-detail navigation: false lands on the vertical customer
+  // list, true shows the selected customer's statement.
+  const [mobileDetailOpen, setMobileDetailOpen] = React.useState(() =>
+    Boolean(selectedCustomer?.trim())
+  );
 
   // The Products sheet sits inside this view, so the page cannot see it open.
   // Report it (and report closed on unmount) so Alt+1/3/4 cannot unmount the
@@ -444,6 +452,40 @@ export function UdhariView({
     }
     return filteredSummaries[0] ?? null;
   }, [summaries, filteredSummaries, selectedKey]);
+
+  // The detail screen is only valid while the selected customer still exists.
+  // If they disappear (last order/payment deleted, rename, roster emptied),
+  // fall back to the phone customer list without a stale detail screen.
+  const mobileDetailVisible =
+    mobileDetailOpen &&
+    summaries.length > 0 &&
+    Boolean(activeSummary) &&
+    (!selectedKey || summaries.some((s) => s.key === selectedKey));
+
+  // A detail screen starts at its own top, never at the list's scroll offset.
+  React.useEffect(() => {
+    if (!mobileDetailVisible) return;
+    window.scrollTo({ top: 0 });
+  }, [mobileDetailVisible]);
+
+  const openCustomerDetail = (
+    cust: (typeof summaries)[number],
+    openPayment = false
+  ) => {
+    setOverpaymentConfirm(null);
+    setPaymentScope(null);
+    onSelectCustomer(cust.customer);
+    if (openPayment && cust.balance > 0) {
+      setPaymentOpenForKey(cust.key);
+      setPaymentAmount(String(cust.balance));
+      setPaymentMode("cash");
+      setPaymentDate(todayISO || selectedDate);
+      setPaymentNote("");
+    } else {
+      setPaymentOpenForKey(null);
+    }
+    setMobileDetailOpen(true);
+  };
 
   const paymentOpen =
     Boolean(activeSummary) && paymentOpenForKey === activeSummary?.key;
@@ -767,11 +809,19 @@ export function UdhariView({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 flex-col bg-background sm:pb-0",
+        mobileDetailVisible ? "max-sm:pb-8" : "pb-36"
+      )}
+    >
       {/* Top Header + Receivables KPI Cards */}
       <section
         aria-label="Udhari overview"
-        className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4"
+        className={cn(
+          "px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4",
+          mobileDetailVisible && "max-sm:hidden"
+        )}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-2.5">
@@ -789,7 +839,7 @@ export function UdhariView({
               size="sm"
               variant="outline"
               onClick={() => setProductsOpen(true)}
-              className="h-10 text-[13px] font-medium text-body-ink hover:border-primary hover:bg-surface-warm hover:text-primary sm:h-8 sm:text-xs"
+              className="h-11 text-[13px] font-medium text-body-ink hover:border-primary hover:bg-surface-warm hover:text-primary sm:h-8 sm:text-xs"
             >
               <Package data-icon="inline-start" strokeWidth={1.6} />
               <span>Products ({store.products.length})</span>
@@ -800,7 +850,7 @@ export function UdhariView({
               size="sm"
               variant={summaries.length > 0 ? "default" : "outline"}
               onClick={() => onOpenAddOrder()}
-              className="h-10 text-[13px] font-medium sm:h-8 sm:text-xs"
+              className="hidden h-10 text-[13px] font-medium sm:inline-flex sm:h-8 sm:text-xs"
             >
               <Plus data-icon="inline-start" strokeWidth={1.6} />
               <span>New Udhari</span>
@@ -808,8 +858,82 @@ export function UdhariView({
           </div>
         </div>
 
-        {/* Compact receivables summary below lg keeps the customer list + New Udhari reachable. */}
-        <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:hidden">
+        {/* Calm Slice-style mobile hero (< sm): centered pending balance + two stat cards */}
+        <div className="mt-3 sm:hidden">
+          <div className="rounded-2xl border border-border bg-card px-4 py-4 text-center shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+            <span className="metric-label">Pending Udhari</span>
+            <div className="mt-1.5 flex justify-center">
+              <CurrencyAmount
+                value={totals.totalPending}
+                variant="hero"
+                className={cn(
+                  "text-[34px] leading-none font-semibold tracking-[-0.03em] tabular-nums",
+                  totals.totalPending > 0
+                    ? "text-udhari"
+                    : store.udhariOrders.length === 0 &&
+                        totals.totalPending === 0
+                      ? "text-muted-foreground"
+                      : "text-income"
+                )}
+              />
+            </div>
+            <span className="marathi-cue mt-1 block text-[12px] text-muted-foreground">
+              बाकी उधारी
+            </span>
+            <p className="num-tabular mt-2 text-[11px] leading-4 text-muted-foreground">
+              {totals.pendingCustomerCount} pending ·{" "}
+              {totals.settledCustomerCount} settled
+              {totals.advanceCustomerCount > 0
+                ? ` · ${totals.advanceCustomerCount} advance`
+                : ""}
+            </p>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <span className="metric-label">Total Billed</span>
+              <div className="mt-1.5">
+                <CurrencyAmount
+                  value={totals.totalBilled}
+                  className="text-[18px] leading-none font-semibold tracking-[-0.02em] text-foreground"
+                />
+              </div>
+              <span className="num-tabular mt-1.5 block text-[11px] leading-4 text-muted-foreground">
+                {store.udhariOrders.length}{" "}
+                {store.udhariOrders.length === 1 ? "order" : "orders"}
+              </span>
+            </div>
+            <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <span className="metric-label">Collected</span>
+              <div className="mt-1.5">
+                <CurrencyAmount
+                  value={totals.totalPaid}
+                  className={cn(
+                    "text-[18px] leading-none font-semibold tracking-[-0.02em]",
+                    totals.totalPaid > 0
+                      ? "text-income"
+                      : "text-muted-foreground"
+                  )}
+                />
+              </div>
+              <span
+                className={cn(
+                  "num-tabular mt-1.5 block text-[11px] leading-4",
+                  totals.totalAdvance > 0
+                    ? "text-income"
+                    : "text-muted-foreground"
+                )}
+              >
+                {totals.totalAdvance > 0
+                  ? `Advance held: ${formatINR(totals.totalAdvance)}`
+                  : `${store.udhariPayments.length} ${store.udhariPayments.length === 1 ? "payment" : "payments"}`}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Compact receivables summary for tablet keeps the customer list + New Udhari reachable. */}
+        <div className="mt-3 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:block lg:hidden dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3 px-4 py-3.5">
             <div className="min-w-0">
               <span className="metric-label">Pending Receivables</span>
@@ -929,9 +1053,127 @@ export function UdhariView({
         </div>
       </section>
 
+      {/* Phone Screen 1 (< sm): calm vertical master list of customers. */}
+      {!mobileDetailVisible && summaries.length > 0 && (
+        <div className="mx-4 mb-6 flex flex-col gap-3 sm:hidden">
+          <div className="rounded-xl border border-border/70 bg-surface-warm p-1.5">
+            <CustomerFilterToggle
+              filter={filter}
+              onChange={setFilter}
+              counts={{
+                all: summaries.length,
+                pending: totals.pendingCustomerCount,
+                paid: totals.paidCustomerCount,
+              }}
+            />
+          </div>
+
+          {filteredSummaries.length === 0 ? (
+            <div className="rounded-2xl border border-border/70 bg-card px-4 py-8 text-center">
+              <p className="text-[13px] font-medium text-foreground">
+                No matching customers
+              </p>
+              <p className="mx-auto mt-1 max-w-xs text-[11px] leading-4 text-muted-foreground">
+                Try switching the filter to All or clearing the search bar.
+              </p>
+            </div>
+          ) : (
+            <ul aria-label="Customers" className="space-y-2.5">
+              {filteredSummaries.map((cust) => {
+                const channelLabel =
+                  CHANNEL_LABELS[
+                    resolvePartyChannel(
+                      cust.customer,
+                      partyChannels,
+                      udhariPartyKeys
+                    )
+                  ];
+                return (
+                  <li key={cust.key}>
+                    <div className="relative rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(22,22,20,0.025)] transition-colors hover:border-border active:bg-surface-warm dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                      {/* Full-card tap target; the Pay pill sits above it so
+                          it stays independently tappable. */}
+                      <button
+                        type="button"
+                        onClick={() => openCustomerDetail(cust)}
+                        aria-label={getCustomerRowLabel(cust)}
+                        title={cust.customer}
+                        className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                      />
+                      <div className="pointer-events-none relative z-[1] flex items-center gap-3 px-3.5 py-3">
+                        <span
+                          aria-hidden="true"
+                          className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-[12px] font-semibold tracking-wide text-muted-foreground ring-1 ring-border/70"
+                        >
+                          {getCustomerInitials(cust.customer)}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[14px] leading-5 font-semibold break-words text-foreground">
+                            {cust.customer}
+                          </p>
+                          <p className="num-tabular mt-0.5 flex flex-wrap items-center gap-x-1 text-[11px] leading-4 text-muted-foreground">
+                            <span>
+                              {cust.orderCount}{" "}
+                              {cust.orderCount === 1 ? "order" : "orders"}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatShortDate(cust.lastActivityDate)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{channelLabel}</span>
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1.5">
+                          <div className="flex items-center gap-1">
+                            {cust.status === "pending" ? (
+                              <CurrencyAmount
+                                value={cust.balance}
+                                className="text-[15px] leading-none font-semibold text-udhari"
+                              />
+                            ) : cust.status === "advance" ? (
+                              <span className="num-tabular text-[12px] font-semibold whitespace-nowrap text-income">
+                                {formatINR(Math.abs(cust.balance))} adv
+                              </span>
+                            ) : (
+                              <span className="flex flex-col items-end leading-tight text-income">
+                                <span className="text-[11px] font-medium">
+                                  Settled
+                                </span>
+                                <CurrencyAmount
+                                  value={0}
+                                  className="text-[12px] font-semibold"
+                                />
+                              </span>
+                            )}
+                            <ChevronRight
+                              className="size-4 shrink-0 text-muted-foreground/70"
+                              strokeWidth={1.6}
+                              aria-hidden="true"
+                            />
+                          </div>
+                          {cust.status === "pending" && (
+                            <button
+                              type="button"
+                              onClick={() => openCustomerDetail(cust, true)}
+                              aria-label={`Pay ${formatINR(cust.balance)} for ${cust.customer}`}
+                              className="pointer-events-auto relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-primary px-3.5 text-[12px] font-semibold text-primary-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-hover active:scale-[0.97] motion-reduce:transition-none"
+                            >
+                              Pay
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
       {summaries.length === 0 ? (
         /* Empty state teaches the workflow instead of stating absence */
-        <div className="mx-4 mb-6 rounded-xl border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:mx-6">
+        <div className="mx-4 mb-6 rounded-xl border border-border bg-card px-6 py-10 text-center shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:mx-6 sm:py-14 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <ReceiptText className="size-5" strokeWidth={1.6} />
           </div>
@@ -946,7 +1188,7 @@ export function UdhariView({
             type="button"
             size="sm"
             onClick={() => onOpenAddOrder()}
-            className="mt-5 h-9 text-xs font-medium"
+            className="mt-5 hidden h-9 text-xs font-medium sm:inline-flex"
           >
             <Plus data-icon="inline-start" strokeWidth={1.6} />
             <span>New Udhari Order</span>
@@ -954,11 +1196,16 @@ export function UdhariView({
         </div>
       ) : (
         /* Khata workspace: customer rail/pane + selected-customer statement.
-           Desktop keeps the 320px master-detail ledger sheet; mobile lifts the
-           roster into a horizontal rail so the statement stays above the fold. */
-        <div className="mx-4 mb-6 grid grid-cols-1 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:mx-6 xl:grid-cols-[320px_minmax(0,1fr)] xl:divide-x xl:divide-border/70">
-          {/* Mobile / tablet: filter + horizontal customer rail */}
-          <div className="overflow-hidden border-b border-border/70 xl:hidden">
+           Tablet keeps the horizontal rail, desktop the 320px sidebar; phone
+           (< sm) uses Screen 1 list / Screen 2 detail master-detail. */
+        <div
+          className={cn(
+            "mx-4 mb-6 grid grid-cols-1 max-sm:overflow-visible sm:overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:mx-6 xl:grid-cols-[320px_minmax(0,1fr)] xl:divide-x xl:divide-border/70",
+            !mobileDetailVisible && "max-sm:hidden"
+          )}
+        >
+          {/* Tablet: filter + horizontal customer rail (phone uses Screen 1 list) */}
+          <div className="hidden overflow-hidden border-b border-border/70 sm:block xl:hidden">
             <div className="border-b border-border/70 bg-surface-warm px-4 py-2.5">
               <CustomerFilterToggle
                 filter={filter}
@@ -996,7 +1243,7 @@ export function UdhariView({
                     <li key={cust.key} className="snap-start">
                       <div
                         className={cn(
-                          "relative flex w-[184px] flex-col rounded-xl border transition-colors",
+                          "relative flex w-[200px] flex-col rounded-2xl border transition-colors",
                           isSelected
                             ? "border-primary-soft-border bg-primary-soft/80"
                             : "border-border/80 bg-card hover:border-border hover:bg-surface-warm"
@@ -1014,30 +1261,43 @@ export function UdhariView({
                           aria-current={isSelected ? "true" : undefined}
                           aria-label={getCustomerRowLabel(cust)}
                           title={cust.customer}
-                          className="absolute inset-0 z-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                          className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                         />
-                        <div className="pointer-events-none relative z-[1] flex flex-1 flex-col gap-1.5 px-4 py-3">
-                          <span
-                            className={cn(
-                              "block truncate text-xs leading-4",
-                              isSelected
-                                ? "font-semibold text-foreground"
-                                : "font-medium text-body-ink"
-                            )}
-                          >
-                            {cust.customer}
-                          </span>
-                          <span className="num-tabular flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-4 text-muted-foreground">
-                            <span className="whitespace-nowrap">
-                              {cust.orderCount}{" "}
-                              {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
-                              {formatShortDate(cust.lastActivityDate)}
+                        <div className="pointer-events-none relative z-[1] flex flex-1 flex-col gap-2 px-3.5 py-3">
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tracking-wide transition-colors",
+                                isSelected
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-muted text-muted-foreground ring-1 ring-border/70"
+                              )}
+                            >
+                              {getCustomerInitials(cust.customer)}
                             </span>
-                            <span className="pointer-events-auto relative z-10 ml-auto inline-flex shrink-0">
+                            <span className="min-w-0 flex-1">
+                              <span
+                                className={cn(
+                                  "block truncate text-[13px] leading-4",
+                                  isSelected
+                                    ? "font-semibold text-foreground"
+                                    : "font-medium text-body-ink"
+                                )}
+                              >
+                                {cust.customer}
+                              </span>
+                              <span className="num-tabular mt-0.5 block truncate text-[10px] leading-4 text-muted-foreground">
+                                {cust.orderCount}{" "}
+                                {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
+                                {formatShortDate(cust.lastActivityDate)}
+                              </span>
+                            </span>
+                            <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
                               {renderCustomerChannel(cust.customer)}
                             </span>
-                          </span>
-                          <span className="mt-auto flex items-center justify-between gap-1.5 pt-0.5">
+                          </div>
+                          <span className="mt-auto flex items-center justify-between gap-2 pt-0.5">
                             {cust.status === "pending" ? (
                               <button
                                 type="button"
@@ -1059,21 +1319,26 @@ export function UdhariView({
                                       });
                                   }, 80);
                                 }}
-                                className="pointer-events-auto relative z-10 inline-flex h-11 items-center rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-hover active:scale-[0.97]"
+                                className="pointer-events-auto relative z-10 inline-flex h-11 min-w-11 items-center justify-center rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-hover active:scale-[0.97] motion-reduce:transition-none"
                               >
                                 Pay
                               </button>
                             ) : (
-                              <span className="text-[11px] font-medium text-income">
-                                {cust.status === "advance"
-                                  ? `${formatINR(Math.abs(cust.balance))} adv`
-                                  : "Paid"}
-                              </span>
+                              <CustomerStatusBadge status={cust.status} />
                             )}
-                            {cust.status === "pending" && (
+                            {cust.status === "pending" ? (
                               <CurrencyAmount
                                 value={cust.balance}
-                                className="text-[12px] font-semibold text-udhari"
+                                className="text-right text-[13px] font-semibold text-udhari"
+                              />
+                            ) : cust.status === "advance" ? (
+                              <span className="num-tabular text-[12px] font-semibold text-income">
+                                {formatINR(Math.abs(cust.balance))} adv
+                              </span>
+                            ) : (
+                              <CurrencyAmount
+                                value={0}
+                                className="text-[12px] font-medium text-muted-foreground"
                               />
                             )}
                           </span>
@@ -1210,8 +1475,26 @@ export function UdhariView({
           {/* Selected customer statement */}
           <section
             aria-label="Customer accumulation statement"
-            className="flex min-h-0 min-w-0 flex-col overflow-hidden xl:min-h-[380px]"
+            className="flex min-h-0 min-w-0 flex-col max-sm:overflow-visible sm:overflow-hidden xl:min-h-[380px]"
           >
+            {/* Phone Screen 2 top back bar */}
+            <div className="chrome-translucent sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 flex items-center border-b border-border/70 px-2 py-1 backdrop-blur sm:hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  closePaymentBar();
+                  setMobileDetailOpen(false);
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-foreground transition-colors hover:bg-surface-warm active:bg-muted focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+              >
+                <ChevronLeft
+                  className="size-4"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                <span>All Customers</span>
+              </button>
+            </div>
             {!activeSummary ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 py-16 text-center">
                 <p className="text-sm font-medium text-foreground">
@@ -1347,7 +1630,7 @@ export function UdhariView({
                                   cutoffBoundary.cutoffDate && (
                                     <ToggleGroupItem
                                       value="since-cutoff"
-                                      className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                                      className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
                                     >
                                       Since{" "}
                                       {formatShortDate(cutoffBoundary.cutoffDate)}
@@ -1356,14 +1639,14 @@ export function UdhariView({
                                 {showCycleScope && (
                                   <ToggleGroupItem
                                     value="cycle"
-                                    className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                                    className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
                                   >
                                     Current Unpaid
                                   </ToggleGroupItem>
                                 )}
                                 <ToggleGroupItem
                                   value="all"
-                                  className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                                  className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
                                 >
                                   Full History
                                 </ToggleGroupItem>
@@ -1384,7 +1667,7 @@ export function UdhariView({
                                   handleChangeBillCutoffDate(event.target.value)
                                 }
                                 disabled={!onUpdateUdhariBillCutoff}
-                                className="h-7 rounded-md border border-border bg-card px-2 text-[11px] text-foreground outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 disabled:opacity-50"
+                                className="h-11 rounded-md border border-border bg-card px-2 text-base sm:h-8 sm:text-xs text-foreground outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 disabled:opacity-50"
                               />
                               {activeCutoff && onUpdateUdhariBillCutoff && (
                                 <Button
@@ -1392,7 +1675,7 @@ export function UdhariView({
                                   size="sm"
                                   variant="ghost"
                                   onClick={handleClearBillCutoff}
-                                  className="h-7 px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                                  className="h-11 px-2 text-xs font-medium text-muted-foreground hover:text-foreground sm:h-8 sm:text-[11px]"
                                 >
                                   Clear
                                 </Button>
@@ -1487,7 +1770,7 @@ export function UdhariView({
                                   onClick={() =>
                                     setPaymentAmount(String(fullPaymentTarget))
                                   }
-                                  className="text-[11px] font-medium whitespace-nowrap text-primary hover:underline hover:underline-offset-2"
+                                  className="inline-flex min-h-[44px] items-center px-2 text-[11px] font-medium whitespace-nowrap text-primary hover:underline hover:underline-offset-2 sm:min-h-0"
                                 >
                                   Full ({formatINR(fullPaymentTarget)})
                                 </button>
@@ -1618,7 +1901,7 @@ export function UdhariView({
                                 type="button"
                                 size="sm"
                                 variant="outline"
-                                className="h-7 border-udhari/35 bg-card px-2.5 text-[11px]"
+                                className="h-11 border-udhari/35 bg-card px-3 text-xs sm:h-7 sm:px-2.5 sm:text-[11px]"
                                 onClick={() => {
                                   setPaymentAmount(
                                     String(activeSummary.balance)
@@ -1632,7 +1915,7 @@ export function UdhariView({
                             <Button
                               type="button"
                               size="sm"
-                              className="h-7 px-2.5 text-[11px]"
+                              className="h-11 px-3 text-xs sm:h-7 sm:px-2.5 sm:text-[11px]"
                               onClick={() =>
                                 commitPayment(overpaymentConfirm.amount)
                               }
@@ -1646,8 +1929,8 @@ export function UdhariView({
                   )}
                 </div>
 
-                {/* Stacked statement (< lg — zero horizontal clipping) */}
-                <div className="divide-y divide-border/70 lg:hidden">
+                {/* Stacked statement cards (< lg — calm, airy, zero horizontal clipping) */}
+                <div className="flex flex-col gap-2.5 bg-surface-warm/30 p-3 sm:p-4 lg:hidden">
                   {activeSummary.timeline.map((item, idx) => {
                     const showSettledDivider =
                       item.runningBalance === 0 &&
@@ -1658,7 +1941,7 @@ export function UdhariView({
                       const isSettled = item.remaining <= 0;
                       return (
                         <React.Fragment key={o.id}>
-                          <div className="px-4 py-3">
+                          <div className="rounded-2xl border border-border/80 bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(22,22,20,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <p
@@ -1726,7 +2009,7 @@ export function UdhariView({
                                       )
                                     }
                                     aria-label={`Pay ${formatINR(item.remaining)} for ${o.productName}`}
-                                    className="num-tabular h-8 border-udhari/35 px-2.5 text-[11px] font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
+                                    className="num-tabular h-11 border-udhari/35 px-3 text-xs font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
                                   >
                                     Pay {formatINR(item.remaining)}
                                   </Button>
@@ -1737,7 +2020,7 @@ export function UdhariView({
                                   variant="ghost"
                                   aria-label="Edit order"
                                   onClick={() => onEditOrder(o)}
-                                  className="size-8 text-muted-foreground hover:bg-primary-soft hover:text-primary"
+                                  className="size-11 text-muted-foreground hover:bg-primary-soft hover:text-primary"
                                 >
                                   <Pencil className="size-4" strokeWidth={1.6} />
                                 </Button>
@@ -1747,7 +2030,7 @@ export function UdhariView({
                                   variant="ghost"
                                   aria-label="Delete order"
                                   onClick={() => onDeleteOrder(o.id)}
-                                  className="size-8 text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+                                  className="size-11 text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
                                 >
                                   <Trash2 className="size-4" strokeWidth={1.6} />
                                 </Button>
@@ -1755,7 +2038,7 @@ export function UdhariView({
                             </div>
                           </div>
                           {showSettledDivider && (
-                            <div className="flex items-center gap-2 bg-surface-warm px-4 py-1.5">
+                            <div className="flex items-center gap-2 px-2 py-0.5">
                               <span
                                 className="h-px flex-1 bg-income/25"
                                 aria-hidden="true"
@@ -1776,7 +2059,7 @@ export function UdhariView({
                     const p = item.payment;
                     return (
                       <React.Fragment key={p.id}>
-                        <div className="bg-income-soft/40 px-4 py-3">
+                        <div className="rounded-2xl border border-income/20 bg-income-soft/45 px-3.5 py-3">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -1808,7 +2091,7 @@ export function UdhariView({
                               type="button"
                               onClick={() => onInspectDate(p.date)}
                               aria-label={`Open ${formatShortDate(p.date)} in Cashbook`}
-                              className="text-[11px] font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                              className="inline-flex min-h-11 items-center text-[11px] font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
                             >
                               {formatShortDate(p.date)} Cashbook →
                             </button>
@@ -1818,14 +2101,14 @@ export function UdhariView({
                               variant="ghost"
                               aria-label="Delete payment"
                               onClick={() => onDeletePayment(p.id)}
-                              className="text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+                              className="size-11 text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
                             >
                               <Trash2 strokeWidth={1.6} />
                             </Button>
                           </div>
                         </div>
                         {showSettledDivider && (
-                          <div className="flex items-center gap-2 bg-surface-warm px-4 py-1.5">
+                          <div className="flex items-center gap-2 px-2 py-0.5">
                             <span
                               className="h-px flex-1 bg-income/25"
                               aria-hidden="true"
@@ -2127,6 +2410,26 @@ export function UdhariView({
         </div>
       )}
 
+      {/* Floating primary CTA pinned above the mobile bottom tab bar (< sm).
+          Only on Screen 1 (customer list) — never over the statement detail. */}
+      {!mobileDetailVisible && (
+        <div
+          className="pointer-events-none fixed inset-x-0 z-30 px-4 sm:hidden"
+          style={{
+            bottom: "calc(3.5rem + env(safe-area-inset-bottom, 0px) + 0.75rem)",
+          }}
+        >
+          <Button
+            type="button"
+            onClick={() => onOpenAddOrder()}
+            className="pointer-events-auto h-12 min-h-[48px] w-full rounded-2xl text-sm font-semibold shadow-[0_10px_28px_-10px_rgba(22,22,20,0.45)] motion-reduce:transition-none"
+          >
+            <Plus data-icon="inline-start" strokeWidth={1.8} />
+            <span>New Order</span>
+          </Button>
+        </div>
+      )}
+
       {/* Products Catalog Sheet */}
       <Sheet open={productsOpen} onOpenChange={setProductsOpen}>
         <SheetContent
@@ -2183,7 +2486,7 @@ export function UdhariView({
                           variant="ghost"
                           aria-label={`Remove ${prod.name}`}
                           onClick={() => onDeleteProduct(prod.id)}
-                          className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+                          className="size-11 text-muted-foreground hover:bg-expense-soft hover:text-expense sm:size-7"
                         >
                           <Trash2 />
                         </Button>
@@ -2221,7 +2524,7 @@ export function UdhariView({
                                 });
                               }
                             }}
-                            className="num-tabular h-8 bg-card text-right text-xs"
+                            className="num-tabular h-11 bg-card text-right text-base sm:h-8 sm:text-sm"
                           />
                         </div>
                       )}
@@ -2256,7 +2559,7 @@ export function UdhariView({
                                 });
                               }
                             }}
-                            className="num-tabular h-8 bg-card text-right text-xs"
+                            className="num-tabular h-11 bg-card text-right text-base sm:h-8 sm:text-sm"
                           />
                         </div>
                       )}
@@ -2291,7 +2594,7 @@ export function UdhariView({
                                 });
                               }
                             }}
-                            className="num-tabular h-8 bg-card text-right text-xs"
+                            className="num-tabular h-11 bg-card text-right text-base sm:h-8 sm:text-sm"
                           />
                         </div>
                       )}
@@ -2316,13 +2619,13 @@ export function UdhariView({
                   value={newProdName}
                   onChange={(e) => setNewProdName(e.target.value)}
                   placeholder="English name (e.g., Gulpoli)"
-                  className="h-8 bg-card text-xs"
+                  className="h-11 bg-card text-base sm:h-8 sm:text-sm"
                 />
                 <Input
                   value={newProdMarathi}
                   onChange={(e) => setNewProdMarathi(e.target.value)}
                   placeholder="Marathi (optional)"
-                  className="h-8 bg-card text-xs"
+                  className="h-11 bg-card text-base sm:h-8 sm:text-sm"
                 />
               </div>
 
@@ -2345,25 +2648,25 @@ export function UdhariView({
               >
                 <ToggleGroupItem
                   value="pkt-pc"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                  className="h-11 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7.5"
                 >
                   Packet &amp; Piece
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="pc-only"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                  className="h-11 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7.5"
                 >
                   Piece only
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="pc-kg"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                  className="h-11 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7.5"
                 >
                   Piece &amp; Kg
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="kg-only"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                  className="h-11 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7.5"
                 >
                   Kg only
                 </ToggleGroupItem>
@@ -2378,7 +2681,7 @@ export function UdhariView({
                     value={newProdPktRate}
                     onChange={(e) => setNewProdPktRate(e.target.value)}
                     placeholder="Packet ₹ (optional)"
-                    className="num-tabular h-8 bg-card text-right text-xs"
+                    className="num-tabular h-11 bg-card text-right text-base sm:h-8 sm:text-sm"
                   />
                 )}
                 {(newProdUnitType === "pkt-pc" ||
@@ -2391,7 +2694,7 @@ export function UdhariView({
                     value={newProdPcRate}
                     onChange={(e) => setNewProdPcRate(e.target.value)}
                     placeholder="Piece ₹ (optional)"
-                    className="num-tabular h-8 bg-card text-right text-xs"
+                    className="num-tabular h-11 bg-card text-right text-base sm:h-8 sm:text-sm"
                   />
                 )}
                 {(newProdUnitType === "pc-kg" ||
@@ -2403,12 +2706,12 @@ export function UdhariView({
                     value={newProdKgRate}
                     onChange={(e) => setNewProdKgRate(e.target.value)}
                     placeholder="Kg ₹ (optional)"
-                    className="num-tabular h-8 bg-card text-right text-xs"
+                    className="num-tabular h-11 bg-card text-right text-base sm:h-8 sm:text-sm"
                   />
                 )}
               </div>
 
-              <Button type="submit" size="sm" className="h-8.5 text-xs font-medium">
+              <Button type="submit" size="sm" className="h-11 text-xs font-medium sm:h-8.5">
                 <Plus data-icon="inline-start" />
                 <span>Add Product</span>
               </Button>

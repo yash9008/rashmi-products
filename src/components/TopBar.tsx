@@ -846,7 +846,7 @@ export function TopBar({
             size="sm"
             onClick={onOpenNewPreOrder}
             aria-label="New Pre-Order"
-            className="h-10 shrink-0 items-center gap-1 px-2 text-xs font-semibold sm:px-3"
+            className="hidden h-10 shrink-0 items-center gap-1 px-2 text-xs font-semibold sm:inline-flex sm:px-3"
           >
             <Plus data-icon="inline-start" strokeWidth={1.6} />
             <span className="hidden sm:inline">New Pre-Order</span>
