@@ -410,7 +410,7 @@ export function BreakdownCards({
             <div
               role="group"
               aria-label="Filter income parties by channel"
-              className="no-print flex shrink-0 items-center gap-0.5 rounded-md bg-muted p-0.5 dark:bg-background"
+              className="no-print flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
             >
               {CHANNEL_FILTER_OPTIONS.map((option) => (
                 <button
@@ -421,7 +421,7 @@ export function BreakdownCards({
                   className={cn(
                     "rounded-sm px-2 py-0.5 text-[10px] font-medium transition-colors",
                     channelFilter === option.value
-                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >

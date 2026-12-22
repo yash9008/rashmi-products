@@ -3722,14 +3722,14 @@ export default function DailyCashTallyPage() {
     >
       <ToggleGroupItem
         value="split"
-        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         <Columns2 className="size-3.5" strokeWidth={1.6} />
         <span>Split</span>
       </ToggleGroupItem>
       <ToggleGroupItem
         value="table"
-        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         <List className="size-3.5" strokeWidth={1.6} />
         <span>Table</span>
@@ -3757,19 +3757,19 @@ export default function DailyCashTallyPage() {
     >
       <ToggleGroupItem
         value="all"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         All
       </ToggleGroupItem>
       <ToggleGroupItem
         value="cash"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         Cash
       </ToggleGroupItem>
       <ToggleGroupItem
         value="upi"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         UPI
       </ToggleGroupItem>

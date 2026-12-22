@@ -386,7 +386,7 @@ export function ShopRatesSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex flex-1 flex-col gap-4 overflow-y-auto bg-card px-5 py-4">
+        <div className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain bg-card px-5 py-4">
           {/* Party picker */}
           <div className="flex flex-col gap-2">
             <label
@@ -548,7 +548,7 @@ export function ShopRatesSheet({
                       <div
                         role="group"
                         aria-label={`${product.name} unit`}
-                        className="inline-flex rounded-md bg-muted p-0.5 dark:bg-background"
+                        className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-background"
                       >
                         {product.allowedUnits.map((option) => (
                           <button
@@ -559,7 +559,7 @@ export function ShopRatesSheet({
                             className={cn(
                               "h-11 rounded-sm px-3 text-xs font-medium transition-colors sm:h-6 sm:px-2 sm:text-[11px]",
                               unit === option
-                                ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                                ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                                 : "text-muted-foreground hover:text-foreground"
                             )}
                           >

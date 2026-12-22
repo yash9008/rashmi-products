@@ -2,9 +2,9 @@
 
 ## Visual World
 
-- **Mode:** Operate (Zoho Books–inspired Accounting Ledger, Light & persisted Dark Mode on Web; Android retains Warm Paper & Ink until ported)
-- **Lineage:** Crisp enterprise accounting ledger (Zoho Books / Tally clarity) paired with the two-column Indian *rojmel* (`जमा | खर्च`) mental model and English-primary controls
-- **Signature Architecture:** Deep slate-navy left sidebar (`#1E2430` light / `#0B1018` dark, `232px`) with Zoho Blue active primary nav pills, crisp `#FFFFFF` (`#1C2536` dark) `56px` top bar, cool `#F4F6F9` (`#0F141D` dark) workspace canvas, structured semantic-accent KPI summary cards (`@utility metric-card` / `metric-label`), crisp `#FFFFFF` (`#161D29` dark) ledger sheets with `#F8FAFC` (`#1C2536` dark) header/footer bands, persisted `"rashmi-theme"` Dark Mode with zero-FOUC `<head>` script, and light-forced `@media print` A4 statements.
+- **Mode:** Operate (Warm Paper & Obsidian — Linear / Apple-craft Accounting Ledger, Light & persisted Dark Mode on Web; Android retains Warm Paper & Ink)
+- **Lineage:** Crisp, restrained financial craft (Linear / Apple / Mercury clarity) paired with the two-column Indian *rojmel* (`जमा | खर्च`) mental model and English-primary controls
+- **Signature Architecture:** Light warm-stone left sidebar (`#EFEDE8` light / `#090A0C` dark, `232px`) with pure-white (`#1F2127` dark) hairline-ringed active nav pills, translucent `56px` sticky `TopBar` & mobile bottom tab bar (`bg-card/85 backdrop-blur-md` with `prefers-reduced-transparency: reduce` solid fallback), warm alabaster `#F6F5F1` (`#0C0D0F` obsidian dark) workspace canvas, hairline-elevated `@utility metric-card` KPI cards (subtle top specular inset in dark mode), `#FFFFFF` (`#141518` dark) ledger sheets with `#FAF9F6` (`#191B1F` dark) header/footer bands, obsidian monochrome primary (`#18181B` light / `#F4F4F5` dark) so semantic emerald/crimson/amber money figures pop cleanly, persisted `"rashmi-theme"` Dark Mode with zero-FOUC `<head>` script, and light-forced `@media print` A4 statements.
 
 ## Color System
 
@@ -12,19 +12,20 @@ All tokens live in [src/app/globals.css](file:///Users/yashsawant/Documents/Proj
 
 | Role | Token | Light | Dark | Usage |
 |---|---|---|---|---|
-| Workspace Ground | `--background` | `#F4F6F9` | `#0F141D` | Cool accounting workspace canvas & dark segmented tracks |
-| Sidebar Ground | `--sidebar` | `#1E2430` | `#0B1018` | Deep slate-navy left navigation rail |
-| Card & Sheet Surface | `--card` | `#FFFFFF` | `#161D29` | KPI cards, ledger sheets, Udhari Khata, Statements, drawers |
-| Header / Band Surface | `--surface-warm` | `#F8FAFC` | `#1C2536` | Table/section headers, *rojmel* footers, dark sticky chrome |
-| Primary Ink | `--foreground` | `#0F172A` | `#F1F5F9` | Headings, metric figures, primary text |
-| Primary Action | `--primary` / `--primary-foreground` | `#2563EB` / `#FFFFFF` | `#60A5FA` / `#0B1220` | Primary CTAs, active nav pills, focus accents |
-| Primary Soft Tint | `--primary-soft` / `--primary-soft-border` | `#EFF6FF` / `#BFDBFE` | `#122044` / `#1E3A8A` | Active rows, selected chips, mobile active tab pill |
-| Body Row Ink | `--body-ink` | `#334155` | `#CBD5E1` | Secondary labels, outline button text, table cells |
-| Muted Label Ink | `--muted-foreground` | `#475569` | `#94A3B8` | WCAG AA labels, captions, dates, column headers |
-| Subtle Surface | `--muted` | `#F1F5F9` | `#1E293B` | Segmented toggle tracks (light) and subtle chips |
-| Hairline / Input Border | `--border` / `--input` | `#E2E8F0` / `#7C8EA6` | `#263244` / `#64748B` | 1px dividers and WCAG 3:1 input/outline borders |
+| Workspace Ground | `--background` | `#F6F5F1` | `#0C0D0F` | Warm paper / neutral obsidian workspace canvas |
+| Sidebar Ground | `--sidebar` | `#EFEDE8` | `#090A0C` | Light warm-stone / deep obsidian left navigation rail |
+| Sidebar Active / Muted | `--sidebar-active` / `--sidebar-muted` | `#FFFFFF` / `#5F5C55` | `#1F2127` / `#93939D` | Hairline-ringed active nav pill and AA-contrast rail captions |
+| Card & Sheet Surface | `--card` | `#FFFFFF` | `#141518` | KPI cards, ledger sheets, Udhari Khata, Statements, drawers |
+| Header / Band Surface | `--surface-warm` | `#FAF9F6` | `#191B1F` | Table/section headers, *rojmel* footers, drawer header/footer bands |
+| Primary Ink | `--foreground` | `#161614` | `#F4F4F5` | Headings, metric figures, primary text |
+| Primary Action | `--primary` / `--primary-foreground` | `#18181B` / `#FFFFFF` | `#F4F4F5` / `#0C0D0F` | Monochrome primary CTAs, focus accents |
+| Primary Soft Tint | `--primary-soft` / `--primary-soft-border` | `#F1F0EC` / `#D6D3C9` | `#23252C` / `#363943` | Active rows, selected chips, mobile active tab pill |
+| Body Row Ink | `--body-ink` | `#3F3D38` | `#D4D4D8` | Secondary labels, outline button text, table cells |
+| Muted Label Ink | `--muted-foreground` | `#5C5952` | `#A1A1AA` | WCAG AA labels, captions, dates, column headers |
+| Subtle Surface | `--muted` | `#ECEAE3` | `#22242A` | Segmented toggle tracks and subtle chips |
+| Hairline / Input Border | `--border` / `--input` | `#E5E2DA` / `#878277` | `#26282E` / `#6B6E78` | 1px dividers and WCAG 3:1 input/outline borders |
 | Income Accent | `--income` / `--income-soft` | `#047857` / `#ECFDF5` | `#34D399` / `#0D2E26` | `जमा` inflow figures, positive deltas, settled Udhari |
-| Udhari Credit Accent | `--udhari` / `--udhari-soft` | `#B45309` / `#FFFBEB` | `#FBBF24` / `#352711` | Pending Udhari balances, credit badges, daily credit band |
+| Udhari Credit Accent | `--udhari` / `--udhari-soft` | `#A04A08` / `#FEF3C7` | `#FBBF24` / `#352711` | Pending Udhari balances, credit badges, daily credit band |
 | Expense / Shortfall | `--expense` / `--expense-soft` | `#B91C1C` / `#FEF2F2` | `#F87171` / `#3B181E` | Outflow totals, shortfalls, negative statement net |
 
 ## Typography & Numerals
@@ -37,7 +38,7 @@ All tokens live in [src/app/globals.css](file:///Users/yashsawant/Documents/Proj
 ## Geometry, Icons & Surface Discipline
 
 - **Concentric Integer Radii:** `--radius-sm` / `--radius-md` = `6px` (inner segmented items inside `p-0.5`), `--radius-lg` = `8px` (inputs, buttons, sidebar pills, segmented tracks), `--radius-xl` = `12px` (ledger sheets & statement cards), `rounded-full` strictly for status badges & quick-pick chips.
-- **Single-Declaration Elevation:** Crisp `1px` hairline border OR warm surface tint. No drop shadows on cards — the only permitted lift is the shared hairline shadow (`rgba(15,23,42,0.04)` on the ledger sheet and raised title bands, `0.06`/`0.08` on pressed segmented-control items); `@utility metric-card` stays flat. Sheet scrim: `bg-slate-950/45` light, `dark:bg-black/75`; no gray backdrop blur; single `2px` focus ring (`ring-foreground/15`).
+- **Hairline Elevation & Motion Discipline:** Crisp `1px` hairline borders paired with warm-neutral micro-elevation (`rgba(22,22,20,0.03)` light; `inset 0 1px 0 rgba(255,255,255,0.04)` dark specular top edge on `@utility metric-card`). Custom interruptible motion curves (`--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`, `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)`) with Tailwind v4 standalone `translate`/`scale` transitions, tactile `active:scale-[0.97]` press feedback, `overscroll-contain` on all sheets/popovers/scrollers, instant subsequent tooltips (`data-[instant]:transition-none`), and full `@media (prefers-reduced-motion: reduce)`, `@media (prefers-reduced-transparency: reduce)`, and `@media (forced-colors: active)` support. Sheet scrim: `bg-neutral-950/45` light, `dark:bg-black/75`.
 - **Semantic Iconography (`strokeWidth={1.6}`):** 3 nav tab icons — `BookOpen` (Daily Cashbook), `HandCoins` (Udhari), `BarChart3` (Statements) — plus `Landmark` (bank) for the **`+ UPI` entry action** in the `TopBar` (hidden on the Daily Cashbook, which logs Cash and UPI inline in one composer; shown on Udhari / Statements). `QrCode` is no longer a nav tab and must not be used for "record a bank payment" (it reads as "scan to pay").
 
 ## Layout & Component Conventions

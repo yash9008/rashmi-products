@@ -53,8 +53,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f6f9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f141d" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f5f1" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c0d0f" },
   ],
 };
 
@@ -62,7 +62,7 @@ export const viewport: Viewport = {
 // painted, so a stored Dark Mode preference never flashes light on reload.
 // Also keeps the active <meta name="theme-color"> in sync with the saved
 // theme so the iOS standalone status bar matches the workspace immediately.
-const themeInitScript = `(function(){var t=null;try{t=localStorage.getItem("rashmi-theme")}catch(e){}var dark=t==="dark";var color=dark?"#0f141d":"#f4f6f9";document.documentElement.classList.toggle("dark",dark);document.documentElement.style.colorScheme=dark?"dark":"light";var metas=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<metas.length;i++){metas[i].setAttribute("content",color)}if(metas.length===0){var m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",color);document.head.appendChild(m)}})()`;
+const themeInitScript = `(function(){var t=null;try{t=localStorage.getItem("rashmi-theme")}catch(e){}var dark=t==="dark";var color=dark?"#0c0d0f":"#f6f5f1";document.documentElement.classList.toggle("dark",dark);document.documentElement.style.colorScheme=dark?"dark":"light";var metas=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<metas.length;i++){metas[i].setAttribute("content",color)}if(metas.length===0){var m=document.createElement("meta");m.setAttribute("name","theme-color");m.setAttribute("content",color);document.head.appendChild(m)}})()`;
 
 export default function RootLayout({
   children,

@@ -12,13 +12,17 @@
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-heading: var(--font-inter), -apple-system, BlinkMacSystemFont, var(--font-devanagari), system-ui, sans-serif;
 
-  /* Zoho Books accounting ledger tokens */
+  /* Warm Paper & Obsidian ledger tokens */
   --color-surface-warm: var(--surface-warm);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-title: var(--sidebar-title);
+  --color-sidebar-muted: var(--sidebar-muted);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
   --color-income: var(--income);
   --color-income-soft: var(--income-soft);
   --color-udhari: var(--udhari);
@@ -57,81 +61,94 @@
 }
 
 :root {
-  --background: #f4f6f9;
-  --foreground: #0f172a;
-  --body-ink: #334155;
+  /* Warm Paper — light mode */
+  --background: #f6f5f1;
+  --foreground: #161614;
+  --body-ink: #3f3d38;
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #161614;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
-  --primary: #2563eb;
+  --popover-foreground: #161614;
+  --primary: #18181b;
   --primary-foreground: #ffffff;
-  --primary-hover: #1d4ed8;
-  --primary-soft: #eff6ff;
-  --primary-soft-border: #bfdbfe;
-  --secondary: #f1f5f9;
-  --secondary-foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #475569;
-  --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
+  --primary-hover: #27272a;
+  --primary-soft: #f1f0ec;
+  --primary-soft-border: #d6d3c9;
+  --secondary: #efede8;
+  --secondary-foreground: #161614;
+  --muted: #eceae3;
+  --muted-foreground: #5c5952;
+  --accent: #efede8;
+  --accent-foreground: #161614;
   --destructive: #dc2626;
-  --border: #e2e8f0;
-  --input: #7c8ea6;
-  --ring: #2563eb;
+  --border: #e5e2da;
+  --input: #878277;
+  --ring: #18181b;
   --radius: 8px;
 
-  /* Zoho Books accounting ledger palette */
-  --surface-warm: #f8fafc;
-  --sidebar: #1e2430;
-  --sidebar-foreground: #e2e8f0;
-  --sidebar-border: #2d3548;
-  --sidebar-accent: #2a3346;
-  --sidebar-accent-foreground: #ffffff;
-  /* AA-contrast text tokens; bright #059669 / #D97706 / #DC2626 stay decorative */
+  /* Warm Paper ledger palette */
+  --surface-warm: #faf9f6;
+  --sidebar: #efede8;
+  --sidebar-foreground: #4b4842;
+  --sidebar-title: #161614;
+  --sidebar-muted: #5f5c55;
+  --sidebar-border: #e2dfd7;
+  --sidebar-accent: #e6e3db;
+  --sidebar-accent-foreground: #161614;
+  --sidebar-active: #ffffff;
+  --sidebar-active-foreground: #161614;
+  /* AA-contrast text tokens */
   --income: #047857;
   --income-soft: #ecfdf5;
-  --udhari: #b45309;
-  --udhari-soft: #fffbeb;
+  --udhari: #a04a08;
+  --udhari-soft: #fef3c7;
   --expense: #b91c1c;
   --expense-soft: #fef2f2;
   --warning: #b45309;
   --warning-soft: #fffbeb;
+
+  /* Motion — interruptible spring-like deceleration + drawer curve */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* Dark mode — Zoho Books night ledger. Bound to `.dark` on <html> by
+/* Dark mode — Obsidian night ledger. Bound to `.dark` on <html> by
    ThemeProvider (and pre-applied by the inline script in layout.tsx). */
 .dark {
-  --background: #0f141d;
-  --foreground: #f1f5f9;
-  --body-ink: #cbd5e1;
-  --card: #161d29;
-  --card-foreground: #f1f5f9;
-  --popover: #1a2232;
-  --popover-foreground: #f1f5f9;
-  --secondary: #1e293b;
-  --secondary-foreground: #f1f5f9;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
-  --accent: #1e293b;
-  --accent-foreground: #f1f5f9;
+  --background: #0c0d0f;
+  --foreground: #f4f4f5;
+  --body-ink: #d4d4d8;
+  --card: #141518;
+  --card-foreground: #f4f4f5;
+  --popover: #181a1f;
+  --popover-foreground: #f4f4f5;
+  --secondary: #1f2127;
+  --secondary-foreground: #f4f4f5;
+  --muted: #22242a;
+  --muted-foreground: #a1a1aa;
+  --accent: #1f2127;
+  --accent-foreground: #f4f4f5;
   --destructive: #ef4444;
-  --border: #263244;
-  --input: #64748b;
-  --ring: #60a5fa;
-  --primary: #60a5fa;
-  --primary-foreground: #0b1220;
-  --primary-hover: #93c5fd;
-  --primary-soft: #122044;
-  --primary-soft-border: #1e3a8a;
+  --border: #26282e;
+  --input: #6b6e78;
+  --ring: #e4e4e7;
+  --primary: #f4f4f5;
+  --primary-foreground: #0c0d0f;
+  --primary-hover: #ffffff;
+  --primary-soft: #23252c;
+  --primary-soft-border: #363943;
 
-  /* Zoho Books accounting ledger palette (night) */
-  --surface-warm: #1c2536;
-  --sidebar: #0b1018;
-  --sidebar-foreground: #e2e8f0;
-  --sidebar-border: #1e293b;
-  --sidebar-accent: #1e293b;
-  --sidebar-accent-foreground: #ffffff;
+  /* Obsidian ledger palette (night) */
+  --surface-warm: #191b1f;
+  --sidebar: #090a0c;
+  --sidebar-foreground: #b4b4bc;
+  --sidebar-title: #f4f4f5;
+  --sidebar-muted: #93939d;
+  --sidebar-border: #1e2025;
+  --sidebar-accent: #1a1c21;
+  --sidebar-accent-foreground: #f4f4f5;
+  --sidebar-active: #1f2127;
+  --sidebar-active-foreground: #ffffff;
   --income: #34d399;
   --income-soft: #0d2e26;
   --udhari: #fbbf24;
@@ -149,15 +166,36 @@
 
   html {
     @apply font-sans;
+    font-optical-sizing: auto;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-optical-sizing: auto;
   }
 
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     caret-color: var(--foreground);
+  }
+
+  /* Suppress the grey mobile tap flash everywhere, not just installed PWAs. */
+  button,
+  a,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  summary {
+    -webkit-tap-highlight-color: transparent;
   }
 
   input[type="number"]::-webkit-inner-spin-button,
@@ -171,14 +209,14 @@
   }
 
   ::selection {
-    background: rgba(37, 99, 235, 0.16);
+    background: rgba(22, 22, 20, 0.14);
     color: var(--foreground);
   }
 
   button:focus-visible,
   a:focus-visible,
   [tabindex]:focus-visible {
-    outline: 2px solid rgba(37, 99, 235, 0.5);
+    outline: 2px solid rgba(22, 22, 20, 0.62);
     outline-offset: 1px;
   }
 
@@ -198,33 +236,96 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
+    background: #d6d3c9;
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+    background: #b6b2a7;
   }
 }
 
 /* Dark chrome: scrollbars, selection and focus rings need lighter ink than
    the light-surface defaults above. */
 .dark ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #2f3239;
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #464a53;
 }
 
 .dark ::selection {
-  background: rgba(59, 130, 246, 0.3);
+  background: rgba(244, 244, 245, 0.2);
 }
 
 .dark button:focus-visible,
 .dark a:focus-visible,
 .dark [tabindex]:focus-visible {
-  outline-color: rgba(96, 165, 250, 0.65);
+  outline-color: rgba(244, 244, 245, 0.55);
+}
+
+/* Reduced motion: neutralize transform slides/scales into gentle opacity
+   cross-fades and stop non-essential animations. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+
+  [data-slot="sheet-content"],
+  [data-slot="popover-content"],
+  [data-slot="tooltip-content"] {
+    transform: none !important;
+    translate: none !important;
+    scale: none !important;
+    rotate: none !important;
+  }
+
+  button:active,
+  [role="button"]:active,
+  [data-slot="toggle-group-item"]:active {
+    scale: none !important;
+  }
+
+  [data-slot="sheet-content"] {
+    transition-property: opacity !important;
+    transition-duration: 160ms !important;
+  }
+
+  [data-slot="popover-content"],
+  [data-slot="tooltip-content"] {
+    transition-property: opacity !important;
+    transition-duration: 120ms !important;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* High-contrast / forced-colors: active pressed and nav states lose their
+   background/shadow fills, so give them an explicit system-color outline. */
+@media (forced-colors: active) {
+  [aria-pressed="true"],
+  [aria-current="page"] {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
+
+/* Solid chrome fallback when the user asks for reduced transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  .chrome-translucent {
+    background-color: var(--card) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 .num-tabular {
@@ -235,7 +336,7 @@
 /* Single owner for KPI card + label chrome across cash, UPI, udhari and
    statement surfaces. Consumers add layout/spacing only. */
 @utility metric-card {
-  @apply rounded-lg border border-border bg-card;
+  @apply rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.03)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)];
 }
 
 @utility metric-label {
@@ -297,21 +398,11 @@
 }
 
 /* Installed PWA polish: stop rubber-band bounce behind the fixed workspace
-   chrome and suppress the grey tap flash on touch controls. */
+   chrome. */
 @media (display-mode: standalone) {
   html,
   body {
     overscroll-behavior-y: none;
-  }
-
-  button,
-  a,
-  [role="button"],
-  input,
-  select,
-  textarea,
-  summary {
-    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -323,7 +414,7 @@
 
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #161614 !important;
   }
 
   /* Printing from Dark Mode must land on crisp white paper with dark ink. */
@@ -333,37 +424,41 @@
 
   .dark {
     --background: #ffffff;
-    --foreground: #0f172a;
-    --body-ink: #334155;
+    --foreground: #161614;
+    --body-ink: #3f3d38;
     --card: #ffffff;
-    --card-foreground: #0f172a;
+    --card-foreground: #161614;
     --popover: #ffffff;
-    --popover-foreground: #0f172a;
-    --secondary: #f1f5f9;
-    --secondary-foreground: #0f172a;
-    --muted: #f1f5f9;
-    --muted-foreground: #475569;
-    --accent: #f1f5f9;
-    --accent-foreground: #0f172a;
+    --popover-foreground: #161614;
+    --secondary: #efede8;
+    --secondary-foreground: #161614;
+    --muted: #eceae3;
+    --muted-foreground: #5c5952;
+    --accent: #efede8;
+    --accent-foreground: #161614;
     --destructive: #dc2626;
-    --border: #e2e8f0;
-    --input: #7c8ea6;
-    --ring: #2563eb;
-    --primary: #2563eb;
+    --border: #e5e2da;
+    --input: #878277;
+    --ring: #18181b;
+    --primary: #18181b;
     --primary-foreground: #ffffff;
-    --primary-hover: #1d4ed8;
-    --primary-soft: #eff6ff;
-    --primary-soft-border: #bfdbfe;
-    --surface-warm: #f8fafc;
+    --primary-hover: #27272a;
+    --primary-soft: #f1f0ec;
+    --primary-soft-border: #d6d3c9;
+    --surface-warm: #faf9f6;
     --sidebar: #ffffff;
-    --sidebar-foreground: #0f172a;
-    --sidebar-border: #e2e8f0;
-    --sidebar-accent: #f1f5f9;
-    --sidebar-accent-foreground: #0f172a;
+    --sidebar-foreground: #4b4842;
+    --sidebar-title: #161614;
+    --sidebar-muted: #5f5c55;
+    --sidebar-border: #e2dfd7;
+    --sidebar-accent: #efede8;
+    --sidebar-accent-foreground: #161614;
+    --sidebar-active: #ffffff;
+    --sidebar-active-foreground: #161614;
     --income: #047857;
     --income-soft: #ecfdf5;
-    --udhari: #b45309;
-    --udhari-soft: #fffbeb;
+    --udhari: #a04a08;
+    --udhari-soft: #fef3c7;
     --expense: #b91c1c;
     --expense-soft: #fef2f2;
     --warning: #b45309;
@@ -375,7 +470,7 @@
   }
 
   .print-reset {
-    border-color: #e2e8f0 !important;
+    border-color: #e5e2da !important;
     box-shadow: none !important;
   }
 

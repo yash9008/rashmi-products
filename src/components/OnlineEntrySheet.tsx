@@ -326,7 +326,7 @@ export function OnlineEntrySheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
+        <div className="flex flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-5 py-4">
           {/* Date — the entry files to this day, so say so up front. */}
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
@@ -374,7 +374,7 @@ export function OnlineEntrySheet({
                     setDatePopoverOpen(false);
                   }}
                   aria-label="Choose entry date"
-                  className="h-8 bg-card text-xs"
+                  className="h-11 bg-card text-base sm:h-8 sm:text-xs"
                 />
               </PopoverContent>
             </Popover>
@@ -408,13 +408,13 @@ export function OnlineEntrySheet({
           >
             <ToggleGroupItem
               value="income"
-              className="h-10 flex-1 rounded-[6px] border-0 text-[13px] font-medium text-muted-foreground data-[pressed]:bg-primary data-[pressed]:text-primary-foreground data-[pressed]:shadow-[0_1px_2px_rgba(15,23,42,0.18)]"
+              className="h-10 flex-1 rounded-[6px] border-0 text-[13px] font-medium text-muted-foreground data-[pressed]:bg-primary data-[pressed]:text-primary-foreground data-[pressed]:shadow-[0_1px_2px_rgba(22,22,20,0.18)]"
             >
               In
             </ToggleGroupItem>
             <ToggleGroupItem
               value="expense"
-              className="h-10 flex-1 rounded-[6px] border-0 text-[13px] font-medium text-muted-foreground data-[pressed]:bg-primary data-[pressed]:text-primary-foreground data-[pressed]:shadow-[0_1px_2px_rgba(15,23,42,0.18)]"
+              className="h-10 flex-1 rounded-[6px] border-0 text-[13px] font-medium text-muted-foreground data-[pressed]:bg-primary data-[pressed]:text-primary-foreground data-[pressed]:shadow-[0_1px_2px_rgba(22,22,20,0.18)]"
             >
               Out
             </ToggleGroupItem>
@@ -544,7 +544,7 @@ export function OnlineEntrySheet({
                     ? "Online income party name"
                     : "Online expense label"
                 }
-                className="h-11 bg-card text-[13px] placeholder:text-muted-foreground"
+                className="h-11 bg-card text-base placeholder:text-muted-foreground sm:h-9 sm:text-[13px]"
               />
               {/* One-tap `Counter` chip for over-the-counter GPay sales —
                   pre-seeded in DEFAULT_INCOME_PARTIES, so it is a known party
@@ -621,7 +621,7 @@ export function OnlineEntrySheet({
               <label
                 htmlFor="online-entry-amount"
                 className={cn(
-                  "flex h-11 cursor-text items-center justify-end gap-1 rounded-lg border border-input bg-card pr-3 pl-3 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15",
+                  "flex h-11 cursor-text items-center justify-end gap-1 rounded-lg border border-input bg-card pr-3 pl-3 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 sm:h-9",
                   showAmountError &&
                     "border-destructive focus-within:ring-destructive/20"
                 )}
@@ -658,7 +658,7 @@ export function OnlineEntrySheet({
                   placeholder="0"
                   aria-label="Online entry amount in rupees"
                   style={{ width: `${amountRaw.length || 1}ch` }}
-                  className="num-tabular min-w-0 bg-transparent text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+                  className="num-tabular min-w-0 bg-transparent text-right text-base font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground sm:text-sm"
                 />
               </label>
               {/* Advisory helper — quieter than the error, never blocks the
@@ -687,7 +687,7 @@ export function OnlineEntrySheet({
               <div className="absolute top-full left-0 z-20 mt-1.5 w-full overflow-hidden rounded-md">
                 <div
                   role="listbox"
-                  className="max-h-28 w-full overflow-y-auto rounded-md border border-border bg-card p-1 shadow-[0_4px_12px_rgba(15,23,42,0.08)] [scrollbar-width:thin]"
+                  className="max-h-28 w-full overflow-y-auto overscroll-contain rounded-md border border-border bg-card p-1 shadow-[0_4px_12px_rgba(22,22,20,0.08)] [scrollbar-width:thin]"
                 >
                   {filteredSuggestions.map((option, idx) => (
                     <button
@@ -758,7 +758,7 @@ export function OnlineEntrySheet({
                 }}
                 placeholder="Optional note (e.g., 27+28 Nov, tempo rent)..."
                 aria-label="Online entry note"
-                className="h-11 bg-card text-xs"
+                className="h-11 bg-card text-base sm:h-9 sm:text-[13px]"
               />
             )}
           </div>

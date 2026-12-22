@@ -140,16 +140,16 @@ export function DayAuditSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+        <div className="flex flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-5 py-4">
           {/* 3-column mini KPI strip */}
           <div className="grid grid-cols-3 gap-2">
             <div
               className={cn(
                 "metric-card flex flex-col gap-0.5 border-t-[2px] p-2.5",
                 summary.dayNet > 0
-                  ? "border-t-[#059669]"
+                  ? "border-t-income"
                   : summary.dayNet < 0
-                    ? "border-t-[#DC2626]"
+                    ? "border-t-expense"
                     : "border-t-border"
               )}
             >
@@ -192,7 +192,7 @@ export function DayAuditSheet({
               </span>
             </div>
 
-            <div className="metric-card flex flex-col gap-0.5 border-t-[2px] border-t-[#059669] p-2.5">
+            <div className="metric-card flex flex-col gap-0.5 border-t-[2px] border-t-income p-2.5">
               <span className="metric-label whitespace-nowrap text-[10px] sm:text-[11px]">
                 UPI Net
               </span>

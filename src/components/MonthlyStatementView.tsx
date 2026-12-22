@@ -421,7 +421,7 @@ export function MonthlyStatementView({
           <div
             role="group"
             aria-label="Channel scope"
-            className="no-print inline-flex shrink-0 items-center rounded-md border border-border bg-muted p-0.5 text-xs dark:bg-background max-sm:flex max-sm:flex-1 max-sm:justify-center"
+            className="no-print inline-flex shrink-0 items-center rounded-lg border border-border bg-muted p-0.5 text-xs dark:bg-background max-sm:flex max-sm:flex-1 max-sm:justify-center"
           >
             {SCOPE_OPTIONS.map((option) => (
               <button
@@ -432,7 +432,7 @@ export function MonthlyStatementView({
                 className={cn(
                   "inline-flex items-center justify-center rounded-md px-2.5 py-1.5 font-medium transition-colors max-sm:min-h-[38px] max-sm:flex-1 max-sm:whitespace-nowrap sm:py-1",
                   scope === option.value
-                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >

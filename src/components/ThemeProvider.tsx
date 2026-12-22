@@ -7,8 +7,8 @@ export type Theme = "light" | "dark";
 
 const STORAGE_KEY = "rashmi-theme";
 const THEME_EVENT = "rashmi-theme-change";
-const THEME_COLOR_LIGHT = "#f4f6f9";
-const THEME_COLOR_DARK = "#0f141d";
+const THEME_COLOR_LIGHT = "#f6f5f1";
+const THEME_COLOR_DARK = "#0c0d0f";
 
 interface ThemeContextValue {
   theme: Theme;

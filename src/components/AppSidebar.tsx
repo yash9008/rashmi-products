@@ -86,8 +86,11 @@ function formatSyncTime(ts: number | null): string {
   }
 }
 
+const activePillShadow =
+  "shadow-[0_1px_2px_rgba(22,22,20,0.06),0_0_0_1px_rgba(22,22,20,0.06)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.07),0_0_0_1px_rgba(255,255,255,0.06)]";
+
 const sectionLabelClass =
-  "px-2.5 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]";
+  "px-2.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-muted";
 
 /**
  * The `Today` word on a rail day row. It sits outside the truncating date span
@@ -98,10 +101,10 @@ const sectionLabelClass =
  * the date its last character.
  */
 const todayMarkerClass =
-  "shrink-0 text-[10px] font-semibold text-[#94A3B8]";
+  "shrink-0 text-[10px] font-semibold text-sidebar-muted";
 
 const railUtilityClass =
-  "flex w-full shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-normal text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75 [&_svg:not([class*='size-'])]:size-3.5";
+  "flex w-full shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-normal text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring [&_svg:not([class*='size-'])]:size-3.5";
 
 function SidebarBody({
   activeView,
@@ -144,7 +147,7 @@ function SidebarBody({
           <FlaskConical
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="text-amber-400"
+            className="text-udhari"
           />
         ),
       };
@@ -156,7 +159,7 @@ function SidebarBody({
           <RefreshCw
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="animate-spin text-[#94A3B8]"
+            className="animate-spin text-sidebar-muted"
           />
         ),
       };
@@ -168,7 +171,7 @@ function SidebarBody({
           <AlertCircle
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="text-rose-400"
+            className="text-expense"
           />
         ),
       };
@@ -181,7 +184,7 @@ function SidebarBody({
           <CloudOff
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="text-amber-400"
+            className="text-udhari"
           />
         ),
       };
@@ -193,7 +196,7 @@ function SidebarBody({
           <HardDrive
             data-icon="inline-start"
             strokeWidth={1.6}
-            className="text-[#94A3B8]"
+            className="text-sidebar-muted"
           />
         ),
       };
@@ -204,7 +207,7 @@ function SidebarBody({
         <Cloud
           data-icon="inline-start"
           strokeWidth={1.6}
-          className="text-emerald-400"
+          className="text-income"
         />
       ),
     };
@@ -247,16 +250,16 @@ function SidebarBody({
 
   const navItemClass = (isActive: boolean) =>
     cn(
-      "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75",
+      "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
       isActive
-        ? "bg-primary font-medium text-primary-foreground shadow-xs dark:bg-primary-soft dark:text-primary dark:shadow-none dark:ring-1 dark:ring-primary-soft-border dark:ring-inset"
+        ? cn("bg-sidebar-active font-medium text-sidebar-active-foreground", activePillShadow)
         : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     );
 
   const navIconClass = (isActive: boolean) =>
     cn(
       "size-4 shrink-0",
-      isActive ? "text-primary-foreground dark:text-primary" : "text-[#94A3B8]"
+      isActive ? "text-sidebar-active-foreground" : "text-sidebar-muted"
     );
 
   return (
@@ -266,10 +269,10 @@ function SidebarBody({
         <div className="flex shrink-0 items-center gap-2.5 px-2">
           <BrandLogo className="size-8 rounded-lg shadow-[0_1px_2px_rgba(0,0,0,0.28)]" />
           <div className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-white">
+            <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-sidebar-title">
               Rashmi Products
             </span>
-            <span className="truncate text-[11px] font-normal text-[#94A3B8]">
+            <span className="truncate text-[11px] font-normal text-sidebar-muted">
               Daily Cash Tally
             </span>
           </div>
@@ -289,6 +292,7 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={navItemClass(activeView === "daily")}
+            aria-current={activeView === "daily" ? "page" : undefined}
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <BookOpen
@@ -306,6 +310,7 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={navItemClass(activeView === "udhari")}
+            aria-current={activeView === "udhari" ? "page" : undefined}
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <HandCoins
@@ -320,8 +325,8 @@ function SidebarBody({
                 className={cn(
                   "shrink-0 text-xs font-medium",
                   activeView === "udhari"
-                    ? "text-primary-foreground dark:text-amber-400"
-                    : "text-amber-400"
+                    ? "text-sidebar-active-foreground"
+                    : "text-udhari"
                 )}
               />
             )}
@@ -334,6 +339,7 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={navItemClass(activeView === "preorders")}
+            aria-current={activeView === "preorders" ? "page" : undefined}
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <PackageCheck
@@ -347,7 +353,7 @@ function SidebarBody({
                 className={cn(
                   "num-tabular shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none",
                   activeView === "preorders"
-                    ? "bg-primary-foreground/20 text-primary-foreground dark:bg-primary/15 dark:text-primary"
+                    ? "bg-sidebar-active-foreground/15 text-sidebar-active-foreground"
                     : "bg-udhari-soft text-udhari dark:bg-udhari/15"
                 )}
               >
@@ -363,6 +369,7 @@ function SidebarBody({
               onNavigate?.();
             }}
             className={navItemClass(activeView === "statements")}
+            aria-current={activeView === "statements" ? "page" : undefined}
           >
             <span className="flex items-center gap-2.5 whitespace-nowrap">
               <BarChart3
@@ -375,8 +382,8 @@ function SidebarBody({
               className={cn(
                 "num-tabular shrink-0 whitespace-nowrap text-xs font-normal",
                 activeView === "statements"
-                  ? "text-primary-foreground dark:text-primary"
-                  : "text-[#94A3B8]"
+                  ? "text-sidebar-active-foreground"
+                  : "text-sidebar-muted"
               )}
             >
               {statementBadgeLabel}
@@ -395,10 +402,10 @@ function SidebarBody({
               {/* The rail is dark chrome, so the default light scrollbar reads as
                   a bright bar jammed against the amounts. Thin it and tone the
                   thumb to the rail itself; scoped to this list only. */}
-              <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-5 [scrollbar-color:var(--sidebar-border)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-sidebar-border [&:hover::-webkit-scrollbar-thumb]:bg-sidebar-accent">
+              <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain pb-5 [scrollbar-color:var(--sidebar-border)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-sidebar-border [&:hover::-webkit-scrollbar-thumb]:bg-sidebar-accent">
                 {sidebarDayGroups.map((group) => (
                   <React.Fragment key={group.yearMonth}>
-                    <div className="shrink-0 px-2.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[#94A3B8]/80 first:pt-0.5">
+                    <div className="shrink-0 px-2.5 pt-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-muted first:pt-0.5">
                       {group.label}
                     </div>
                     {group.days.map((day) => {
@@ -422,9 +429,9 @@ function SidebarBody({
                             onNavigate?.();
                           }}
                           className={cn(
-                            "flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75 md:py-1.5",
+                            "flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring md:py-1.5",
                             isSelected
-                              ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                              ? cn("bg-sidebar-active font-medium text-sidebar-active-foreground", activePillShadow)
                               : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                           )}
                         >
@@ -433,7 +440,7 @@ function SidebarBody({
                               className={cn(
                                 "num-tabular inline-block w-5 shrink-0 text-right font-medium",
                                 isSelected
-                                  ? "text-white"
+                                  ? "text-sidebar-active-foreground"
                                   : "text-sidebar-foreground"
                               )}
                             >
@@ -443,8 +450,8 @@ function SidebarBody({
                               className={cn(
                                 "shrink-0",
                                 isSelected
-                                  ? "text-sidebar-accent-foreground/85"
-                                  : "text-[#94A3B8]"
+                                  ? "text-sidebar-active-foreground/85"
+                                  : "text-sidebar-muted"
                               )}
                             >
                               {weekday}
@@ -462,14 +469,14 @@ function SidebarBody({
                                 stops that day reading as empty. */}
                             {hasUpiMarker && (
                               <span
-                                className="rounded-sm border border-[#94A3B8]/35 px-1 py-px text-[10px] font-semibold tracking-wider text-[#94A3B8]"
+                                className="rounded-sm border border-sidebar-muted/40 px-1 py-px text-[10px] font-semibold tracking-wider text-sidebar-muted"
                                 title={`UPI net ${formatINR(day.upiNet, { signed: true })}`}
                               >
                                 UPI
                               </span>
                             )}
                             {day.isUnrecorded ? (
-                              <span className="num-tabular shrink-0 text-xs font-normal text-slate-300">
+                              <span className="num-tabular shrink-0 text-xs font-normal text-sidebar-muted">
                                 ₹0
                               </span>
                             ) : (
@@ -479,10 +486,10 @@ function SidebarBody({
                                 className={cn(
                                   "shrink-0 text-xs font-normal",
                                   daySidebarNet > 0
-                                    ? "text-emerald-400"
+                                    ? "text-income"
                                     : daySidebarNet < 0
-                                      ? "text-rose-400"
-                                      : "text-slate-300"
+                                      ? "text-expense"
+                                      : "text-sidebar-muted"
                                 )}
                               />
                             )}
@@ -786,7 +793,7 @@ export function AppSidebar({
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <SheetContent
           side="left"
-          className="w-[264px] border-sidebar-border bg-sidebar p-0 [&_[data-slot=sheet-close]]:text-[#94A3B8] [&_[data-slot=sheet-close]]:hover:text-white"
+          className="w-[264px] border-sidebar-border bg-sidebar p-0 [&_[data-slot=sheet-close]]:text-sidebar-muted [&_[data-slot=sheet-close]]:hover:text-sidebar-title"
         >
           <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
           <SidebarBody
@@ -806,7 +813,7 @@ export function AppSidebar({
       {/* Mobile Native Bottom Tab Bar (< 768px) */}
       <nav
         aria-label="Mobile navigation"
-        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card dark:bg-surface-warm md:hidden"
+        className="chrome-translucent no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/85 backdrop-blur-md dark:bg-card/85 md:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
         <div className="grid h-14 grid-cols-4 px-2">

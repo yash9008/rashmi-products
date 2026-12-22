@@ -270,13 +270,13 @@ export function ProfileMenu({ variant }: { variant: "sidebar" | "topbar" }) {
       <button
         type="button"
         aria-label={`Active on this device: ${displayName}. Switch or manage profiles`}
-        className="flex w-full shrink-0 items-center justify-between gap-1.5 rounded-md border border-sidebar-border px-2 py-1.5 text-left text-[11px] leading-tight font-normal text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/75"
+        className="flex w-full shrink-0 items-center justify-between gap-1.5 rounded-md border border-sidebar-border px-2 py-1.5 text-left text-[11px] leading-tight font-normal text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
       >
         <span className="truncate">
           Active on this device:{" "}
-          <span className="font-medium text-white">{displayName}</span>
+          <span className="font-medium text-sidebar-title">{displayName}</span>
         </span>
-        <ChevronDown className="size-3 shrink-0 text-[#94A3B8]" strokeWidth={1.6} />
+        <ChevronDown className="size-3 shrink-0 text-sidebar-muted" strokeWidth={1.6} />
       </button>
     ) : (
       <button

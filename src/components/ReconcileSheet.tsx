@@ -248,7 +248,7 @@ function ReconcileSheetInner({
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex flex-1 flex-col gap-5 overflow-y-auto bg-card px-5 py-5">
+          <div className="flex flex-1 flex-col gap-5 overflow-y-auto overscroll-contain bg-card px-5 py-5">
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-foreground">
@@ -354,7 +354,7 @@ function ReconcileSheetInner({
                       commitOpening();
                     }
                   }}
-                  className="num-tabular bg-card pl-6 text-right font-semibold"
+                  className="num-tabular h-11 bg-card pl-6 text-right text-base font-semibold sm:h-9 sm:text-sm"
                 />
               </div>
             </div>
@@ -391,7 +391,7 @@ function ReconcileSheetInner({
                       commitAdded();
                     }
                   }}
-                  className="num-tabular bg-card pl-6 text-right font-semibold"
+                  className="num-tabular h-11 bg-card pl-6 text-right text-base font-semibold sm:h-9 sm:text-sm"
                 />
               </div>
               <ToggleGroup
@@ -453,7 +453,7 @@ function ReconcileSheetInner({
                       commitDeposited();
                     }
                   }}
-                  className="num-tabular bg-card pl-6 text-right font-semibold"
+                  className="num-tabular h-11 bg-card pl-6 text-right text-base font-semibold sm:h-9 sm:text-sm"
                 />
               </div>
               <ToggleGroup
@@ -604,7 +604,7 @@ function ReconcileSheetInner({
                       commitCount();
                     }
                   }}
-                  className="num-tabular bg-card pl-6 text-right font-semibold"
+                  className="num-tabular h-11 bg-card pl-6 text-right text-base font-semibold sm:h-9 sm:text-sm"
                 />
               </div>
               <Button
@@ -661,7 +661,7 @@ function ReconcileSheetInner({
                 }
               }}
               placeholder="e.g., Handed ₹5,000 to Mom, took ₹500 float..."
-              className="h-9 bg-card text-xs"
+              className="h-11 bg-card text-base sm:h-9 sm:text-sm"
             />
           </div>
           </div>

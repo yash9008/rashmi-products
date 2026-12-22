@@ -232,7 +232,7 @@ function AccentBar({
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute inset-y-0 left-0 w-[3px]",
+        "pointer-events-none absolute top-px bottom-px left-px w-[3px] rounded-full",
         tone === "primary" && "bg-primary",
         tone === "income" && "bg-income",
         tone === "expense" && "bg-expense",

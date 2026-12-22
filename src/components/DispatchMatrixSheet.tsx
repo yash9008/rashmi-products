@@ -194,8 +194,8 @@ function SettlementToggle({
               touch ? "h-8 px-2 text-xs" : "h-7 px-2 text-[11px]",
               active
                 ? option.value === "udhari"
-                  ? "bg-card text-udhari shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
-                  : "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                  ? "bg-card text-udhari shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                  : "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -550,7 +550,7 @@ export function DispatchMatrixSheet({
           </div>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto bg-card">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card">
           {/* Desktop / tablet matrix */}
           <div className="hidden md:block">
             <div className="overflow-x-auto">

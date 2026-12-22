@@ -492,7 +492,7 @@ export function PreOrderSheet({
             e.preventDefault();
             handleSubmit();
           }}
-          className="flex-1 space-y-5 overflow-y-auto bg-card px-4 py-4 sm:px-5 sm:py-5"
+          className="flex-1 space-y-5 overflow-y-auto overscroll-contain bg-card px-4 py-4 sm:px-5 sm:py-5"
         >
           {/* Customer, phone & channel */}
           <div className="space-y-2.5">
@@ -534,7 +534,7 @@ export function PreOrderSheet({
               {customerDropdown && filteredCustomerOptions.length > 0 && (
                 <div
                   role="listbox"
-                  className="absolute top-full left-0 z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md"
+                  className="absolute top-full left-0 z-20 mt-1 max-h-44 w-full overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 shadow-md"
                 >
                   {filteredCustomerOptions.map((opt) => (
                     <button
@@ -544,7 +544,7 @@ export function PreOrderSheet({
                         e.preventDefault();
                         handleSelectCustomer(opt);
                       }}
-                      className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink hover:bg-muted"
+                      className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97]"
                     >
                       <span>{opt}</span>
                       <span className="text-[11px] text-muted-foreground">
@@ -592,7 +592,7 @@ export function PreOrderSheet({
                     type="button"
                     onClick={() => setCampaign(preset)}
                     className={cn(
-                      "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:px-2.5 sm:py-1",
+                      "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-2.5 sm:py-1",
                       active
                         ? "border-primary bg-primary-soft text-primary"
                         : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
@@ -661,7 +661,7 @@ export function PreOrderSheet({
                   type="button"
                   onClick={() => setDeliverySlot(slot)}
                   className={cn(
-                    "num-tabular inline-flex min-h-9 items-center rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors sm:min-h-0",
+                    "num-tabular inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-[11px] font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0",
                     active
                       ? "border-primary bg-primary-soft text-primary"
                       : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
@@ -751,7 +751,7 @@ export function PreOrderSheet({
                         <div
                           role="group"
                           aria-label={`${product.name} unit`}
-                          className="inline-flex shrink-0 rounded-md bg-muted p-0.5 dark:bg-background"
+                          className="inline-flex shrink-0 rounded-lg bg-muted p-0.5 dark:bg-background"
                         >
                           {product.allowedUnits.map((option) => (
                             <button
@@ -766,9 +766,9 @@ export function PreOrderSheet({
                                 })
                               }
                               className={cn(
-                                "h-9 min-w-9 rounded-sm px-2 text-[11px] font-medium transition-colors",
+                                "h-9 min-w-9 rounded-[6px] px-2 text-[11px] font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98]",
                                 unit === option
-                                  ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                                  ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                                   : "text-muted-foreground hover:text-foreground"
                               )}
                             >
@@ -852,7 +852,7 @@ export function PreOrderSheet({
                           prev.filter((_, i) => i !== idx)
                         )
                       }
-                      className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                      className="inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground sm:size-8"
                     >
                       <X className="size-3.5" strokeWidth={1.6} />
                     </button>
@@ -874,7 +874,7 @@ export function PreOrderSheet({
                 }}
                 aria-expanded={deliveryOpen}
                 className={cn(
-                  "h-10 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2.5",
+                  "h-10 shrink-0 rounded-full border px-3 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-8 sm:px-2.5",
                   deliveryOpen
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
@@ -925,7 +925,7 @@ export function PreOrderSheet({
                 <div
                   role="group"
                   aria-label="Advance payment mode"
-                  className="inline-flex rounded-md bg-muted p-0.5 dark:bg-background"
+                  className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-background"
                 >
                   {(["cash", "upi"] as const).map((mode) => (
                     <button
@@ -934,9 +934,9 @@ export function PreOrderSheet({
                       aria-pressed={advanceMode === mode}
                       onClick={() => setAdvanceMode(mode)}
                       className={cn(
-                        "h-8 rounded-sm px-3 text-[11px] font-medium transition-colors sm:h-6 sm:px-2.5",
+                        "h-11 rounded-[6px] px-3 text-[11px] font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] sm:h-8 sm:px-2.5",
                         advanceMode === mode
-                          ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                          ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                           : "text-muted-foreground hover:text-foreground"
                       )}
                     >
