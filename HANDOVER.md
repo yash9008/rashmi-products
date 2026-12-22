@@ -2,15 +2,15 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (21 Dec) — Festival & Bulk Pre-Order Command Center (Web + Android `v1.8`, `feature/preorder-command-center` → `main`)
-- **Web & Android Pre-Order Command Center:** Added dedicated `Pre-Orders` (`आगाऊ ऑर्डर`) 4th tab with 4-card KPI strip (`Total Booked`, `Advance / Collected`, `Balance Due`, `Kitchen Target`), date-filtered **Kitchen Prep Target (`उत्पादन यादी`)** + Marathi copy/share, slot-sorted Delivery & Collection Queue (`Booked → Preparing → Ready`), 1-tap **Deliver** settlement (`Cash | UPI | Udhari`), Marathi WhatsApp receipts, and `PreOrderSheet` drawer with future delivery dates, saved shop rates, and locked-advance editing.
-- **Money, Sync & Schema Safety:** Zero changes to `accounting.ts` / `AccountingEngine.kt` — advances & delivery balances flow through standard Cashbook `LedgerEntry` / `UdhariOrder` rows with idempotent double-deliver guards, zero double-counting on 100%-advance orders, and today-clamped ledger dates. Added idempotent Supabase `pre_orders` table (`supabase/pre-orders-migration.sql`, applied live) and Android Room v9→v10 (`MIGRATION_9_10`).
-- **Verification:** Web `tsc`, `lint`, `npm test` (`173/173`), `npm run build` green; Android `186/186` unit tests, `lintDebug`, signed `RashmiProducts-v1.8-release.apk` (`versionCode = 9`) uploaded via `./release-apk.sh`.
+## Done This Session (22 Dec) — Warm Paper & Obsidian Theme + Premium UI Polish (Web, `feature/premium-ui-polish` → `main`)
+- **Theme Overhaul ("Warm Paper & Obsidian"):** Replaced the Zoho-blue/cool-slate/navy theme with warm alabaster paper (`#F6F5F1`), light warm-stone sidebar (`#EFEDE8`), monochrome obsidian primary (`#18181B`), and neutral obsidian Dark Mode (`#0C0D0F` / `#141518` / `#F4F4F5`), keeping emerald Income, crimson Expense, and amber Udhari (`#A04A08` light AA) unmistakable. Updated `BrandLogo`, `icon.svg`, `logo.svg`, PWA `manifest.ts`, `ThemeProvider`, and light-forced `@media print`.
+- **Craft, Motion & A11y Polish:** Added `--ease-out` / `--ease-drawer` interruptible Tailwind v4 `translate`/`scale` transitions (`sheet`, `popover`, `tooltip` with `data-[instant]:transition-none`), tactile `active:scale-[0.97]` press states, `prefers-reduced-motion` / `prefers-reduced-transparency` / `forced-colors` support, `overscroll-contain` on all sheets/scrollers, concentric `rounded-lg`+`p-0.5`+`rounded-[6px]` segmented controls, hairline elevation + translucent sticky chrome, mobile 44px touch targets + 16px `<sm` inputs, and fixed dark-mode chart cap pill contrast (`StatementChartCard.tsx:1511`).
+- **Verification & Council:** Zero accounting, sync, API, or Supabase schema changes. `tsc`, `lint`, `npm test` (`173/173`), `npm run build`, and Desktop (`1440×900`) + Mobile (`390×844`) Light/Dark Playwright screenshots green. 3-round Council sign-off: Seat 1 `9/10`, Seat 2 `9.5/10`, Seat 3 (Helium) `10/10` (0 blockers).
 
 ## Current State & Bugs
-- **Live (`main` on both Web & Android):** Festival & Bulk Pre-Order Command Center (`v1.8`), Auto-today date rollover, Verified Pouch Count 10-day checkpoint, Items-First Income entry, Unified Shop Names, Signed Release APK + In-App Auto-Updater, and Daily Packet Dispatch Matrix.
-- **Local-only untracked/unstaged files:** Web has `design/`, `elyx.json`, `src/app/favicon.ico.png`, `package.json`/`package-lock.json` (`node: 26.x`, `@types/node`); Android has `AGENTS.md`, `.githooks/`.
+- **Live (`main` on Web, Vercel):** Warm Paper & Obsidian theme + premium UI polish, Festival & Bulk Pre-Order Command Center (`v1.8`), Auto-today date rollover, Verified Pouch Count 10-day checkpoint, Items-First Income entry, Unified Shop Names, Signed Release APK + In-App Auto-Updater, and Daily Packet Dispatch Matrix.
+- **Note:** Playwright visual-regression snapshots (`tests/visual/*.png`) are still on the prior Zoho palette if `npm run test:visual` is run locally — refresh baselines on demand with `--update-snapshots`.
 
 ## Exact Next Step
-1. On Mother's phone, install **`v1.8`** in-app via Cloud Sync → **Check for app update** (includes Pre-Orders + Verified Pouch Count).
+1. On Mother's phone, install **`v1.8`** in-app via Cloud Sync → **Check for app update** (Pre-Orders + Verified Pouch Count).
 2. Phase 2 backlog: Android 2-tap wholesale shop/expense shortcuts + widget, evening close-day reminder, and `README.md` cleanup.

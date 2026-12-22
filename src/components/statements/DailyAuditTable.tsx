@@ -113,7 +113,7 @@ export const DailyAuditTable = React.forwardRef<
         <div
           role="group"
           aria-label="Statement day filter"
-          className="no-print inline-flex items-center rounded-md border border-border bg-muted p-0.5 text-[11px] dark:bg-background"
+          className="no-print inline-flex items-center rounded-lg border border-border bg-muted p-0.5 text-[11px] dark:bg-background"
         >
           {(
             [
@@ -138,7 +138,7 @@ export const DailyAuditTable = React.forwardRef<
               className={cn(
                 "num-tabular rounded-md px-2 py-1 font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-85",
                 tableFilter === option.key
-                  ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
+                  ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                   : "text-muted-foreground hover:text-foreground"
               )}
             >

@@ -256,7 +256,7 @@ function CustomerFilterToggle({
   counts: { all: number; pending: number; paid: number };
 }) {
   const itemClass =
-    "h-10 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] sm:h-7";
+    "h-10 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)] active:scale-[0.98] sm:h-7";
   return (
     <ToggleGroup
       value={[filter]}
@@ -833,7 +833,7 @@ export function UdhariView({
         </div>
 
         {/* Phone summary keeps the customer list + New Udhari reachable. */}
-        <div className="mt-3 rounded-xl border border-border bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:hidden">
+        <div className="mt-3 rounded-xl border border-border bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:hidden">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <span className="metric-label">Pending Receivables</span>
@@ -958,7 +958,7 @@ export function UdhariView({
 
       {summaries.length === 0 ? (
         /* Empty state teaches the workflow instead of stating absence */
-        <div className="mx-4 mb-6 rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:mx-6">
+        <div className="mx-4 mb-6 rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:mx-6">
           <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <ReceiptText className="size-5" strokeWidth={1.6} />
           </div>
@@ -983,7 +983,7 @@ export function UdhariView({
         /* Khata workspace: customer rail/pane + selected-customer statement.
            Desktop keeps the 320px master-detail ledger sheet; mobile lifts the
            roster into a horizontal rail so the statement stays above the fold. */
-        <div className="mx-4 mb-6 grid grid-cols-1 gap-3 sm:mx-6 xl:grid-cols-[320px_minmax(0,1fr)] xl:gap-0 xl:divide-x xl:divide-border xl:overflow-hidden xl:rounded-lg xl:border xl:border-border xl:bg-card xl:shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="mx-4 mb-6 grid grid-cols-1 gap-3 sm:mx-6 xl:grid-cols-[320px_minmax(0,1fr)] xl:gap-0 xl:divide-x xl:divide-border xl:overflow-hidden xl:rounded-lg xl:border xl:border-border xl:bg-card xl:shadow-[0_1px_2px_rgba(22,22,20,0.04)]">
           {/* Mobile / tablet: filter + horizontal customer rail */}
           <div className="overflow-hidden rounded-lg border border-border bg-card xl:hidden">
             <div className="border-b border-border bg-surface-warm px-2.5 py-2">
@@ -1374,7 +1374,7 @@ export function UdhariView({
                                   cutoffBoundary.cutoffDate && (
                                     <ToggleGroupItem
                                       value="since-cutoff"
-                                      className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                                      className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                                     >
                                       Since{" "}
                                       {formatShortDate(cutoffBoundary.cutoffDate)}
@@ -1383,14 +1383,14 @@ export function UdhariView({
                                 {showCycleScope && (
                                   <ToggleGroupItem
                                     value="cycle"
-                                    className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                                    className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                                   >
                                     Current Unpaid
                                   </ToggleGroupItem>
                                 )}
                                 <ToggleGroupItem
                                   value="all"
-                                  className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                                  className="h-6.5 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                                 >
                                   Full History
                                 </ToggleGroupItem>
@@ -1559,13 +1559,13 @@ export function UdhariView({
                           >
                             <ToggleGroupItem
                               value="cash"
-                              className="h-10 rounded-md border-0 px-2.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground sm:h-8 sm:text-xs"
+                              className="h-10 rounded-md border-0 px-2.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-8 sm:text-xs"
                             >
                               Cash
                             </ToggleGroupItem>
                             <ToggleGroupItem
                               value="upi"
-                              className="h-10 rounded-md border-0 px-2.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground sm:h-8 sm:text-xs"
+                              className="h-10 rounded-md border-0 px-2.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-8 sm:text-xs"
                             >
                               UPI / GPay
                             </ToggleGroupItem>
@@ -2372,25 +2372,25 @@ export function UdhariView({
               >
                 <ToggleGroupItem
                   value="pkt-pc"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                 >
                   Packet &amp; Piece
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="pc-only"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                 >
                   Piece only
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="pc-kg"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                 >
                   Piece &amp; Kg
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="kg-only"
-                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                  className="h-7.5 rounded-md border-0 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                 >
                   Kg only
                 </ToggleGroupItem>

@@ -90,7 +90,7 @@ function MetricAccent({ tone }: { tone: "primary" }) {
     <span
       aria-hidden="true"
       className={cn(
-        "pointer-events-none absolute inset-y-0 left-0 w-[3px]",
+        "pointer-events-none absolute top-px bottom-px left-px w-[3px] rounded-full",
         tone === "primary" && "bg-primary"
       )}
     />
@@ -160,7 +160,7 @@ function StatusProgression({
     <div
       role="group"
       aria-label="Pre-order status"
-      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-md bg-muted p-0.5 dark:bg-background"
+      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
     >
       {ACTIVE_STATUS_STEPS.map((step) => {
         const active = order.status === step.id;
@@ -171,9 +171,9 @@ function StatusProgression({
             aria-pressed={active}
             onClick={() => onSetStatus(order.id, step.id)}
             className={cn(
-              "h-7 rounded-sm px-2 text-[10px] font-medium whitespace-nowrap transition-colors",
+              "h-7 rounded-[6px] px-2 text-[10px] font-medium whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98]",
               active
-                ? "bg-card text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                ? "bg-card text-primary shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -843,7 +843,7 @@ export function PreOrdersView({
                 <ToggleGroupItem
                   key={option.id}
                   value={option.id}
-                  className="h-8 rounded-md border-0 px-2.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] sm:h-7"
+                  className="h-8 rounded-md border-0 px-2.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] sm:h-7"
                 >
                   {option.label}
                 </ToggleGroupItem>
@@ -869,7 +869,7 @@ export function PreOrdersView({
       </section>
 
       {orders.length === 0 ? (
-        <div className="mx-4 mb-6 rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:mx-6">
+        <div className="mx-4 mb-6 rounded-lg border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:mx-6">
           <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <PackageCheck className="size-5" strokeWidth={1.6} />
           </div>
@@ -897,7 +897,7 @@ export function PreOrdersView({
           {/* Kitchen Prep Target card */}
           <section
             aria-label="Kitchen prep target"
-            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-3">
               <div className="flex flex-wrap items-baseline gap-2">
@@ -980,7 +980,7 @@ export function PreOrdersView({
           {/* Delivery & Collection Queue card */}
           <section
             aria-label="Delivery and collection queue"
-            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-warm px-4 py-3">
               <div>

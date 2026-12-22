@@ -121,7 +121,7 @@ export function usePartyChannelControls(): PartyChannelControls {
  * `p-0.5`, `--radius-sm` inner items, one active segment on `--card`).
  */
 const SEGMENT_ITEM_CLASS =
-  "h-6 rounded-sm border-0 px-1.5 text-[11px] font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground";
+  "h-6 rounded-[6px] border-0 px-1.5 text-[11px] font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)] active:scale-[0.98]";
 
 export function ChannelToggle({
   channel,
@@ -146,7 +146,7 @@ export function ChannelToggle({
       }}
       spacing={0}
       className={cn(
-        "shrink-0 rounded-md bg-muted p-0.5 dark:bg-background",
+        "shrink-0 rounded-lg bg-muted p-0.5 dark:bg-background",
         className
       )}
       aria-label={ariaLabel}
@@ -195,7 +195,7 @@ export function PaymentModeToggle({
       }}
       spacing={0}
       className={cn(
-        "shrink-0 rounded-md bg-muted p-0.5 dark:bg-background",
+        "shrink-0 rounded-lg bg-muted p-0.5 dark:bg-background",
         className
       )}
       aria-label={ariaLabel}
@@ -841,7 +841,7 @@ function SaleItemsStrip({
                   <div
                     role="group"
                     aria-label={`${product.name} unit`}
-                    className="inline-flex shrink-0 rounded-md bg-muted p-0.5 dark:bg-background sm:w-[72px]"
+                    className="inline-flex shrink-0 rounded-lg bg-muted p-0.5 dark:bg-background sm:w-[72px]"
                   >
                     {product.allowedUnits.map((option) => (
                       <button
@@ -852,7 +852,7 @@ function SaleItemsStrip({
                         className={cn(
                           "h-11 min-w-11 flex-1 rounded-sm px-2.5 text-xs font-medium transition-colors sm:h-6 sm:min-w-0 sm:px-0.5 sm:text-[11px]",
                           unit === option
-                            ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                            ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                             : "text-muted-foreground hover:text-foreground"
                         )}
                       >
@@ -1549,7 +1549,7 @@ function QuickAddComposer({
                   {dropdownOpen && filteredSuggestions.length > 0 && (
                     <div
                       role="listbox"
-                      className="absolute top-full left-0 z-20 mt-1.5 max-h-56 w-[min(300px,calc(100vw-56px))] overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-[0_8px_24px_rgba(15,23,42,0.18)]"
+                      className="absolute top-full left-0 z-20 mt-1.5 max-h-56 w-[min(300px,calc(100vw-56px))] overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-[0_8px_24px_rgba(22,22,20,0.18)]"
                     >
                       {filteredSuggestions.map((option, idx) => (
                         <button
@@ -1947,7 +1947,7 @@ function QuickAddComposer({
             {dropdownOpen && filteredSuggestions.length > 0 && (
               <div
                 role="listbox"
-                className="absolute top-full left-0 z-20 mt-1.5 max-h-44 w-full overflow-y-auto rounded-md border border-border bg-card p-1 shadow-[0_4px_12px_rgba(15,23,42,0.08)]"
+                className="absolute top-full left-0 z-20 mt-1.5 max-h-44 w-full overflow-y-auto rounded-md border border-border bg-card p-1 shadow-[0_4px_12px_rgba(22,22,20,0.08)]"
               >
                 {filteredSuggestions.map((option, idx) => (
                   <button
@@ -2765,13 +2765,13 @@ export function LedgerWorkspace({
                 >
                   <ToggleGroupItem
                     value="cash"
-                    className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
+                    className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                   >
                     Cash
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="upi"
-                    className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
+                    className="h-7 rounded-[6px] border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                   >
                     UPI
                   </ToggleGroupItem>
@@ -3227,13 +3227,13 @@ export function LedgerWorkspace({
               >
                 <ToggleGroupItem
                   value="cash"
-                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
+                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                 >
                   Cash
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="upi"
-                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
+                  className="h-7 rounded-md border-0 px-2 text-xs text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:font-medium aria-pressed:text-foreground"
                 >
                   UPI
                 </ToggleGroupItem>
@@ -3550,7 +3550,7 @@ export function LedgerWorkspace({
 
   return (
     <div className={cn("flex flex-col pb-6", inset && "px-4 sm:px-6")}>
-      <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)]">
         {/* Mobile 1-Tap Column / Table Switcher (<1024px) — 40px touch-friendly height */}
         <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-1.5 lg:hidden">
           <div
@@ -3569,7 +3569,7 @@ export function LedgerWorkspace({
               className={cn(
                 "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
                 viewMode === "split" && mobileColumn === "income"
-                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
               )}
             >
@@ -3586,7 +3586,7 @@ export function LedgerWorkspace({
               className={cn(
                 "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
                 viewMode === "split" && mobileColumn === "expense"
-                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
               )}
             >
@@ -3600,7 +3600,7 @@ export function LedgerWorkspace({
               className={cn(
                 "h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
                 viewMode === "table"
-                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(15,23,42,0.06)] dark:ring-1 dark:ring-border"
+                  ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                   : "font-normal text-muted-foreground"
               )}
             >
@@ -3714,19 +3714,19 @@ export function LedgerWorkspace({
                 >
                   <ToggleGroupItem
                     value="all"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     All ({filteredCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="income"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     Income ({filteredIncomeCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="expense"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(15,23,42,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     Expenses ({filteredExpenseCount})
                   </ToggleGroupItem>

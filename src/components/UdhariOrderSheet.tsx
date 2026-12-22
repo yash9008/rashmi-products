@@ -597,7 +597,7 @@ export function UdhariOrderSheet({
             e.preventDefault();
             commitOrder(false);
           }}
-          className="flex-1 space-y-5 overflow-y-auto bg-card px-4 py-4 sm:px-5 sm:py-5"
+          className="flex-1 space-y-5 overflow-y-auto overscroll-contain bg-card px-4 py-4 sm:px-5 sm:py-5"
         >
           {/* Customer & Date */}
           <div className="space-y-2.5">
@@ -641,7 +641,7 @@ export function UdhariOrderSheet({
                 {customerDropdown && filteredCustomerOptions.length > 0 && (
                   <div
                     role="listbox"
-                    className="absolute top-full left-0 z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-md"
+                    className="absolute top-full left-0 z-20 mt-1 max-h-44 w-full overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 shadow-md"
                   >
                     {filteredCustomerOptions.map((opt) => (
                       <button
@@ -651,7 +651,7 @@ export function UdhariOrderSheet({
                           e.preventDefault();
                           handleSelectCustomer(opt);
                         }}
-                        className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink hover:bg-muted"
+                        className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97]"
                       >
                         <span>{opt}</span>
                         <span className="text-[11px] text-muted-foreground">
@@ -732,7 +732,7 @@ export function UdhariOrderSheet({
                         }
                       }}
                       aria-label="Choose order date"
-                      className="h-8 bg-card text-xs"
+                      className="h-11 bg-card text-base sm:h-8 sm:text-xs"
                     />
                   </PopoverContent>
                 </Popover>
@@ -750,7 +750,7 @@ export function UdhariOrderSheet({
                       type="button"
                       onClick={() => handleSelectCustomer(chip)}
                       className={cn(
-                        "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-0 sm:px-2.5 sm:py-1",
+                        "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-2.5 sm:py-1",
                         active
                           ? "border-primary bg-primary-soft text-primary"
                           : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
@@ -767,7 +767,7 @@ export function UdhariOrderSheet({
               <button
                 type="button"
                 onClick={handleRepeatLastOrder}
-                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-dashed border-primary/40 bg-primary-soft/50 px-3 py-2 text-left transition-colors hover:bg-primary-soft"
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-dashed border-primary/40 bg-primary-soft/50 px-3 py-2 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-soft active:scale-[0.97]"
               >
                 <span className="flex min-w-0 items-center gap-2 text-xs text-body-ink">
                   <RotateCcw
@@ -820,7 +820,7 @@ export function UdhariOrderSheet({
                     type="button"
                     onClick={() => handleSelectProduct(prod)}
                     className={cn(
-                      "relative flex min-h-[68px] flex-col items-start rounded-xl border px-3 py-3 text-left transition-colors sm:min-h-0 sm:rounded-lg sm:px-3 sm:py-2.5",
+                      "relative flex min-h-[68px] flex-col items-start rounded-xl border px-3 py-3 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:rounded-lg sm:px-3 sm:py-2.5",
                       active
                         ? "border-primary bg-primary-soft ring-1 ring-primary/20"
                         : "border-border bg-card hover:border-input hover:bg-surface-warm"
@@ -856,7 +856,7 @@ export function UdhariOrderSheet({
                 type="button"
                 onClick={() => handleSelectProduct("custom")}
                 className={cn(
-                  "col-span-2 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-left transition-colors",
+                  "col-span-2 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97]",
                   productId === "custom"
                     ? "border-primary bg-primary-soft ring-1 ring-primary/20"
                     : "border-border bg-card hover:border-input hover:bg-surface-warm"
@@ -886,7 +886,7 @@ export function UdhariOrderSheet({
                 onChange={(e) => setCustomProductName(e.target.value)}
                 placeholder="Enter custom item name..."
                 aria-label="Custom item name"
-                className="h-9 bg-card text-[13px]"
+                className="h-11 bg-card text-base sm:h-9 sm:text-[13px]"
               />
             )}
           </div>
@@ -927,7 +927,7 @@ export function UdhariOrderSheet({
                     <ToggleGroupItem
                       key={option}
                       value={option}
-                      className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs"
+                      className="h-11 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs active:scale-[0.98] sm:h-7"
                     >
                       {option === "pkt"
                         ? selectedProduct
@@ -1026,7 +1026,7 @@ export function UdhariOrderSheet({
                   deliveryOpen ? "udhari-sheet-delivery-wrap" : undefined
                 }
                 className={cn(
-                  "h-10 shrink-0 rounded-full border px-3 text-xs font-medium transition-colors sm:h-8 sm:px-2.5",
+                  "h-11 shrink-0 rounded-full border px-3 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-8 sm:px-2.5",
                   deliveryOpen
                     ? "border-primary bg-primary-soft text-primary"
                     : "border-input bg-card text-body-ink hover:border-muted-foreground/60 hover:bg-surface-warm hover:text-foreground"
@@ -1059,7 +1059,7 @@ export function UdhariOrderSheet({
                       value={deliveryRaw}
                       onChange={(e) => handleDeliveryChange(e.target.value)}
                       placeholder="0"
-                      className="num-tabular h-8 bg-card pl-6 text-right text-xs"
+                      className="num-tabular h-11 bg-card pl-6 text-right text-base sm:h-8 sm:text-xs"
                     />
                   </div>
                 </div>

@@ -443,7 +443,7 @@ export function TopBar({
   );
 
   return (
-    <header className="no-print pt-safe sticky top-0 z-20 w-full border-b border-border bg-card dark:bg-surface-warm">
+    <header className="chrome-translucent no-print pt-safe sticky top-0 z-20 w-full border-b border-border bg-card/85 backdrop-blur-md dark:bg-card/85">
       <div className="flex h-14 w-full items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           {/* Mobile menu button — sync dot shown ONLY on cloud error/offline */}
@@ -470,7 +470,7 @@ export function TopBar({
           {demoMode && (
             <span
               title="Demo mode — sample data only. The live ledger is untouched."
-              className="hidden h-6 shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 text-[10px] font-semibold tracking-wide text-amber-700 uppercase md:inline-flex dark:text-amber-300"
+              className="hidden h-6 shrink-0 items-center gap-1 rounded-full bg-warning-soft px-2 text-[10px] font-semibold tracking-wide text-warning uppercase md:inline-flex"
             >
               <FlaskConical className="size-3" strokeWidth={1.8} />
               Demo
@@ -901,7 +901,7 @@ export function TopBar({
 
       {/* Mobile demo banner — the header pill is desktop-only */}
       {demoMode && (
-        <div className="flex items-center justify-center gap-1.5 border-t border-amber-500/20 bg-amber-500/10 px-4 py-1 text-[11px] font-medium text-amber-800 md:hidden dark:text-amber-200">
+        <div className="flex items-center justify-center gap-1.5 border-t border-warning/20 bg-warning-soft px-4 py-1 text-[11px] font-medium text-warning md:hidden">
           <FlaskConical className="size-3 shrink-0" strokeWidth={1.8} />
           <span>Demo mode · sample data only — live ledger untouched</span>
         </div>
@@ -922,7 +922,7 @@ export function TopBar({
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
                 aria-label={searchAriaLabel}
-                className="h-9 bg-card pr-8 pl-8 text-sm"
+                className="h-11 bg-card pr-8 pl-8 text-base sm:h-9 sm:text-sm"
               />
               <button
                 type="button"

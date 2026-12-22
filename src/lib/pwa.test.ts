@@ -260,8 +260,8 @@ test("manifest is standalone and every declared icon is a valid PNG", () => {
   assert.equal(MANIFEST.display, "standalone");
   assert.equal(MANIFEST.start_url, "/");
   assert.equal(MANIFEST.scope, "/");
-  assert.equal(MANIFEST.background_color, "#f4f6f9");
-  assert.equal(MANIFEST.theme_color, "#f4f6f9");
+  assert.equal(MANIFEST.background_color, "#f6f5f1");
+  assert.equal(MANIFEST.theme_color, "#f6f5f1");
 
   const icons = MANIFEST.icons ?? [];
   assert.equal(icons.length, 3);

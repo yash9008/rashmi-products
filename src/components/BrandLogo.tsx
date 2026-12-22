@@ -28,8 +28,8 @@ export function BrandLogo({
     >
       <defs>
         <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#2563EB" />
-          <stop offset="100%" stopColor="#1E3A8A" />
+          <stop offset="0%" stopColor="#27272A" />
+          <stop offset="100%" stopColor="#141417" />
         </linearGradient>
         <linearGradient id={goldId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#FDE047" />

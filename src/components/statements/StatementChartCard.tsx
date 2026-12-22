@@ -662,7 +662,7 @@ export function StatementChartCard({
           <div
             role="group"
             aria-label="Chart mode"
-            className="inline-flex items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px] max-sm:flex max-sm:flex-1 max-sm:justify-center"
+            className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5 dark:bg-background text-[11px] max-sm:flex max-sm:flex-1 max-sm:justify-center"
           >
             {CHART_MODES.map((mode) => (
               <button
@@ -673,7 +673,7 @@ export function StatementChartCard({
                 className={cn(
                   "rounded-md px-2 py-1 font-medium transition-colors",
                   chartMode === mode.value
-                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -686,7 +686,7 @@ export function StatementChartCard({
             <div
               role="group"
               aria-label="Chart date range"
-              className="inline-flex items-center rounded-md border border-border bg-muted p-0.5 dark:bg-background text-[11px]"
+              className="inline-flex items-center rounded-lg border border-border bg-muted p-0.5 dark:bg-background text-[11px]"
             >
               <button
                 type="button"
@@ -695,7 +695,7 @@ export function StatementChartCard({
                 className={cn(
                   "num-tabular rounded-md px-2 py-1 font-medium transition-colors",
                   !showFullMonthChart
-                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -708,7 +708,7 @@ export function StatementChartCard({
                 className={cn(
                   "num-tabular rounded-md px-2 py-1 font-medium transition-colors",
                   showFullMonthChart
-                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.08)] dark:ring-1 dark:ring-border"
+                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
@@ -1508,7 +1508,7 @@ export function StatementChartCard({
                                       <span
                                         aria-hidden="true"
                                         className={cn(
-                                          "num-tabular absolute bottom-[calc(100%+2px)] z-20 flex items-center whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] leading-none font-semibold text-white",
+                                          "num-tabular absolute bottom-[calc(100%+2px)] z-20 flex items-center whitespace-nowrap rounded-full border px-1.5 py-px text-[9px] leading-none font-semibold text-white dark:text-background",
                                           flowCap.cappedHatch === "var(--expense)"
                                             ? "border-expense bg-expense"
                                             : "border-income bg-income"

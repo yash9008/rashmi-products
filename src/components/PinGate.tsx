@@ -75,9 +75,9 @@ export function PinGate({ misconfigured = false, onUnlocked }: PinGateProps) {
         <Moon className="size-4 dark:hidden" strokeWidth={1.6} />
         <Sun className="hidden size-4 dark:block" strokeWidth={1.6} />
       </button>
-      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-[0_10px_30px_rgba(15,23,42,0.08)]">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-[0_10px_30px_rgba(22,22,20,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_16px_40px_rgba(0,0,0,0.45)]">
         <div className="flex items-center gap-3 pb-5">
-          <BrandLogo className="size-9 rounded-lg shadow-[0_1px_2px_rgba(15,23,42,0.2)]" />
+          <BrandLogo className="size-9 rounded-lg shadow-[0_1px_2px_rgba(22,22,20,0.2)]" />
           <div className="flex min-w-0 flex-col leading-tight">
             <h1 className="text-[15px] font-semibold tracking-tight text-foreground">
               Rashmi Products
