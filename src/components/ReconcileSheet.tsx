@@ -17,6 +17,11 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
 import {
+  evaluatePouchCountInput,
+  resolvePouchCutoffTargets,
+  type PouchCutoff,
+} from "@/lib/pouch-verify";
+import {
   type CashAddedSource,
   type CashBoxMode,
   type CashDepositedTarget,
@@ -28,6 +33,7 @@ interface ReconcileSheetProps {
   focusTarget: "opening" | "added" | "deposited" | "count" | null;
   onOpenChange: (open: boolean) => void;
   summary: DaySummary;
+  allSummaries: Record<string, DaySummary>;
   cashBoxMode: CashBoxMode;
   onChangeCashBoxMode: (mode: CashBoxMode) => void;
   onSetOpeningOverride: (value: number | null) => void;
@@ -35,7 +41,7 @@ interface ReconcileSheetProps {
   onSetCashAddedSource: (source: CashAddedSource) => void;
   onSetCashDeposited: (value: number) => void;
   onSetCashDepositedTarget: (target: CashDepositedTarget) => void;
-  onSetActualCashCount: (value: number | null) => void;
+  onSetActualCashCountForDate: (date: string, value: number | null) => void;
   onSetDayNote: (note: string) => void;
 }
 
@@ -48,6 +54,7 @@ function ReconcileSheetInner({
   focusTarget,
   onOpenChange,
   summary,
+  allSummaries,
   cashBoxMode,
   onChangeCashBoxMode,
   onSetOpeningOverride,
@@ -55,14 +62,49 @@ function ReconcileSheetInner({
   onSetCashAddedSource,
   onSetCashDeposited,
   onSetCashDepositedTarget,
-  onSetActualCashCount,
+  onSetActualCashCountForDate,
   onSetDayNote,
 }: ReconcileSheetProps) {
   const [openingDraft, setOpeningDraft] = React.useState<string | null>(null);
   const [cashAddedDraft, setCashAddedDraft] = React.useState<string | null>(null);
   const [cashDepositedDraft, setCashDepositedDraft] = React.useState<string | null>(null);
   const [countDraft, setCountDraft] = React.useState<string | null>(null);
+  const [countCutoff, setCountCutoff] = React.useState<PouchCutoff>("today");
   const [noteDraft, setNoteDraft] = React.useState<string | null>(null);
+
+  const pouchTargets = resolvePouchCutoffTargets(
+    summary,
+    allSummaries,
+    cashBoxMode
+  );
+  const activeCutoff: PouchCutoff =
+    countCutoff === "prior" && pouchTargets.priorDate !== null
+      ? "prior"
+      : "today";
+  const activeTargetDate =
+    activeCutoff === "prior" && pouchTargets.priorDate !== null
+      ? pouchTargets.priorDate
+      : pouchTargets.todayDate;
+  const activeExpectedCash =
+    activeCutoff === "prior" && pouchTargets.priorExpectedCash !== null
+      ? pouchTargets.priorExpectedCash
+      : pouchTargets.todayExpectedCash;
+  const activeExistingCount =
+    activeCutoff === "prior"
+      ? pouchTargets.priorExistingCount
+      : pouchTargets.todayExistingCount;
+  const countEvaluation =
+    countDraft !== null
+      ? evaluatePouchCountInput({
+          rawInput: countDraft,
+          cutoff: activeCutoff,
+          targets: pouchTargets,
+        })
+      : null;
+  const countDraftInvalid =
+    countDraft !== null && countDraft.trim() !== "" && countEvaluation === null;
+  const countAlreadySaved =
+    countEvaluation !== null && activeExistingCount === countEvaluation.parsed;
 
   const [openingFocused, setOpeningFocused] = React.useState(false);
   const openingDisplayValue =
@@ -80,7 +122,7 @@ function ReconcileSheetInner({
     (summary.cashDeposited > 0 ? String(summary.cashDeposited) : "");
   const countValue =
     countDraft ??
-    (summary.actualCashCount !== null ? String(summary.actualCashCount) : "");
+    (activeExistingCount !== null ? String(activeExistingCount) : "");
   const noteValue = noteDraft ?? (summary.note ?? "");
 
   const openingRef = React.useRef<HTMLInputElement>(null);
@@ -165,39 +207,66 @@ function ReconcileSheetInner({
     }
   };
 
-  const commitCount = () => {
+  /**
+   * Exact matches can save on Enter / the Save button. Non-zero variances
+   * never auto-save on blur or sheet close — they need an explicit click.
+   */
+  const commitExactCount = () => {
     if (countDraft === null) return;
-    const trimmed = countDraft.trim();
+    const result = evaluatePouchCountInput({
+      rawInput: countDraft,
+      cutoff: activeCutoff,
+      targets: pouchTargets,
+    });
+    if (!result || result.variance !== 0) return;
+    if (activeExistingCount !== result.parsed) {
+      onSetActualCashCountForDate(result.targetDate, result.parsed);
+    }
     setCountDraft(null);
-    if (trimmed === "") {
-      if (summary.actualCashCount !== null) {
-        onSetActualCashCount(null);
-      }
-      return;
-    }
-    const parsed = Number(trimmed);
-    if (!Number.isFinite(parsed) || parsed < 0) {
-      return;
-    }
-    const rounded = Math.round(parsed * 100) / 100;
-    if (rounded !== summary.actualCashCount) {
-      onSetActualCashCount(rounded);
-    }
   };
 
-  const handleMatchClosingCash = () => {
-    const rounded = Math.round(summary.closingCash * 100) / 100;
+  const handleSaveCountWithVariance = () => {
+    if (!countEvaluation || countEvaluation.variance === 0) return;
+    onSetActualCashCountForDate(
+      countEvaluation.targetDate,
+      countEvaluation.parsed
+    );
     setCountDraft(null);
-    if (rounded !== summary.actualCashCount) {
-      onSetActualCashCount(rounded);
+  };
+
+  const handleSavePriorCheckpoint = () => {
+    if (
+      !countEvaluation ||
+      !countEvaluation.matchesPriorInstead ||
+      pouchTargets.priorDate === null
+    ) {
+      return;
+    }
+    onSetActualCashCountForDate(
+      pouchTargets.priorDate,
+      countEvaluation.parsed
+    );
+    setCountCutoff("prior");
+    setCountDraft(null);
+  };
+
+  const handleMatchExpectedCash = () => {
+    setCountDraft(null);
+    if (activeExistingCount !== activeExpectedCash) {
+      onSetActualCashCountForDate(activeTargetDate, activeExpectedCash);
     }
   };
 
   const handleClearCount = () => {
     setCountDraft(null);
-    if (summary.actualCashCount !== null) {
-      onSetActualCashCount(null);
+    if (activeExistingCount !== null) {
+      onSetActualCashCountForDate(activeTargetDate, null);
     }
+  };
+
+  const handleSelectCountCutoff = (next: PouchCutoff) => {
+    setCountCutoff(next);
+    setCountDraft(null);
   };
 
   const commitNote = () => {
@@ -225,13 +294,22 @@ function ReconcileSheetInner({
       commitOpening();
       commitAdded();
       commitDeposited();
-      commitCount();
+      // A pouch count (especially a variance) must never silently save on close.
+      setCountDraft(null);
+      setCountCutoff("today");
       commitNote();
     }
     onOpenChange(nextOpen);
   };
 
-  const countVariance = summary.countVariance;
+  const savedCountVariance =
+    activeExistingCount !== null
+      ? (() => {
+          const variance =
+            Math.round((activeExistingCount - activeExpectedCash) * 100) / 100;
+          return Object.is(variance, -0) ? 0 : variance;
+        })()
+      : null;
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
@@ -570,7 +648,7 @@ function ReconcileSheetInner({
               >
                 Verified Pouch Count
               </label>
-              {summary.actualCashCount !== null && (
+              {activeExistingCount !== null && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -582,6 +660,50 @@ function ReconcileSheetInner({
                 </Button>
               )}
             </div>
+
+            {pouchTargets.showCutoffToggle && pouchTargets.priorDate !== null && (
+              <div className="flex flex-col gap-1">
+                <span className="text-[11px] font-medium text-muted-foreground">
+                  Which pouch did you count?
+                </span>
+                <ToggleGroup
+                  value={[activeCutoff]}
+                  onValueChange={(vals) => {
+                    const next = vals[vals.length - 1];
+                    if (next === "prior" || next === "today") {
+                      handleSelectCountCutoff(next);
+                    }
+                  }}
+                  spacing={0}
+                  className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
+                  aria-label="Pouch count cutoff"
+                >
+                  <ToggleGroupItem
+                    value="prior"
+                    className="min-h-11 flex-1 rounded-md border-0 px-1.5 text-[11px] leading-tight font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs sm:min-h-8"
+                  >
+                    Before today ({formatShortDate(pouchTargets.priorDate)})
+                  </ToggleGroupItem>
+                  <ToggleGroupItem
+                    value="today"
+                    className="min-h-11 flex-1 rounded-md border-0 px-1.5 text-[11px] leading-tight font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs sm:min-h-8"
+                  >
+                    Including today ({formatShortDate(pouchTargets.todayDate)})
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-[11px]">
+              <span className="text-muted-foreground">
+                Book cash ({formatShortDate(activeTargetDate)})
+              </span>
+              <CurrencyAmount
+                value={activeExpectedCash}
+                className="font-semibold text-foreground"
+              />
+            </div>
+
             <div className="flex items-center gap-2">
               <div className="relative min-w-0 flex-1">
                 <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs font-medium text-muted-foreground">
@@ -594,14 +716,13 @@ function ReconcileSheetInner({
                   inputMode="decimal"
                   min="0"
                   step="any"
-                  placeholder={formatINR(summary.closingCash)}
+                  placeholder={formatINR(activeExpectedCash)}
                   value={countValue}
                   onChange={(e) => setCountDraft(e.target.value)}
-                  onBlur={commitCount}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      commitCount();
+                      commitExactCount();
                     }
                   }}
                   className="num-tabular h-11 bg-card pl-6 text-right text-base font-semibold sm:h-9 sm:text-sm"
@@ -611,34 +732,141 @@ function ReconcileSheetInner({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleMatchClosingCash}
-                className="h-8 shrink-0 px-2.5 text-[11px] font-medium"
+                onClick={handleMatchExpectedCash}
+                className="min-h-11 shrink-0 px-2.5 text-[11px] font-medium sm:min-h-0 sm:h-8"
               >
-                Matches {formatINR(summary.closingCash)}
+                Matches {formatINR(activeExpectedCash)}
               </Button>
             </div>
-            {countVariance !== null && (
+
+            {countDraftInvalid && (
+              <span className="text-[11px] font-medium text-expense">
+                Enter a valid non-negative amount.
+              </span>
+            )}
+
+            {countDraft === null && savedCountVariance !== null && (
               <span
                 className={cn(
                   "num-tabular inline-flex items-center gap-1 text-[11px] font-medium",
-                  countVariance === 0
+                  savedCountVariance === 0
                     ? "text-income"
-                    : countVariance > 0
+                    : savedCountVariance > 0
                       ? "text-udhari"
                       : "text-expense"
                 )}
               >
-                {countVariance === 0
-                  ? "Exact match"
-                  : `${formatINR(countVariance, { signed: true })} ${
-                      countVariance > 0 ? "extra" : "short"
-                    }`}
+                {savedCountVariance === 0
+                  ? `Exact match saved on ${formatShortDate(activeTargetDate)}`
+                  : `${formatINR(savedCountVariance, { signed: true })} ${
+                      savedCountVariance > 0 ? "extra" : "short"
+                    } saved on ${formatShortDate(activeTargetDate)}`}
               </span>
             )}
+
+            {countEvaluation && countEvaluation.matchesPriorInstead && (
+              <div className="flex flex-col gap-2 rounded-lg border border-udhari/30 bg-udhari-soft/70 p-2.5 dark:bg-udhari-soft/40">
+                <p className="text-[11px] leading-snug font-medium text-udhari">
+                  Matches {formatShortDate(pouchTargets.priorDate ?? activeTargetDate)}{" "}
+                  closing (before today&apos;s cash).
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleSavePriorCheckpoint}
+                  className="min-h-11 w-full border-udhari/30 bg-card px-3 text-xs font-medium text-udhari hover:bg-udhari-soft sm:min-h-8"
+                >
+                  Save as {formatShortDate(pouchTargets.priorDate ?? activeTargetDate)}{" "}
+                  checkpoint
+                </Button>
+              </div>
+            )}
+
+            {countEvaluation &&
+              !countEvaluation.matchesPriorInstead &&
+              countEvaluation.variance === 0 && (
+                <div className="flex flex-col gap-2">
+                  <span className="num-tabular inline-flex items-center gap-1 text-[11px] font-medium text-income">
+                    Exact match
+                    {countAlreadySaved
+                      ? ` · saved on ${formatShortDate(countEvaluation.targetDate)}`
+                      : ` · ${formatINR(countEvaluation.expectedCash)} on ${formatShortDate(countEvaluation.targetDate)}`}
+                  </span>
+                  {!countAlreadySaved && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={commitExactCount}
+                      className="min-h-11 w-full border-income/30 bg-card px-3 text-xs font-medium text-income hover:bg-income-soft sm:min-h-8"
+                    >
+                      Save verified count
+                    </Button>
+                  )}
+                </div>
+              )}
+
+            {countEvaluation &&
+              !countEvaluation.matchesPriorInstead &&
+              countEvaluation.variance !== 0 && (
+                <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-2.5">
+                  <span
+                    className={cn(
+                      "num-tabular inline-flex flex-wrap items-baseline gap-1 text-[11px] font-semibold",
+                      countEvaluation.variance > 0
+                        ? "text-udhari"
+                        : "text-expense"
+                    )}
+                  >
+                    {formatINR(countEvaluation.variance, { signed: true })}{" "}
+                    {countEvaluation.variance > 0 ? "extra" : "short"}
+                    <span className="font-normal text-muted-foreground">
+                      vs {formatShortDate(countEvaluation.targetDate)} book cash
+                    </span>
+                  </span>
+                  <p className="text-[11px] leading-snug text-muted-foreground">
+                    Saving this adjusts carried Cash in Box by{" "}
+                    <span
+                      className={cn(
+                        "num-tabular font-semibold",
+                        countEvaluation.variance > 0
+                          ? "text-udhari"
+                          : "text-expense"
+                      )}
+                    >
+                      {formatINR(countEvaluation.variance, { signed: true })}
+                    </span>
+                    . Check for missing entries first.
+                  </p>
+                  <div className="flex flex-col gap-1.5 sm:flex-row">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSaveCountWithVariance}
+                      className="min-h-11 w-full border-udhari/30 px-3 text-xs font-medium text-udhari hover:bg-udhari-soft sm:min-h-8 sm:flex-1"
+                    >
+                      Save with variance
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setCountDraft(null)}
+                      className="min-h-11 w-full px-3 text-xs font-medium text-muted-foreground hover:text-foreground sm:min-h-8 sm:flex-1"
+                    >
+                      Discard
+                    </Button>
+                  </div>
+                </div>
+              )}
+
             <p className="text-[11px] leading-snug text-muted-foreground">
-              Count &amp; rubber-band your pouch every ~10 days. Tomorrow opens
-              from this verified cash, and Cashbook tracks new loose cash since
-              this date.
+              Count &amp; rubber-band your pouch every ~10 days. Choose whether
+              the count was taken before or after today&apos;s cash so it lands
+              on the matching day. Non-zero variances wait for your confirmation
+              and never auto-save.
             </p>
           </div>
 
