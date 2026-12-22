@@ -8,9 +8,10 @@
 - **Verification & Council:** Zero accounting, sync, API, or Supabase schema changes. `tsc`, `lint`, `npm test` (`173/173`), `npm run build`, and Desktop (`1440×900`) + Mobile (`390×844`) Light/Dark Playwright screenshots green. 3-round Council sign-off: Seat 1 `9/10`, Seat 2 `9.5/10`, Seat 3 (Helium) `10/10` (0 blockers).
 
 ## Current State & Bugs
-- **Live (`main` on Web, Vercel):** Warm Paper & Obsidian theme + premium UI polish, Festival & Bulk Pre-Order Command Center (`v1.8`), Auto-today date rollover, Verified Pouch Count 10-day checkpoint, Items-First Income entry, Unified Shop Names, Signed Release APK + In-App Auto-Updater, and Daily Packet Dispatch Matrix.
-- **Note:** Playwright visual-regression snapshots (`tests/visual/*.png`) are still on the prior Zoho palette if `npm run test:visual` is run locally — refresh baselines on demand with `--update-snapshots`.
+- **Live (`main` on Web & Android `v1.8`):** Warm Paper & Obsidian theme + premium UI polish, Public `/landing` showcase page (`feature/landing-page`), Festival & Bulk Pre-Order Command Center (`v1.8`), Auto-today date rollover, Verified Pouch Count 10-day checkpoint, Items-First Income entry, Unified Shop Names, Signed Release APK + In-App Auto-Updater, and Daily Packet Dispatch Matrix.
+- **Note:** Playwright visual-regression snapshots (`tests/visual/*.png`) are on the prior Zoho palette if `npm run test:visual` is run locally — refresh baselines on demand with `--update-snapshots`.
+- **Local-only untracked/unstaged files:** Web main worktree has `design/`, `elyx.json`, `src/app/favicon.ico.png`, `package.json`/`package-lock.json` (`node: 26.x`, `@types/node`); Android has `AGENTS.md`, `.githooks/`.
 
 ## Exact Next Step
-1. On Mother's phone, install **`v1.8`** in-app via Cloud Sync → **Check for app update** (Pre-Orders + Verified Pouch Count).
+1. On Mother's phone, install **`v1.8`** in-app via Cloud Sync → **Check for app update** (includes Pre-Orders + Verified Pouch Count).
 2. Phase 2 backlog: Android 2-tap wholesale shop/expense shortcuts + widget, evening close-day reminder, and `README.md` cleanup.
