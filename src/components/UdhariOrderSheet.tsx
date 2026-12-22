@@ -75,6 +75,21 @@ function parseDeliveryChargeInput(raw: string): number | undefined {
   return normalizeDeliveryCharge(Number(trimmed));
 }
 
+const ALL_UNITS: ProductUnit[] = ["pkt", "pc", "kg"];
+
+const QUICK_KG_WEIGHTS = [
+  { label: "250g", value: 0.25 },
+  { label: "500g", value: 0.5 },
+  { label: "1kg", value: 1 },
+] as const;
+
+function formatKgDisplay(qty: number): string {
+  const kg = Math.round(qty * 1000) / 1000;
+  const grams = Math.round(kg * 1000);
+  if (grams > 0 && grams < 1000) return `${kg} kg (${grams}g)`;
+  return `${kg} kg`;
+}
+
 interface UdhariOrderSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -224,12 +239,7 @@ export function UdhariOrderSheet({
     [products, productId]
   );
 
-  const effectiveUnit = React.useMemo(() => {
-    if (selectedProduct && !selectedProduct.allowedUnits.includes(unit)) {
-      return selectedProduct.defaultUnit;
-    }
-    return unit;
-  }, [selectedProduct, unit]);
+  const effectiveUnit = unit;
 
   const allCustomerSuggestions = React.useMemo(
     () => Array.from(new Set([...knownUdhariCustomers, ...knownIncomeParties])),
@@ -320,6 +330,7 @@ export function UdhariOrderSheet({
         }
       } else {
         setRateRaw("");
+        setAmountRaw("");
       }
     },
     [deliveryOpen, deliveryRaw, resolveUnitRate]
@@ -327,6 +338,14 @@ export function UdhariOrderSheet({
 
   React.useEffect(() => {
     if (!open) return;
+    // On phones the sheet opens calm at the 1-tap recent-customer chips — never
+    // auto-focus a text field (and pop the iOS keyboard) just because it opened.
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 639px)").matches
+    ) {
+      return;
+    }
     const timer = setTimeout(() => {
       if (initialTrimmedCustomer) {
         qtyRef.current?.focus();
@@ -345,7 +364,12 @@ export function UdhariOrderSheet({
     if (!rateManual && selectedProduct) {
       applyRememberedRate(name, selectedProduct, effectiveUnit, qtyRaw);
     }
-    qtyRef.current?.focus();
+    if (
+      typeof window !== "undefined" &&
+      !window.matchMedia("(max-width: 639px)").matches
+    ) {
+      qtyRef.current?.focus();
+    }
   };
 
   const handleSelectProduct = (prod: ProductItem | "custom") => {
@@ -382,11 +406,7 @@ export function UdhariOrderSheet({
     setAmountRaw(String(lastCustomerOrder.amount));
     if (byName) {
       setProductId(byName.id);
-      setUnit(
-        byName.allowedUnits.includes(lastCustomerOrder.unit)
-          ? lastCustomerOrder.unit
-          : byName.defaultUnit
-      );
+      setUnit(lastCustomerOrder.unit);
       setCustomProductName("");
     } else {
       setProductId("custom");
@@ -397,7 +417,6 @@ export function UdhariOrderSheet({
   };
 
   const handleSelectUnit = (nextUnit: ProductUnit) => {
-    if (selectedProduct && !selectedProduct.allowedUnits.includes(nextUnit)) return;
     setUnit(nextUnit);
     setRateManual(false);
     if (selectedProduct) {
@@ -432,6 +451,7 @@ export function UdhariOrderSheet({
 
   const handleAmountChange = (val: string) => {
     setAmountRaw(val);
+    setRateManual(true);
     const q = Number(qtyRaw.replace(/,/g, "").trim());
     const a = Number(val.replace(/,/g, "").trim());
     const delivery = deliveryOpen
@@ -468,6 +488,26 @@ export function UdhariOrderSheet({
       requestAnimationFrame(() => deliveryRef.current?.focus());
     }
   };
+
+  const liveDelivery = deliveryOpen
+    ? parseDeliveryChargeInput(deliveryRaw)
+    : undefined;
+  const liveOrderTotal = (() => {
+    const q = Number(qtyRaw.replace(/,/g, "").trim());
+    const r = Number(rateRaw.replace(/,/g, "").trim());
+    const a = Number(amountRaw.replace(/,/g, "").trim());
+    if (Number.isFinite(a) && a > 0) return Math.round(a * 100) / 100;
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(r) && r > 0) {
+      return computeUdhariOrderAmount(q, r, liveDelivery);
+    }
+    return 0;
+  })();
+  const liveDeliveryCharge = liveDelivery ?? 0;
+  const qtyNumber = Number(qtyRaw.replace(/,/g, "").trim());
+  const kgQty =
+    effectiveUnit === "kg" && Number.isFinite(qtyNumber) && qtyNumber > 0
+      ? Math.round(qtyNumber * 1000) / 1000
+      : 0;
 
   const commitOrder = (keepOpenForAnother: boolean) => {
     const customerName = customer.trim();
@@ -580,14 +620,14 @@ export function UdhariOrderSheet({
         side="right"
         className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[440px]"
       >
-        <SheetHeader className="border-b border-border bg-surface-warm px-5 py-4">
-          <SheetTitle className="pr-8 text-base font-semibold tracking-[-0.015em] text-foreground">
+        <SheetHeader className="shrink-0 border-b border-border bg-surface-warm px-5 py-4">
+          <SheetTitle className="pr-12 text-base font-semibold tracking-[-0.015em] text-foreground sm:pr-8">
             {isEditMode ? "Edit Udhari Order" : "New Udhari Order"}
           </SheetTitle>
-          <SheetDescription className="pr-8 text-xs text-muted-foreground">
+          <SheetDescription className="pr-12 text-xs text-muted-foreground sm:pr-8">
             {isEditMode
               ? "Correct this credit order — the Khata updates, cash in hand does not."
-              : "Logs credit to customer Khata without changing cash in hand."}
+              : "Adds credit to Khata — cash in box unchanged."}
           </SheetDescription>
         </SheetHeader>
 
@@ -597,8 +637,38 @@ export function UdhariOrderSheet({
             e.preventDefault();
             commitOrder(false);
           }}
-          className="flex-1 space-y-5 overflow-y-auto overscroll-contain bg-card px-4 py-4 sm:px-5 sm:py-5"
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain bg-card px-4 py-4 sm:px-5 sm:py-5"
         >
+          {/* Recent / 1-tap customers first so regular shops never trigger the keyboard */}
+          {frequentCustomerChips.length > 0 && (
+            <div
+              role="group"
+              aria-label="Recent customers"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {frequentCustomerChips.map((chip) => {
+                const active =
+                  customer.trim().toLowerCase() === chip.toLowerCase();
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleSelectCustomer(chip)}
+                    className={cn(
+                      "inline-flex min-h-11 items-center rounded-full border border-transparent px-3 py-1.5 text-xs font-medium transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:min-h-0 sm:px-2.5 sm:py-1",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                        : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+                    )}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Customer & Date */}
           <div className="space-y-2.5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_144px]">
@@ -618,6 +688,7 @@ export function UdhariOrderSheet({
                       channel={effectiveChannel}
                       onChange={setChannelOverride}
                       ariaLabel="Udhari customer channel"
+                      itemClassName="h-11 min-w-[44px] px-3 text-[13px] sm:h-6 sm:min-w-0 sm:px-1.5 sm:text-[11px]"
                     />
                   </div>
                 </div>
@@ -651,7 +722,7 @@ export function UdhariOrderSheet({
                           e.preventDefault();
                           handleSelectCustomer(opt);
                         }}
-                        className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97]"
+                        className="flex min-h-[44px] w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-body-ink transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97] motion-reduce:transition-none sm:min-h-0"
                       >
                         <span>{opt}</span>
                         <span className="text-[11px] text-muted-foreground">
@@ -700,6 +771,7 @@ export function UdhariOrderSheet({
                           setOrderDate(defaultDate);
                           setDatePopoverOpen(false);
                         }}
+                        className="min-h-[44px] text-base sm:min-h-0 sm:text-xs"
                       >
                         Selected day
                       </Button>
@@ -711,6 +783,7 @@ export function UdhariOrderSheet({
                           setOrderDate(shiftDate(defaultDate, -1));
                           setDatePopoverOpen(false);
                         }}
+                        className="min-h-[44px] text-base sm:min-h-0 sm:text-xs"
                       >
                         Previous day
                       </Button>
@@ -738,31 +811,6 @@ export function UdhariOrderSheet({
                 </Popover>
               </div>
             </div>
-
-            {frequentCustomerChips.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {frequentCustomerChips.map((chip) => {
-                  const active =
-                    customer.trim().toLowerCase() === chip.toLowerCase();
-                  return (
-                    <button
-                      key={chip}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleSelectCustomer(chip)}
-                      className={cn(
-                        "inline-flex min-h-11 items-center rounded-full border border-transparent px-3 py-1.5 text-xs font-medium transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-2.5 sm:py-1",
-                        active
-                          ? "bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
-                          : "bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
-                      )}
-                    >
-                      {chip}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
 
             {lastCustomerOrder && (
               <button
@@ -802,14 +850,7 @@ export function UdhariOrderSheet({
                   prod,
                   displayUnit
                 );
-                const unitSummary = prod.allowedUnits.includes("pkt")
-                  ? `${prod.piecesPerPacket ?? 2} pcs/pkt`
-                  : prod.allowedUnits.includes("pc") &&
-                      prod.allowedUnits.includes("kg")
-                    ? "Piece / Kg"
-                    : prod.allowedUnits.includes("kg")
-                      ? "Kg only"
-                      : "Piece only";
+                const unitSummary = "Pkt · Pc · Kg";
                 const subLabel =
                   rememberedRate !== null && rememberedRate > 0
                     ? `${formatINR(rememberedRate)}/${displayUnit} · ${unitSummary}`
@@ -819,6 +860,7 @@ export function UdhariOrderSheet({
                   <button
                     key={prod.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => handleSelectProduct(prod)}
                     className={cn(
                       "relative flex min-h-[68px] flex-col items-start rounded-lg border px-3 py-3 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:min-h-0 sm:px-3 sm:py-2.5",
@@ -855,9 +897,10 @@ export function UdhariOrderSheet({
 
               <button
                 type="button"
+                aria-pressed={productId === "custom"}
                 onClick={() => handleSelectProduct("custom")}
                 className={cn(
-                  "col-span-2 flex items-center justify-between rounded-lg border border-dashed px-3 py-2 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97]",
+                  "col-span-2 flex min-h-[44px] items-center justify-between rounded-lg border border-dashed px-3 py-2 text-left transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:min-h-0",
                   productId === "custom"
                     ? "border-primary bg-primary-soft/60"
                     : "border-border/80 bg-surface-warm/60 hover:bg-surface-warm"
@@ -899,50 +942,36 @@ export function UdhariOrderSheet({
                 Quantity &amp; Rate
               </span>
 
-              {selectedProduct && selectedProduct.allowedUnits.length === 1 ? (
-                <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                  Unit:{" "}
-                  {effectiveUnit === "pkt"
-                    ? "Packet"
-                    : effectiveUnit === "kg"
-                      ? "Kg"
-                      : "Piece"}
-                </span>
-              ) : (
-                <ToggleGroup
-                  value={[effectiveUnit]}
-                  onValueChange={(vals) => {
-                    const next = vals[vals.length - 1];
-                    if (next === "pkt" || next === "pc" || next === "kg") {
-                      handleSelectUnit(next);
-                    }
-                  }}
-                  spacing={0}
-                  className="rounded-lg bg-muted p-0.5 dark:bg-background"
-                  aria-label="Unit"
-                >
-                  {(selectedProduct
-                    ? selectedProduct.allowedUnits
-                    : (["pkt", "pc", "kg"] as ProductUnit[])
-                  ).map((option) => (
-                    <ToggleGroupItem
-                      key={option}
-                      value={option}
-                      className="h-11 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs active:scale-[0.98] sm:h-7"
-                    >
-                      {option === "pkt"
+              <ToggleGroup
+                value={[effectiveUnit]}
+                onValueChange={(vals) => {
+                  const next = vals[vals.length - 1];
+                  if (next === "pkt" || next === "pc" || next === "kg") {
+                    handleSelectUnit(next);
+                  }
+                }}
+                spacing={0}
+                className="rounded-lg bg-muted p-0.5 dark:bg-background"
+                aria-label="Unit"
+              >
+                {ALL_UNITS.map((option) => (
+                  <ToggleGroupItem
+                    key={option}
+                    value={option}
+                    className="h-11 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-2xs active:scale-[0.98] sm:h-7"
+                  >
+                    {option === "pkt"
+                      ? selectedProduct
+                        ? `Packet (${selectedProduct.piecesPerPacket ?? 2} pcs)`
+                        : "Pkt"
+                      : option === "pc"
                         ? selectedProduct
-                          ? `Packet (${selectedProduct.piecesPerPacket ?? 2} pcs)`
-                          : "Pkt"
-                        : option === "pc"
-                          ? selectedProduct
-                            ? "Piece"
-                            : "Pc"
-                          : "Kg"}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-              )}
+                          ? "Piece"
+                          : "Pc"
+                        : "Kg"}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </div>
 
             <div className="grid grid-cols-[1fr_1fr_1.15fr] gap-2.5">
@@ -1018,6 +1047,39 @@ export function UdhariOrderSheet({
               </div>
             </div>
 
+            {effectiveUnit === "kg" && (
+              <div
+                role="group"
+                aria-label="Quick weight"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {QUICK_KG_WEIGHTS.map((weight) => {
+                  const active = Math.abs(kgQty - weight.value) < 1e-9;
+                  return (
+                    <button
+                      key={weight.label}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => handleQtyChange(String(weight.value))}
+                      className={cn(
+                        "num-tabular inline-flex min-h-[38px] items-center justify-center rounded-full border px-3.5 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none",
+                        active
+                          ? "border-primary bg-primary-soft text-primary"
+                          : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+                      )}
+                    >
+                      {weight.label}
+                    </button>
+                  );
+                })}
+                {kgQty > 0 && (
+                  <span className="num-tabular ml-auto text-[11px] text-muted-foreground">
+                    {formatKgDisplay(kgQty)}
+                  </span>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-start gap-2.5">
               <button
                 type="button"
@@ -1085,7 +1147,7 @@ export function UdhariOrderSheet({
             />
           </div>
           {/* Live Order Summary Preview — calm borderless surface */}
-          <div className="flex items-center justify-between rounded-lg border border-border bg-surface-warm px-3.5 py-3 text-xs">
+          <div className="hidden items-center justify-between rounded-lg border border-border bg-surface-warm px-3.5 py-3 text-xs sm:flex">
             <div className="flex flex-col gap-0.5">
               <span className="font-medium text-foreground">
                 {selectedProduct
@@ -1105,27 +1167,53 @@ export function UdhariOrderSheet({
           </div>
         </form>
 
-        <SheetFooter className="flex-row items-center justify-end gap-2 border-t border-border bg-surface-warm px-4 py-3 sm:px-5 sm:py-3.5">
-          {!isEditMode && (
+        <SheetFooter className="shrink-0 gap-2 border-t border-border bg-card/95 px-4 pt-3 pb-3 backdrop-blur-md sm:flex-row sm:items-center sm:justify-end sm:bg-surface-warm sm:px-5 sm:py-3.5 sm:pb-4 sm:backdrop-blur-none">
+          {/* Mobile live total row sits inside the shrink-0 bar so iOS keyboard never buries it */}
+          <div className="flex items-center justify-between gap-3 sm:hidden">
+            <div className="min-w-0">
+              <span className="metric-label block">Order total</span>
+              <span className="num-tabular mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                {liveDeliveryCharge > 0
+                  ? `Includes ${formatINR(liveDeliveryCharge)} delivery`
+                  : customer.trim()
+                    ? `${isEditMode ? "Editing" : "Adding to"} ${customer.trim()}'s Khata`
+                    : "Enter customer above"}
+              </span>
+            </div>
+            <CurrencyAmount
+              value={liveOrderTotal}
+              variant="hero"
+              className="shrink-0 text-[24px] leading-none font-semibold tracking-[-0.02em] text-udhari"
+            />
+          </div>
+
+          <div className="flex items-center gap-2 sm:contents">
+            {!isEditMode && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => commitOrder(true)}
+                aria-label="Save and add another order"
+                className="h-11 min-h-[44px] flex-1 px-2.5 text-xs font-medium text-body-ink hover:bg-muted hover:text-foreground sm:h-9 sm:min-h-0 sm:flex-none sm:px-3 sm:text-xs"
+              >
+                <span className="sm:hidden">Save &amp; Add</span>
+                <span className="hidden sm:inline">Save &amp; Add Another</span>
+              </Button>
+            )}
             <Button
-              type="button"
-              variant="outline"
+              type="submit"
+              form="udhari-order-form"
               size="sm"
-              onClick={() => commitOrder(true)}
-              className="h-11 flex-1 px-3 text-[13px] font-medium text-body-ink hover:bg-muted hover:text-foreground sm:h-9 sm:flex-none sm:text-xs"
+              className="h-12 min-h-[48px] flex-[1.4] px-3 text-[13px] font-semibold sm:h-9 sm:min-h-0 sm:flex-none sm:px-4 sm:text-xs"
             >
-              Save &amp; Add Another
+              <Check data-icon="inline-start" />
+              <span className="truncate">
+                {isEditMode ? "Save Changes" : "Save Order"}
+                {liveOrderTotal > 0 ? ` ${formatINR(liveOrderTotal)}` : ""}
+              </span>
             </Button>
-          )}
-          <Button
-            type="submit"
-            form="udhari-order-form"
-            size="sm"
-            className="h-11 flex-1 px-4 text-[13px] font-semibold sm:h-9 sm:flex-none sm:text-xs"
-          >
-            <Check data-icon="inline-start" />
-            <span>{isEditMode ? "Save Changes" : "Save Order"}</span>
-          </Button>
+          </div>
         </SheetFooter>
       </SheetContent>
     </Sheet>

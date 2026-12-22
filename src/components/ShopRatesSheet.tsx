@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,8 @@ import type {
 
 const CATALOG_DEFAULTS_KEY = "__catalog_defaults__";
 
+const ALL_UNITS: ProductUnit[] = ["pkt", "pc", "kg"];
+
 export interface CatalogDefaultUpdate {
   id: string;
   patch: Partial<ProductItem>;
@@ -51,6 +53,10 @@ interface ShopRatesSheetProps {
   onSavePartyRates: (nextPartyRates: PartyRateMap) => void;
   /** Batch update of product catalog default rates. */
   onSaveCatalogDefaults?: (updates: CatalogDefaultUpdate[]) => void;
+  /** Adds a new product to the shared catalog. */
+  onAddProduct?: (
+    product: Omit<ProductItem, "id">
+  ) => ProductItem | null | void;
 }
 
 function getRateKey(productId: string, unit: ProductUnit): string {
@@ -59,14 +65,6 @@ function getRateKey(productId: string, unit: ProductUnit): string {
 
 function unitShortLabel(unit: ProductUnit): string {
   if (unit === "pkt") return "pkt";
-  if (unit === "pc") return "pc";
-  return "kg";
-}
-
-function unitSummaryLabel(product: ProductItem, unit: ProductUnit): string {
-  if (unit === "pkt") {
-    return `pkt (${product.piecesPerPacket ?? 2} pcs)`;
-  }
   if (unit === "pc") return "pc";
   return "kg";
 }
@@ -188,6 +186,7 @@ export function ShopRatesSheet({
   allUdhariOrders,
   onSavePartyRates,
   onSaveCatalogDefaults,
+  onAddProduct,
 }: ShopRatesSheetProps) {
   const initialPartyTrimmed = initialParty?.trim() ?? "";
   const partyOptions = React.useMemo(
@@ -221,6 +220,13 @@ export function ShopRatesSheet({
   const [catalogDrafts, setCatalogDrafts] = React.useState<
     Record<string, string>
   >({});
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [newName, setNewName] = React.useState("");
+  const [newMarathiName, setNewMarathiName] = React.useState("");
+  const [newDefaultUnit, setNewDefaultUnit] =
+    React.useState<ProductUnit>("pkt");
+  const [newDefaultRate, setNewDefaultRate] = React.useState("");
+  const [newPiecesPerPacket, setNewPiecesPerPacket] = React.useState("2");
 
   const orderedProducts = React.useMemo(
     () => orderProductsDailyFirst(products),
@@ -255,6 +261,77 @@ export function ShopRatesSheet({
     setUnitByProduct((prev) => ({ ...prev, [product.id]: unit }));
   };
 
+  const resetAddForm = () => {
+    setAddOpen(false);
+    setNewName("");
+    setNewMarathiName("");
+    setNewDefaultUnit("pkt");
+    setNewDefaultRate("");
+    setNewPiecesPerPacket("2");
+  };
+
+  const handleAddItem = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
+      toast.error("Enter an item name");
+      return;
+    }
+    if (
+      products.some(
+        (p) => p.name.trim().toLowerCase() === trimmedName.toLowerCase()
+      )
+    ) {
+      toast.error("An item with this name already exists");
+      return;
+    }
+    if (!onAddProduct) {
+      toast.error("Adding items is unavailable right now");
+      return;
+    }
+
+    let rate: number | undefined;
+    const rawRate = newDefaultRate.replace(/,/g, "").trim();
+    if (rawRate !== "") {
+      const parsed = Number(rawRate);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        toast.error("Enter a valid default rate");
+        return;
+      }
+      rate = Math.round(parsed * 100) / 100;
+    }
+
+    let pieces = 2;
+    if (newDefaultUnit === "pkt") {
+      const rawPieces = newPiecesPerPacket.trim();
+      if (rawPieces !== "") {
+        const parsedPieces = Number(rawPieces);
+        if (!Number.isFinite(parsedPieces) || parsedPieces <= 0) {
+          toast.error("Enter a valid pcs/pkt value");
+          return;
+        }
+        pieces = Math.max(1, Math.round(parsedPieces));
+      }
+    }
+
+    const trimmedMarathi = newMarathiName.trim();
+    const product: Omit<ProductItem, "id"> = {
+      name: trimmedName,
+      ...(trimmedMarathi ? { marathiName: trimmedMarathi } : {}),
+      defaultUnit: newDefaultUnit,
+      allowedUnits: [...ALL_UNITS],
+      ...(newDefaultUnit === "pkt" ? { piecesPerPacket: pieces } : {}),
+    };
+    if (rate !== undefined) {
+      if (newDefaultUnit === "pkt") product.defaultPacketRate = rate;
+      else if (newDefaultUnit === "pc") product.defaultPieceRate = rate;
+      else product.defaultKgRate = rate;
+    }
+
+    onAddProduct(product);
+    resetAddForm();
+  };
+
   const handleClearOverride = (product: ProductItem, unit: ProductUnit) => {
     if (isCatalogMode) return;
     let next = normalizePartyRates(partyRates);
@@ -276,7 +353,7 @@ export function ShopRatesSheet({
       for (const product of orderedProducts) {
         const patch: Partial<ProductItem> = {};
         let touched = false;
-        for (const unit of product.allowedUnits) {
+        for (const unit of ALL_UNITS) {
           const key = getRateKey(product.id, unit);
           if (!(key in catalogDrafts)) continue;
           const raw = catalogDrafts[key].replace(/,/g, "").trim();
@@ -543,35 +620,50 @@ export function ShopRatesSheet({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {product.allowedUnits.length > 1 ? (
-                      <div
-                        role="group"
-                        aria-label={`${product.name} unit`}
-                        className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-background"
-                      >
-                        {product.allowedUnits.map((option) => (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div
+                      role="group"
+                      aria-label={`${product.name} unit`}
+                      className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-background"
+                    >
+                      {ALL_UNITS.map((option) => {
+                        const optionSaved =
+                          !isCatalogMode &&
+                          findSavedPartyRate(
+                            partyRates,
+                            selected,
+                            product,
+                            option
+                          ) !== undefined;
+                        return (
                           <button
                             key={option}
                             type="button"
                             aria-pressed={unit === option}
                             onClick={() => handleUnitChange(product, option)}
+                            title={
+                              optionSaved ? "Saved rate for this unit" : undefined
+                            }
                             className={cn(
-                              "h-11 rounded-sm px-3 text-xs font-medium transition-colors sm:h-6 sm:px-2 sm:text-[11px]",
+                              "inline-flex h-11 items-center justify-center rounded-sm px-2.5 text-xs font-medium transition-colors sm:h-6 sm:px-2 sm:text-[11px]",
                               unit === option
                                 ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                                 : "text-muted-foreground hover:text-foreground"
                             )}
                           >
-                            {unitShortLabel(option)}
+                            <span className="inline-flex items-center gap-1">
+                              {unitShortLabel(option)}
+                              {optionSaved && (
+                                <span
+                                  className="size-1.5 rounded-full bg-primary"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </span>
                           </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="inline-flex h-11 shrink-0 items-center rounded-md bg-muted px-2.5 text-[11px] font-medium text-muted-foreground sm:h-7 sm:px-2">
-                        {unitSummaryLabel(product, unit)}
-                      </span>
-                    )}
+                        );
+                      })}
+                    </div>
 
                     <div className="relative ml-auto flex items-center sm:ml-0">
                       <span
@@ -603,13 +695,18 @@ export function ShopRatesSheet({
                         placeholder="—"
                         aria-label={`${product.name} rate per ${unit}${isCatalogMode ? " catalog default" : ` for ${selected}`}`}
                         className={cn(
-                          "num-tabular h-11 w-24 bg-card pr-2 pl-6 text-right text-base sm:h-8 sm:text-sm",
+                          "num-tabular h-11 w-20 bg-card pr-2 pl-6 text-right text-base sm:h-8 sm:w-24 sm:text-sm",
                           spinnerlessNumberClass
                         )}
                       />
                     </div>
 
-                    <div className="flex w-11 shrink-0 items-center justify-end sm:w-8">
+                    <div
+                      className={cn(
+                        "flex shrink-0 items-center justify-end sm:w-8",
+                        hasSavedOverride && !isCatalogMode ? "w-11" : "w-0"
+                      )}
+                    >
                       {hasSavedOverride && !isCatalogMode && (
                         <button
                           type="button"
@@ -626,6 +723,172 @@ export function ShopRatesSheet({
                 </li>
               );
             })}
+
+            {Boolean(onAddProduct) && (
+            <li className="bg-surface-warm/50 px-3 py-2.5">
+              {!addOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setAddOpen(true)}
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border bg-card px-3 text-xs font-medium text-primary transition-[scale,background-color,border-color] duration-150 ease-[var(--ease-out)] hover:border-primary/40 hover:bg-primary-soft/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none sm:min-h-[36px]"
+                >
+                  <Plus
+                    className="size-3.5"
+                    strokeWidth={1.9}
+                    aria-hidden="true"
+                  />
+                  Add new item
+                </button>
+              ) : (
+                <form
+                  onSubmit={handleAddItem}
+                  className="flex flex-col gap-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      New item
+                    </span>
+                    <span className="text-[10px] text-muted-foreground">
+                      Syncs to all devices
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Item Name <span aria-hidden="true">*</span>
+                      </span>
+                      <Input
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                        placeholder="e.g. Karanji"
+                        aria-label="New item name"
+                        autoFocus
+                        className="h-11 bg-card text-base sm:h-9 sm:text-sm"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Marathi Name{" "}
+                        <span className="font-normal">(optional)</span>
+                      </span>
+                      <Input
+                        value={newMarathiName}
+                        onChange={(e) => setNewMarathiName(e.target.value)}
+                        placeholder="करंजी"
+                        aria-label="New item Marathi name"
+                        className="h-11 bg-card text-base sm:h-9 sm:text-sm"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      Default Unit
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="New item default unit"
+                      className="inline-flex w-fit rounded-lg bg-muted p-0.5 dark:bg-background"
+                    >
+                      {ALL_UNITS.map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          aria-pressed={newDefaultUnit === option}
+                          onClick={() => setNewDefaultUnit(option)}
+                          className={cn(
+                            "h-11 rounded-sm px-3 text-xs font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none sm:h-8",
+                            newDefaultUnit === option
+                              ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {unitShortLabel(option)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div
+                    className={cn(
+                      "grid gap-2",
+                      newDefaultUnit === "pkt"
+                        ? "grid-cols-2"
+                        : "grid-cols-1"
+                    )}
+                  >
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        Default Rate (₹){" "}
+                        <span className="font-normal">(optional)</span>
+                      </span>
+                      <div className="relative">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[11px] text-muted-foreground"
+                        >
+                          ₹
+                        </span>
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="any"
+                          value={newDefaultRate}
+                          onChange={(e) => setNewDefaultRate(e.target.value)}
+                          placeholder="—"
+                          aria-label="New item default rate"
+                          className={cn(
+                            "num-tabular h-11 bg-card pr-2 pl-6 text-right text-base sm:h-9 sm:text-sm",
+                            spinnerlessNumberClass
+                          )}
+                        />
+                      </div>
+                    </label>
+                    {newDefaultUnit === "pkt" && (
+                      <label className="flex flex-col gap-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          pcs/pkt
+                        </span>
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min="1"
+                          step="1"
+                          value={newPiecesPerPacket}
+                          onChange={(e) =>
+                            setNewPiecesPerPacket(e.target.value)
+                          }
+                          placeholder="2"
+                          aria-label="New item pieces per packet"
+                          className={cn(
+                            "num-tabular h-11 bg-card text-base sm:h-9 sm:text-sm",
+                            spinnerlessNumberClass
+                          )}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={resetAddForm}
+                      className="h-11 bg-card text-xs sm:h-9"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      className="h-11 text-xs sm:h-9"
+                    >
+                      Add Item
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </li>
+            )}
           </ul>
         </div>
 

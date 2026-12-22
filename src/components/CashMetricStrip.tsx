@@ -211,6 +211,107 @@ function ModeNetLines({
   );
 }
 
+const mobileFooterLinkClass =
+  "inline-flex min-h-[40px] items-center gap-1 rounded-md px-1.5 font-medium whitespace-nowrap text-primary transition-colors hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15";
+
+/**
+ * Tonal today-delta pill for the phone Slice-style hero: `↑ +₹X today`,
+ * `↓ −₹X today`, or `Balanced today` when the cash box moved by zero.
+ */
+function MobileTodayDeltaPill({
+  value,
+  isViewingToday,
+}: {
+  value: number;
+  isViewingToday: boolean;
+}) {
+  if (value === 0) {
+    return (
+      <span className="mt-2.5 inline-flex min-h-[28px] items-center rounded-full border border-border bg-muted px-2.5 py-1 text-[12px] leading-none font-medium text-muted-foreground">
+        Balanced{isViewingToday ? " today" : ""}
+      </span>
+    );
+  }
+  const isUp = value > 0;
+  return (
+    <span
+      className={cn(
+        "mt-2.5 inline-flex min-h-[28px] items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] leading-none font-semibold",
+        isUp
+          ? "border-income/30 bg-income-soft text-income"
+          : "border-expense/30 bg-expense-soft text-expense"
+      )}
+    >
+      {isUp ? (
+        <ArrowUpRight className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+      ) : (
+        <ArrowDownRight className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+      )}
+      <span className="num-tabular inline-flex items-baseline gap-1">
+        <CurrencyAmount value={value} signed />
+        {isViewingToday && <span className="font-medium">today</span>}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Side-by-side phone P&L card (`Income · जमा` / `Expenses · खर्च`) with a
+ * clean Cash/UPI split sub-line.
+ */
+function MobileFlowStatCard({
+  label,
+  marathi,
+  tone,
+  total,
+  cash,
+  upi,
+  emptyLabel,
+}: {
+  label: string;
+  marathi: string;
+  tone: "income" | "expense";
+  total: number;
+  cash: number;
+  upi: number;
+  emptyLabel: string;
+}) {
+  const isIncome = tone === "income";
+  return (
+    <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.03)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            isIncome ? "bg-income" : "bg-expense"
+          )}
+        />
+        <span className="text-[11px] leading-none font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+          {label}
+        </span>
+        <span className="marathi-cue text-[11px] leading-none text-muted-foreground">
+          · {marathi}
+        </span>
+      </div>
+      <CurrencyAmount
+        value={total}
+        className={cn(
+          "mt-2.5 text-[22px] leading-none font-semibold tracking-[-0.02em]",
+          total > 0
+            ? isIncome
+              ? "text-income"
+              : "text-expense"
+            : "text-muted-foreground"
+        )}
+      />
+      <div className="mt-2 text-[11px] leading-tight text-muted-foreground">
+        <ModeSplitLines cash={cash} upi={upi} emptyLabel={emptyLabel} />
+      </div>
+    </div>
+  );
+}
+
 /** Signed arrow that tracks the direction of a cash-flow figure. */
 function FlowArrow({
   value,
@@ -277,9 +378,12 @@ function CashForBoxPill({
 function PouchCheckpointStatus({
   checkpoint,
   onOpenReconcile,
+  centered = false,
 }: {
   checkpoint: PouchCheckpoint;
   onOpenReconcile: (focusField: "count") => void;
+  /** `<sm` Slice hero variant: centered, pill-shaped status matching the delta pill. */
+  centered?: boolean;
 }) {
   const newCashTone =
     checkpoint.newCashSince > 0
@@ -291,7 +395,12 @@ function PouchCheckpointStatus({
     <button
       type="button"
       onClick={() => onOpenReconcile("count")}
-      className="num-tabular flex w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 rounded-md border border-border bg-surface-warm px-2 py-1 text-left text-[11px] leading-tight text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15"
+      className={cn(
+        "num-tabular flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] leading-tight text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 motion-reduce:transition-none",
+        centered
+          ? "mx-auto min-h-[40px] w-fit max-w-full items-center justify-center gap-x-1.5 rounded-full border border-border/70 bg-surface-warm/80 px-3 py-1.5 text-center"
+          : "min-h-[44px] w-full rounded-md border border-border bg-surface-warm px-2 py-1 text-left sm:min-h-0"
+      )}
     >
       {checkpoint.isSameDay ? (
         <>
@@ -441,7 +550,7 @@ export function CashMetricStrip({
       {/* Title row — the day, then the page's own ledger controls on one line.
           Below `lg` the view switcher drops out (the card carries its own
           3-tab bar), leaving the compact mode filter beside a smaller heading. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-3 sm:gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-2.5">
           <h1 className="text-[19px] leading-tight font-semibold tracking-[-0.02em] text-foreground sm:text-[22px] lg:text-[24px]">
             {headingLabel}
@@ -454,16 +563,118 @@ export function CashMetricStrip({
         </div>
 
         {headerControls && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-start">
             {headerControls}
           </div>
         )}
       </div>
 
-      {/* Compact phone summary — one card keeps the composer close to the
-          fold while preserving the cash-box hero + three P&L figures. */}
+      {/* Phone (<sm) Slice-style home: centered Closing Cash hero with a
+          tonal today-delta pill and quiet reconciliation links, above two
+          calm side-by-side Income / Expenses stat cards. */}
+      <div className="mt-3 flex flex-col gap-3 sm:hidden">
+        <div className="rounded-2xl border border-border bg-card px-4 pt-3.5 pb-1 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+          <div className="flex flex-col items-center text-center">
+            <span className="text-[11px] leading-none font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+              Closing cash in box
+            </span>
+            <CurrencyAmount
+              value={summary.closingCash}
+              variant="hero"
+              className={cn(
+                "mt-2.5 text-[36px] leading-none font-semibold tracking-[-0.03em] tabular-nums",
+                closingTone
+              )}
+            />
+            <MobileTodayDeltaPill
+              value={summary.cashDayNet}
+              isViewingToday={isViewingToday}
+            />
+            {summary.hasCashShortfall && (
+              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1 gap-y-0 text-xs">
+                <span className="font-medium whitespace-nowrap text-expense">
+                  Drawer shortfall
+                </span>
+                <span aria-hidden="true" className="text-muted-foreground/60">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenReconcile("added")}
+                  className={mobileFooterLinkClass}
+                >
+                  Add float
+                </button>
+              </div>
+            )}
+            {pouchCheckpoint && (
+              <div className="mt-2.5 w-full">
+                <PouchCheckpointStatus
+                  checkpoint={pouchCheckpoint}
+                  onOpenReconcile={onOpenReconcile}
+                  centered
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-1 border-t border-border/70 pt-1 text-[13px]">
+            <button
+              type="button"
+              onClick={() => onOpenReconcile("opening")}
+              className={cn(mobileFooterLinkClass, "num-tabular")}
+            >
+              <span className="inline-flex items-baseline gap-1">
+                <span>Opening</span>
+                <CurrencyAmount value={summary.openingCash} />
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenReconcile("count")}
+              className={mobileFooterLinkClass}
+            >
+              Verify pouch
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenReconcile("deposited")}
+              className={mobileFooterLinkClass}
+            >
+              Deposit →
+            </button>
+          </div>
+          <p className="num-tabular pb-2 text-center text-[11px] leading-tight text-muted-foreground">
+            {openingOrigin}
+            {adjustmentSummary ? ` · ${adjustmentSummary}` : ""}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <MobileFlowStatCard
+            label="Income"
+            marathi="जमा"
+            tone="income"
+            total={summary.totalIncome}
+            cash={summary.cashIncome}
+            upi={summary.upiIncome}
+            emptyLabel="No income yet"
+          />
+          <MobileFlowStatCard
+            label="Expenses"
+            marathi="खर्च"
+            tone="expense"
+            total={summary.totalExpenses}
+            cash={summary.cashExpenses}
+            upi={summary.upiExpenses}
+            emptyLabel="No expenses yet"
+          />
+        </div>
+      </div>
+
+      {/* Compact tablet summary (sm–<lg) — unchanged desktop/tablet card. */}
       <div className="mt-2.5 flex flex-col gap-2 lg:hidden">
-        <div className="relative overflow-hidden rounded-xl border border-border bg-card px-4 py-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        <div className="relative hidden overflow-hidden rounded-xl border border-border bg-card px-4 py-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:block dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <span className={metricLabelClass}>Closing cash</span>

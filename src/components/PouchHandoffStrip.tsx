@@ -84,9 +84,9 @@ export function PouchHandoffStrip({
     return (
       <section
         aria-label="Cash in Pocket · Pouch Handoff"
-        className="mt-3 rounded-lg border border-border bg-card"
+        className="mt-3 rounded-2xl border border-border bg-card sm:rounded-xl"
       >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 py-2.5 sm:px-3 sm:py-2">
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-income">
             <span aria-hidden="true">✓</span>
             Pouch handoff complete
@@ -115,9 +115,9 @@ export function PouchHandoffStrip({
   return (
     <section
       aria-label="Cash in Pocket · Pouch Handoff"
-      className="mt-3 rounded-lg border border-border bg-card"
+      className="mt-3 overflow-hidden rounded-2xl border border-border bg-card sm:rounded-xl"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border bg-surface-warm px-3 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border bg-surface-warm px-3.5 py-2.5 sm:px-3 sm:py-1.5">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h2 className="text-[11px] font-semibold tracking-[0.06em] text-foreground uppercase">
             {pouchHandoffTitle(isToday)}
@@ -147,7 +147,7 @@ export function PouchHandoffStrip({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2.5 p-3 sm:gap-2 sm:px-3 sm:py-2">
         {people.map((person) => {
           const isActive = activePersonFilter === person.profileId;
           const handedOver = handedOverMap[person.profileId] === true;
@@ -170,7 +170,7 @@ export function PouchHandoffStrip({
                 onSelectPerson(person.profileId);
               }}
               className={cn(
-                "flex w-full min-w-0 items-center gap-2 rounded-lg border px-3 py-2 transition-colors sm:w-auto sm:px-2 sm:py-1.5",
+                "flex w-full min-w-0 items-center gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors motion-reduce:transition-none sm:w-auto sm:gap-2 sm:rounded-lg sm:px-2 sm:py-1.5",
                 isActive
                   ? "border-primary bg-primary-soft"
                   : "border-border bg-card hover:border-primary/40"
@@ -236,7 +236,7 @@ export function PouchHandoffStrip({
                     aria-label={`${toggleLabel} — ${person.name}`}
                     onClick={() => onToggleHandedOver(person.profileId)}
                     className={cn(
-                      "inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors sm:h-6 sm:px-2 sm:text-[11px] min-[360px]:px-3 min-[360px]:text-[13px]",
+                      "inline-flex h-10 min-h-[44px] shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors motion-reduce:transition-none sm:h-6 sm:min-h-0 sm:px-2 sm:text-[11px] min-[360px]:px-3 min-[360px]:text-[13px]",
                       handedOver
                         ? "border-income/30 bg-income-soft text-income"
                         : "border-border bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"

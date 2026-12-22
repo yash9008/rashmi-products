@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, MoreHorizontal, Pencil, Plus } from "lucide-react";
+import { Check, Copy, MoreHorizontal, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/popover";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -178,7 +179,9 @@ function SettlementToggle({
       aria-label={label}
       className={cn(
         "rounded-lg bg-muted p-0.5 dark:bg-background",
-        touch ? "grid w-full grid-cols-3" : "inline-flex shrink-0"
+        touch
+          ? "grid w-full grid-cols-3 rounded-xl"
+          : "inline-flex shrink-0"
       )}
     >
       {SETTLEMENT_OPTIONS.map((option) => {
@@ -190,12 +193,14 @@ function SettlementToggle({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              "rounded-sm font-medium transition-colors",
-              touch ? "h-8 px-2 text-xs" : "h-7 px-2 text-[11px]",
+              "font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] motion-reduce:transition-none",
+              touch
+                ? "h-11 min-h-[44px] rounded-[10px] px-2 text-[13px]"
+                : "h-7 rounded-[6px] px-2 text-[11px]",
               active
                 ? option.value === "udhari"
-                  ? "bg-card text-udhari shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                  : "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                  ? "bg-card text-udhari shadow-xs dark:ring-1 dark:ring-border"
+                  : "bg-card text-foreground shadow-xs dark:ring-1 dark:ring-border"
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
@@ -227,6 +232,7 @@ export function DispatchMatrixSheet({
   );
   const [addShopQuery, setAddShopQuery] = React.useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const mobileMenuTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -236,6 +242,7 @@ export function DispatchMatrixSheet({
       setEditRates(false);
       setEditingRateKey(null);
       setAddShopQuery("");
+      setMobileMenuOpen(false);
     }
     wasOpenRef.current = open;
   }, [open, store, selectedDate]);
@@ -401,16 +408,14 @@ export function DispatchMatrixSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
+        showCloseButton={false}
         className="flex h-full w-full flex-col gap-0 border-l-border bg-card p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-4xl data-[side=right]:lg:max-w-5xl"
       >
         <SheetHeader
-          className="shrink-0 gap-1.5 border-b border-border bg-surface-warm py-2.5 pl-3.5 pr-12 md:gap-2 md:py-3.5 md:pl-5 md:pr-12"
-          style={{
-            paddingTop: "calc(0.625rem + env(safe-area-inset-top, 0px))",
-          }}
+          className="shrink-0 gap-2 border-b border-border bg-surface-warm px-4 pt-3 pb-3 md:px-5 md:pb-3.5"
         >
-          <div className="flex items-center gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
               <SheetTitle className="text-[15px] font-semibold tracking-[-0.015em] text-foreground md:text-base">
                 <span className="md:hidden">Dispatch</span>
                 <span className="hidden md:inline">Daily Dispatch Matrix</span>
@@ -428,76 +433,133 @@ export function DispatchMatrixSheet({
               </span>
             </div>
 
-            {/* Compact mobile actions menu */}
-            <Popover open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-              <PopoverTrigger
+            <div className="flex shrink-0 items-center gap-1">
+              {/* Compact mobile actions menu */}
+              <Popover open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      ref={mobileMenuTriggerRef}
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Dispatch actions"
+                      className={cn(
+                        "relative size-11 shrink-0 bg-card md:hidden",
+                        (editRates || showExtras) &&
+                          "border-primary bg-primary-soft text-primary"
+                      )}
+                    >
+                      <MoreHorizontal className="size-4" strokeWidth={1.6} />
+                      {(editRates || showExtras) && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-2 right-2 size-1.5 rounded-full bg-primary"
+                        />
+                      )}
+                    </Button>
+                  }
+                />
+                <PopoverContent
+                  align="end"
+                  sideOffset={6}
+                  className="w-52 p-1.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      void handleCopyPackList();
+                    }}
+                    className="flex h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted motion-reduce:transition-none"
+                  >
+                    <Copy className="size-4 text-muted-foreground" strokeWidth={1.6} />
+                    <span>Copy Pack List</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={editRates}
+                    onClick={() => {
+                      setEditRates((prev) => !prev);
+                      setEditingRateKey(null);
+                      setMobileMenuOpen(false);
+                    }}
+                    className="flex h-11 w-full items-center justify-between gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted motion-reduce:transition-none"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Pencil className="size-4 text-muted-foreground" strokeWidth={1.6} />
+                      <span>Edit rates</span>
+                    </span>
+                    {editRates && <Check className="size-4 text-primary" strokeWidth={2} />}
+                  </button>
+                  {hasExtras && (
+                    <button
+                      type="button"
+                      aria-pressed={showExtras}
+                      onClick={() => {
+                        setShowExtras((prev) => !prev);
+                        setMobileMenuOpen(false);
+                      }}
+                      className="flex h-11 w-full items-center justify-between gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted motion-reduce:transition-none"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Plus className="size-4 text-muted-foreground" strokeWidth={1.6} />
+                        <span>Extra items</span>
+                      </span>
+                      {showExtras && <Check className="size-4 text-primary" strokeWidth={2} />}
+                    </button>
+                  )}
+                </PopoverContent>
+              </Popover>
+
+              <SheetClose
                 render={
                   <Button
                     type="button"
                     variant="outline"
                     size="icon"
-                    aria-label="Dispatch actions"
-                    className={cn(
-                      "h-8 w-8 shrink-0 bg-card md:hidden",
-                      (editRates || showExtras) &&
-                        "border-primary bg-primary-soft text-primary"
-                    )}
-                  >
-                    <MoreHorizontal className="size-4" strokeWidth={1.6} />
-                  </Button>
+                    aria-label="Close dispatch"
+                    className="size-11 shrink-0 bg-card md:size-8"
+                  />
                 }
-              />
-              <PopoverContent
-                align="end"
-                sideOffset={6}
-                className="w-52 p-1.5"
               >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    void handleCopyPackList();
-                  }}
-                  className="flex h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
-                >
-                  <Copy className="size-4 text-muted-foreground" strokeWidth={1.6} />
-                  <span>Copy Pack List</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditRates((prev) => !prev);
-                    setEditingRateKey(null);
-                    setMobileMenuOpen(false);
-                  }}
-                  className="flex h-11 w-full items-center justify-between gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Pencil className="size-4 text-muted-foreground" strokeWidth={1.6} />
-                    <span>Edit rates</span>
-                  </span>
-                  {editRates && <Check className="size-4 text-primary" strokeWidth={2} />}
-                </button>
-                {hasExtras && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowExtras((prev) => !prev);
-                      setMobileMenuOpen(false);
-                    }}
-                    className="flex h-11 w-full items-center justify-between gap-2.5 rounded-md px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Plus className="size-4 text-muted-foreground" strokeWidth={1.6} />
-                      <span>Extra items</span>
-                    </span>
-                    {showExtras && <Check className="size-4 text-primary" strokeWidth={2} />}
-                  </button>
-                )}
-              </PopoverContent>
-            </Popover>
+                <X className="size-4" strokeWidth={1.6} />
+              </SheetClose>
+            </div>
           </div>
-          <SheetDescription className="hidden text-xs text-muted-foreground md:block">
+
+          {(editRates || showExtras) && (
+            <div className="flex flex-wrap items-center gap-1.5 md:hidden">
+              {editRates && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditRates(false);
+                    setEditingRateKey(null);
+                    mobileMenuTriggerRef.current?.focus();
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-primary/40 bg-primary-soft px-3 text-[11px] font-medium text-primary transition-[scale,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none"
+                >
+                  <span>Editing rates</span>
+                  <X className="size-3" strokeWidth={1.8} />
+                </button>
+              )}
+              {showExtras && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExtras(false);
+                    mobileMenuTriggerRef.current?.focus();
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-primary/40 bg-primary-soft px-3 text-[11px] font-medium text-primary transition-[scale,background-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none"
+                >
+                  <span>Extra items</span>
+                  <X className="size-3" strokeWidth={1.8} />
+                </button>
+              )}
+            </div>
+          )}
+          <SheetDescription className="sr-only text-xs text-muted-foreground md:not-sr-only md:block">
             Enter packets per shop — saves normal Cashbook entries and Udhari
             orders in one go.
           </SheetDescription>
@@ -774,7 +836,7 @@ export function DispatchMatrixSheet({
           </div>
 
           {/* Mobile compact shop cards */}
-          <div className="flex flex-col gap-2.5 bg-background/70 px-3 py-3 md:hidden">
+          <div className="flex flex-col gap-3 bg-background px-3.5 py-3.5 md:hidden">
             {rows.map((row, rowIndex) => {
               const rowTotals = totals.rows[rowIndex];
               const missingSet = new Set(
@@ -793,9 +855,9 @@ export function DispatchMatrixSheet({
                   key={row.key}
                   aria-label={row.shopName}
                   className={cn(
-                    "flex flex-col gap-2 rounded-xl border bg-card px-3 py-2.5 transition-colors",
+                    "flex flex-col gap-2.5 rounded-2xl border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.03)] transition-colors motion-reduce:transition-none dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]",
                     rowTotals?.active
-                      ? "border-primary/40"
+                      ? "border-primary/45 ring-1 ring-primary/15"
                       : "border-border"
                   )}
                 >
@@ -863,9 +925,9 @@ export function DispatchMatrixSheet({
                                 onClick={() => setEditingRateKey(cellKey)}
                                 aria-label={`Edit ${product.name} rate for ${row.shopName}`}
                                 className={cn(
-                                  "num-tabular shrink-0 rounded px-1 py-0.5 text-[11px] leading-none transition-colors hover:bg-muted",
+                                  "num-tabular -mr-1 inline-flex min-h-[44px] shrink-0 items-center rounded-md px-1.5 text-[11px] leading-none transition-colors hover:bg-muted motion-reduce:transition-none",
                                   missing
-                                    ? "font-semibold text-expense"
+                                    ? "bg-expense-soft font-semibold text-expense"
                                     : "text-muted-foreground hover:text-foreground"
                                 )}
                               >
@@ -894,7 +956,7 @@ export function DispatchMatrixSheet({
                               placeholder="0"
                               aria-label={`${row.shopName} ${product.name} quantity (${unitCue(product.defaultUnit)})`}
                               className={cn(
-                                "num-tabular h-10 w-full bg-card pl-9 pr-2.5 text-right text-base font-medium",
+                                "num-tabular h-11 min-h-[44px] w-full bg-card pl-9 pr-2.5 text-right text-base font-medium",
                                 missing &&
                                   "border-expense bg-expense-soft text-expense focus-visible:border-expense focus-visible:ring-expense/20"
                               )}
@@ -928,7 +990,7 @@ export function DispatchMatrixSheet({
                                 placeholder="Rate"
                                 aria-label={`${row.shopName} ${product.name} rate per ${unitCue(product.defaultUnit)}`}
                                 className={cn(
-                                  "num-tabular h-9 w-full bg-surface-warm pl-6 pr-2.5 text-right text-sm",
+                                  "num-tabular h-11 min-h-[44px] w-full bg-surface-warm pl-6 pr-2.5 text-right text-base",
                                   missing &&
                                     "border-expense bg-expense-soft text-expense focus-visible:border-expense focus-visible:ring-expense/20"
                                 )}
@@ -971,7 +1033,7 @@ export function DispatchMatrixSheet({
                     }
                   }}
                   placeholder="Type a shop name..."
-                  className="h-11 bg-card text-base md:h-9 md:text-[13px]"
+                  className="h-11 min-h-[44px] bg-card text-base md:h-9 md:min-h-0 md:text-[13px]"
                 />
                 <Button
                   type="button"
@@ -992,7 +1054,7 @@ export function DispatchMatrixSheet({
                       key={name}
                       type="button"
                       onClick={() => handleAddShop(name)}
-                      className="inline-flex h-11 items-center rounded-full border border-border bg-surface-warm px-3 text-xs font-medium text-body-ink transition-colors hover:border-input hover:bg-muted hover:text-foreground md:h-7"
+                      className="inline-flex min-h-11 items-center rounded-full border border-transparent bg-muted/75 px-3 text-xs font-medium text-body-ink transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-muted hover:text-foreground active:scale-[0.97] motion-reduce:transition-none md:min-h-0 md:h-7 md:px-2.5"
                     >
                       {name}
                     </button>
@@ -1004,13 +1066,13 @@ export function DispatchMatrixSheet({
         </div>
 
         {/* Sticky summary + action footer */}
-        <div className="shrink-0 border-t border-border bg-surface-warm">
-          <div className="flex flex-col gap-1 px-3 py-2 md:gap-1.5 md:px-5 md:py-2.5">
+        <div className="chrome-translucent shrink-0 border-t border-border bg-card/95 backdrop-blur-md md:bg-surface-warm md:backdrop-blur-none">
+          <div className="flex flex-col gap-1 px-4 py-2.5 md:gap-1.5 md:px-5">
             <div className="flex items-center gap-2">
               <span className="shrink-0 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase md:text-[11px]">
                 Pack
               </span>
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto md:flex-wrap md:overflow-visible">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-contain md:flex-wrap md:overflow-visible">
                 {totals.products.filter((col) => col.totalQty > 0).length ===
                 0 ? (
                   <span className="text-[11px] text-muted-foreground">
@@ -1063,17 +1125,14 @@ export function DispatchMatrixSheet({
             )}
           </div>
           <div
-            className="flex items-center justify-between gap-2 border-t border-border px-3 pt-2 md:px-5 md:pt-3"
-            style={{
-              paddingBottom: "calc(0.625rem + env(safe-area-inset-bottom, 0px))",
-            }}
+            className="flex items-center justify-between gap-2 border-t border-border px-4 pt-2.5 pb-3 md:px-5 md:pt-3"
           >
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handleClear}
-              className="h-11 bg-card px-3.5 text-xs md:h-9"
+              className="h-12 min-h-[48px] bg-card px-3.5 text-[13px] font-medium text-body-ink hover:bg-muted hover:text-foreground md:h-9 md:min-h-0 md:text-xs"
             >
               Clear
             </Button>
@@ -1082,11 +1141,13 @@ export function DispatchMatrixSheet({
               size="sm"
               onClick={handleSave}
               disabled={saveDisabled}
-              className="h-11 min-w-0 flex-1 px-3 text-[13px] font-medium md:h-9 md:flex-none md:text-xs"
+              className="h-12 min-h-[48px] min-w-0 flex-[1.4] px-3 text-[13px] font-semibold md:h-9 md:min-h-0 md:flex-none md:px-4 md:text-xs"
             >
-              Save {totals.activeShopCount}{" "}
-              {totals.activeShopCount === 1 ? "Shop" : "Shops"} ·{" "}
-              {formatINR(totals.grandTotal)}
+              <span className="truncate whitespace-nowrap">
+                Save {totals.activeShopCount}{" "}
+                {totals.activeShopCount === 1 ? "Shop" : "Shops"} ·{" "}
+                {formatINR(totals.grandTotal)}
+              </span>
             </Button>
           </div>
         </div>
