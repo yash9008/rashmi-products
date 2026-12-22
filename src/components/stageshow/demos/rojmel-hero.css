@@ -1,0 +1,513 @@
+/* RojmelHeroDemo — corner-bleed Rojmel hero with a Cash Box satellite. */
+
+.rjh .ss-stage {
+  overflow: hidden;
+}
+
+.rjh-window {
+  position: absolute;
+  left: 56px;
+  top: 34px;
+  width: 760px;
+  height: 440px;
+  background: var(--ss-surface);
+  border-radius: var(--ss-radius-window);
+  box-shadow: var(--ss-shadow-hero);
+}
+
+.rjh-window .ss-window__side {
+  background: var(--rashmi-sidebar);
+  border-right-color: rgba(255, 255, 255, 0.07);
+}
+
+.rjh-side {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  padding: 6px 10px 16px;
+}
+
+.rjh-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 14px;
+}
+
+.rjh-brand-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.rjh-brand-name {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.rjh-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rjh-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--rashmi-sidebar-fg);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.rjh-nav-item[data-active] {
+  background: var(--ss-accent);
+  color: var(--rashmi-accent-ink);
+  font-weight: 500;
+}
+
+.rjh-nav-icon {
+  flex: none;
+}
+
+.rjh-window .ss-window__main {
+  background: var(--ss-canvas);
+}
+
+.rjh-window .ss-window__main > .ss-window__bar {
+  padding: 0 16px;
+  background: var(--ss-chrome);
+  border-bottom: 1px solid var(--ss-line);
+}
+
+.rjh-window .ss-window__heading {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ss-text-strong);
+}
+
+.rjh-window .ss-window__body {
+  display: flex;
+  min-height: 0;
+}
+
+.rjh-main {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 16px 0;
+}
+
+.rjh-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.rjh-col {
+  height: 392px;
+  overflow: hidden;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-radius-lg);
+  background: var(--ss-surface);
+  box-shadow: var(--ss-shadow-card);
+}
+
+.rjh-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--rashmi-surface-warm);
+  border-bottom: 1px solid var(--ss-line);
+}
+
+.rjh-col-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+
+.rjh-dot {
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.rjh-dot[data-tone="income"] {
+  background: var(--ss-success);
+}
+
+.rjh-dot[data-tone="expense"] {
+  background: var(--ss-danger);
+}
+
+.rjh-col-hi {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ss-text-strong);
+}
+
+.rjh-col-en {
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ss-text);
+}
+
+.rjh-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px 10px;
+  border-bottom: 1px solid var(--ss-line-faint);
+  background: var(--ss-surface);
+}
+
+.rjh-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rjh-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--ss-ink-2);
+  color: var(--ss-text);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.rjh-chip[data-active] {
+  background: var(--ss-accent-soft);
+  color: var(--ss-accent-text);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--ss-accent) 35%, transparent);
+}
+
+.rjh-chip[data-hover]:not([data-active]) {
+  background: var(--ss-ink-3);
+  color: var(--ss-text-strong);
+}
+
+.rjh-chip[data-pressed] {
+  transform: scale(0.96);
+}
+
+.rjh-entry-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rjh-field {
+  flex: 1;
+  min-width: 0;
+  --ss-control: 28px;
+}
+
+.rjh-field .ss-field__box {
+  height: 28px;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--ss-surface);
+  box-shadow: inset 0 0 0 1px var(--ss-line);
+  font-size: 10.5px;
+}
+
+.rjh-field[data-focused] .ss-field__box {
+  box-shadow:
+    inset 0 0 0 1px var(--ss-accent),
+    0 0 0 2px var(--ss-accent-soft);
+}
+
+.rjh-field .ss-field__value {
+  height: 20px;
+}
+
+.rjh-field .ss-field__caret {
+  height: 12px;
+}
+
+.rjh-add-btn {
+  --ss-button-height: 28px;
+  --ss-button-pad: 9px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.rjh-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.rjh-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--ss-line-faint);
+}
+
+.rjh-row--new {
+  height: 44px;
+  background: var(--ss-success-soft);
+}
+
+.rjh-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rjh-row--filler .rjh-row-main {
+  gap: 5px;
+}
+
+.rjh-party {
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ss-text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rjh-sub {
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--ss-text);
+  white-space: nowrap;
+}
+
+.rjh-amt {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ss-text-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rjh-amt--credit {
+  color: var(--ss-success-text);
+}
+
+.rjh-fake-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--ss-surface);
+  box-shadow: inset 0 0 0 1px var(--ss-line);
+}
+
+/* Cash Box satellite straddling the window's lower-left edge over the sidebar */
+.rjh-satellite {
+  position: absolute;
+  left: 14px;
+  bottom: 18px;
+  width: 176px;
+  padding: 9px 12px 10px;
+  border-radius: var(--ss-radius-lg);
+  background: var(--ss-surface);
+  box-shadow: var(--ss-shadow-satellite);
+}
+
+.rjh-sat-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+}
+
+.rjh-sat-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--ss-accent-soft);
+  color: var(--ss-accent-text);
+}
+
+.rjh-sat-title {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ss-text-strong);
+  white-space: nowrap;
+}
+
+.rjh-delta {
+  flex: none;
+  opacity: 0;
+  transform: translateY(2px) scale(0.96);
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rjh-delta[data-show] {
+  opacity: 1;
+  transform: none;
+}
+
+.rjh-sat-label {
+  display: block;
+  margin-top: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ss-text-faint);
+}
+
+.rjh-sat-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 1px;
+  margin-top: 1px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ss-text-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rjh-rupee {
+  font-size: 0.68em;
+  font-weight: 500;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.rjh-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Compact: tighter crop, income column whole, satellite at lower left ---- */
+
+.rjh .ss-stage[data-layout="compact"] .rjh-window {
+  left: 8px;
+  top: 10px;
+  width: 350px;
+  height: 350px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-side {
+  align-items: center;
+  padding: 4px 8px 12px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-brand-row {
+  justify-content: center;
+  padding: 2px 0 12px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-brand-name,
+.rjh .ss-stage[data-layout="compact"] .rjh-nav-label {
+  display: none;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-nav {
+  align-items: center;
+  gap: 4px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-nav-item {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-main {
+  padding: 10px 12px 0;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-ledger {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-col--expense {
+  display: none;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-col {
+  height: 340px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-col-head {
+  height: 34px;
+  padding: 0 10px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-composer {
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-row {
+  height: 36px;
+  padding: 0 10px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-row--new {
+  height: 40px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-satellite {
+  left: 8px;
+  bottom: 8px;
+  width: 164px;
+  padding: 8px 10px 9px;
+}
+
+.rjh .ss-stage[data-layout="compact"] .rjh-sat-figure {
+  font-size: 22px;
+}
