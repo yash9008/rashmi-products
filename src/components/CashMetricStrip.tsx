@@ -6,6 +6,7 @@ import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
 import type { PouchCheckpoint } from "@/lib/pouch-checkpoint";
+import { isPouchVerificationDue } from "@/lib/pouch-verify";
 import { type CashBoxMode, type DaySummary } from "@/types/ledger";
 
 interface CashMetricStripProps {
@@ -51,6 +52,9 @@ const metricHelpClass =
 
 const metricLinkClass =
   "inline-flex min-h-10 items-center whitespace-nowrap font-medium text-primary hover:underline hover:underline-offset-2 sm:min-h-0";
+
+const metricPendingPouchClass =
+  "num-tabular inline-flex min-h-10 items-center gap-1 whitespace-nowrap rounded-full border border-udhari/30 bg-udhari-soft/60 px-2 py-0.5 font-medium text-udhari transition-colors hover:bg-udhari-soft sm:min-h-0";
 
 /**
  * Compact Cash-vs-UPI breakdown for a KPI sub-line.
@@ -356,6 +360,15 @@ export function CashMetricStrip({
   const isViewingToday = Boolean(todayISO) && summary.date === todayISO;
   const isPastDay = Boolean(todayISO) && summary.date < todayISO;
 
+  const pouchVerifyDue = isPouchVerificationDue(pouchCheckpoint ?? null, 10);
+  const pouchVerifyLabel =
+    pouchVerifyDue && pouchCheckpoint
+      ? `Verify pouch · ${pouchCheckpoint.daysSince}d`
+      : "Verify pouch";
+  const pouchVerifyClass = pouchVerifyDue
+    ? metricPendingPouchClass
+    : metricLinkClass;
+
   const headingLabel = isViewingToday
     ? `Today · ${formatShortDate(summary.date)}`
     : formatDisplayDate(summary.date);
@@ -594,9 +607,9 @@ export function CashMetricStrip({
                   <button
                     type="button"
                     onClick={() => onOpenReconcile("count")}
-                    className={metricLinkClass}
+                    className={pouchVerifyClass}
                   >
-                    Verify pouch
+                    {pouchVerifyLabel}
                   </button>
                   <button
                     type="button"
@@ -709,9 +722,9 @@ export function CashMetricStrip({
                   <button
                     type="button"
                     onClick={() => onOpenReconcile("count")}
-                    className={metricLinkClass}
+                    className={pouchVerifyClass}
                   >
-                    Verify pouch
+                    {pouchVerifyLabel}
                   </button>
                   <button
                     type="button"

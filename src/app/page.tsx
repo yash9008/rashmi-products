@@ -3359,13 +3359,13 @@ export default function DailyCashTallyPage() {
     });
   };
 
-  const updateCurrentDayFields = (
+  const updateDayFields = (
+    targetDate: string,
     updater: (
       day: ReturnType<typeof createBlankDayRecord>
     ) => ReturnType<typeof createBlankDayRecord>,
     opts?: { debounceMs?: number }
   ) => {
-    const targetDate = selectedDate;
     const existing =
       storeRef.current.days[targetDate] ?? createBlankDayRecord(targetDate);
     const updatedDay = updater(existing);
@@ -3398,6 +3398,13 @@ export default function DailyCashTallyPage() {
       { debounceMs: opts?.debounceMs ?? 250 }
     );
   };
+
+  const updateCurrentDayFields = (
+    updater: (
+      day: ReturnType<typeof createBlankDayRecord>
+    ) => ReturnType<typeof createBlankDayRecord>,
+    opts?: { debounceMs?: number }
+  ) => updateDayFields(selectedDate, updater, opts);
 
   const handleTogglePouchHandedOver = (profileId: string) => {
     updateCurrentDayFields((day) => {
@@ -4119,6 +4126,7 @@ export default function DailyCashTallyPage() {
         focusTarget={reconcileFocus}
         onOpenChange={setReconcileOpen}
         summary={currentSummary}
+        allSummaries={allSummaries}
         cashBoxMode={store.cashBoxMode}
         onChangeCashBoxMode={handleChangeCashBoxMode}
         onSetOpeningOverride={(openingCashOverride) =>
@@ -4136,8 +4144,8 @@ export default function DailyCashTallyPage() {
         onSetCashDepositedTarget={(cashDepositedTarget: CashDepositedTarget) =>
           updateCurrentDayFields((day) => ({ ...day, cashDepositedTarget }))
         }
-        onSetActualCashCount={(actualCashCount) =>
-          updateCurrentDayFields((day) => ({ ...day, actualCashCount }))
+        onSetActualCashCountForDate={(date, actualCashCount) =>
+          updateDayFields(date, (day) => ({ ...day, actualCashCount }))
         }
         onSetDayNote={(note) =>
           updateCurrentDayFields((day) => ({
