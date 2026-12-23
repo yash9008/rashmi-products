@@ -2,8 +2,9 @@
 
 A real-world business accounting web app built for a family food business, in daily use across web and an Android companion app.
 
+- **Product Landing Page:** https://rashmi-products.vercel.app/landing
 - **60-Second Demo:** https://youtu.be/NXh3HKYvYbI
-- **Live App:** https://rashmi-products.vercel.app
+- **Live App (Demo PIN: `0000`):** https://rashmi-products.vercel.app
 
 ## What It Does
 
