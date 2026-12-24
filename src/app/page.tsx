@@ -1565,8 +1565,11 @@ export default function DailyCashTallyPage() {
     mode: PaymentMode;
     /** Income only: the `Shop | Direct` channel picked in the composer. */
     channel?: CustomerChannel;
-    /** Profile id attribution override; defaults to the device's active profile. */
-    handledBy?: string;
+    /**
+     * Profile id attribution override; `undefined` defaults to the device's
+     * active profile, while explicit `null` means Pouch / Unassigned.
+     */
+    handledBy?: string | null;
     /** Overrides the ledger's own selected day — used by the online register. */
     targetDate?: string;
     /** Income only: product line items entered in the inline strip. */
@@ -1574,7 +1577,9 @@ export default function DailyCashTallyPage() {
   }) => {
     const entryDate = clampToToday(targetDate ?? selectedDate, todayISO);
     const entryHandledBy =
-      handledBy?.trim() || effectiveActiveProfileId || undefined;
+      handledBy === null
+        ? undefined
+        : handledBy?.trim() || effectiveActiveProfileId || undefined;
     const sanitizedItems = sanitizeSaleLineItemsForEntry(items, type, undefined);
     const newEntry: LedgerEntry = {
       id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1704,7 +1709,8 @@ export default function DailyCashTallyPage() {
     note?: string;
     amount: number;
     channel?: CustomerChannel;
-    handledBy?: string;
+    /** Profile id, or `null` for an explicit Unassigned entry. */
+    handledBy?: string | null;
     targetDate?: string;
   }) => {
     // Before hydration the store is still the sample diary — an entry saved
@@ -1816,7 +1822,8 @@ export default function DailyCashTallyPage() {
       note?: string;
       amount: number;
       mode: PaymentMode;
-      handledBy?: string;
+      /** `null` / omitted clears attribution (Pouch / Unassigned). */
+      handledBy?: string | null;
       items?: SaleLineItem[];
     }
   ) => {

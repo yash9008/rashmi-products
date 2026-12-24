@@ -7,6 +7,7 @@ import {
   Pencil,
   Trash2,
   User,
+  Wallet,
   X,
 } from "lucide-react";
 import { cn } from "cn";
@@ -20,8 +21,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
-import { profileInitial } from "@/lib/cash-profiles";
-import type { CashProfile } from "@/types/ledger";
+import { getUnassignedHandledByCopy, profileInitial } from "@/lib/cash-profiles";
+import type { CashProfile, EntryType, PaymentMode } from "@/types/ledger";
 
 export interface ProfileControls {
   profiles: CashProfile[];
@@ -88,6 +89,8 @@ export function ByProfilePill({
   allowUnassigned = false,
   compact = false,
   touch = false,
+  mode,
+  entryType,
   className,
 }: {
   valueId: string | null;
@@ -97,17 +100,29 @@ export function ByProfilePill({
   compact?: boolean;
   /** Mobile composer tile: 44px target, full tile width and a clear "By ..." label. */
   touch?: boolean;
+  /** Payment mode drives the wording of the unassigned option (Pouch vs Unassigned). */
+  mode?: PaymentMode;
+  /** Entry direction drives "From: Pouch" / "To: Pouch" on Cash entries. */
+  entryType?: EntryType;
   className?: string;
 }) {
   const { profiles } = useProfileControls();
   const [open, setOpen] = React.useState(false);
   const selected = profiles.find((profile) => profile.id === valueId);
-  const displayName = selected?.name ?? (valueId ? valueId : "Unassigned");
+  const copy = getUnassignedHandledByCopy(mode, entryType);
+  const displayName = selected?.name ?? (valueId ? valueId : copy.shortLabel);
+  const compactUnassignedLabel = mode === "cash" ? copy.shortLabel : "Person";
   const triggerText = touch
-    ? `By ${selected?.name ?? (valueId || "Person")}`
+    ? valueId
+      ? `By ${selected?.name ?? valueId}`
+      : copy.touchTriggerLabel
     : compact
-      ? (selected?.name ?? (valueId || "Person"))
-      : `By: ${displayName}`;
+      ? valueId
+        ? (selected?.name ?? valueId)
+        : compactUnassignedLabel
+      : valueId
+        ? `By: ${displayName}`
+        : copy.triggerLabel;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -115,7 +130,11 @@ export function ByProfilePill({
         render={
           <button
             type="button"
-            aria-label={`Handled by ${displayName}`}
+            aria-label={
+              valueId
+                ? `Handled by ${displayName}`
+                : `Handled by ${copy.shortLabel}`
+            }
             className={cn(
               "inline-flex shrink-0 items-center rounded-full border border-border bg-card font-normal whitespace-nowrap text-body-ink transition-colors hover:border-primary/40 hover:text-foreground",
               touch
@@ -135,11 +154,19 @@ export function ByProfilePill({
               </>
             ) : compact ? (
               <>
-                <User
-                  aria-hidden="true"
-                  className="size-3 shrink-0 text-muted-foreground"
-                  strokeWidth={1.6}
-                />
+                {!valueId && mode === "cash" ? (
+                  <Wallet
+                    aria-hidden="true"
+                    className="size-3 shrink-0 text-muted-foreground"
+                    strokeWidth={1.6}
+                  />
+                ) : (
+                  <User
+                    aria-hidden="true"
+                    className="size-3 shrink-0 text-muted-foreground"
+                    strokeWidth={1.6}
+                  />
+                )}
                 <span className="max-w-[84px] truncate">{triggerText}</span>
                 <ChevronDown
                   className="size-3 shrink-0 text-muted-foreground"
@@ -158,7 +185,10 @@ export function ByProfilePill({
           </button>
         }
       />
-      <PopoverContent align="start" className="w-48 p-1.5">
+      <PopoverContent
+        align="start"
+        className={cn("p-1.5", mode === "cash" ? "w-56" : "w-48")}
+      >
         <PopoverHeader className="px-1.5 pb-1">
           <PopoverTitle className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
             Handled by
@@ -176,7 +206,7 @@ export function ByProfilePill({
                   setOpen(false);
                 }}
                 className={cn(
-                  "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                  "flex min-h-11 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors sm:min-h-0",
                   isSelected
                     ? "bg-primary-soft font-medium text-primary"
                     : "font-normal text-body-ink hover:bg-muted hover:text-foreground"
@@ -202,13 +232,29 @@ export function ByProfilePill({
                   setOpen(false);
                 }}
                 className={cn(
-                  "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                  "flex min-h-11 items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors sm:min-h-0",
                   !valueId
                     ? "bg-primary-soft font-medium text-primary"
                     : "font-normal text-muted-foreground hover:bg-muted hover:text-foreground"
                 )}
               >
-                <span>Unassigned</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  {mode === "cash" && (
+                    <Wallet
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0"
+                      strokeWidth={1.6}
+                    />
+                  )}
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate">{copy.menuLabel}</span>
+                    {mode === "cash" && copy.menuHint && (
+                      <span className="text-[10px] font-normal text-muted-foreground">
+                        {copy.menuHint}
+                      </span>
+                    )}
+                  </span>
+                </span>
                 {!valueId && (
                   <Check className="size-3.5 shrink-0" strokeWidth={1.8} />
                 )}
