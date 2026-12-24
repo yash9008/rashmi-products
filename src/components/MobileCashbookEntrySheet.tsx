@@ -27,6 +27,7 @@ import {
 } from "@/components/mobile-cashbook-helpers";
 import { ByProfilePill, useProfileControls } from "@/components/Profiles";
 import { Input } from "@/components/ui/input";
+import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import { formatINR } from "@/lib/format";
 import { resolvePartyChannel } from "@/lib/party-channels";
 import {
@@ -71,7 +72,8 @@ interface MobileCashbookEntrySheetProps {
     amount: number;
     mode: PaymentMode;
     channel?: CustomerChannel;
-    handledBy?: string;
+    /** Profile id, or `null` for an explicit Pouch / Unassigned entry. */
+    handledBy?: string | null;
     items?: SaleLineItem[];
   }) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
@@ -198,10 +200,15 @@ function MobileEntryForm({
 }: Omit<MobileCashbookEntrySheetProps, "open">) {
   const isIncome = type === "income";
   const { activeProfileId } = useProfileControls();
+  // `undefined` follows the active profile; `null` is an explicit Pouch /
+  // Unassigned pick and must not fall back to the active profile.
   const [handledByOverride, setHandledByOverride] = React.useState<
-    string | null
-  >(null);
-  const effectiveHandledBy = handledByOverride ?? activeProfileId;
+    string | null | undefined
+  >(undefined);
+  const effectiveHandledBy = resolveEffectiveHandledBy(
+    handledByOverride,
+    activeProfileId
+  );
 
   const [party, setParty] = React.useState("");
   const [customOpen, setCustomOpen] = React.useState(false);
@@ -516,11 +523,12 @@ function MobileEntryForm({
       amount: roundedTotal,
       mode,
       ...(isIncome ? { channel: effectiveChannel } : {}),
-      ...(effectiveHandledBy ? { handledBy: effectiveHandledBy } : {}),
+      handledBy: effectiveHandledBy,
       ...(isIncome && hasProducts && activeItems.length > 0
         ? { items: activeItems }
         : {}),
     });
+    setHandledByOverride(undefined);
     onOpenChange(false);
   };
 
@@ -1167,6 +1175,8 @@ function MobileEntryForm({
                 onChange={setHandledByOverride}
                 allowUnassigned
                 touch
+                mode={mode}
+                entryType="income"
               />
             </div>
             <div className="mt-2.5 flex items-end gap-2">
@@ -1247,6 +1257,8 @@ function MobileEntryForm({
                 onChange={setHandledByOverride}
                 allowUnassigned
                 touch
+                mode={mode}
+                entryType="expense"
               />
             </div>
             <button

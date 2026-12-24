@@ -5,9 +5,11 @@ import {
   computePouchHandoff,
   createProfile,
   DEFAULT_CASH_PROFILES,
+  getUnassignedHandledByCopy,
   isValidProfiles,
   normalizePouchHandedOver,
   normalizeProfiles,
+  resolveEffectiveHandledBy,
 } from "@/lib/cash-profiles";
 import { createEmptyStore, normalizeStore } from "@/lib/storage";
 import { dbToDayRow } from "@/lib/server/supabase";
@@ -550,6 +552,200 @@ test("normalizePouchHandedOver keeps only true boolean entries", () => {
     { yash: true }
   );
   assert.deepEqual(normalizePouchHandedOver(null), {});
+});
+
+/* ----------------- Pouch (Direct from Box) attribution -------------------- */
+
+test("resolveEffectiveHandledBy: undefined follows active profile, null stays Pouch", () => {
+  assert.equal(resolveEffectiveHandledBy(undefined, "yash"), "yash");
+  assert.equal(resolveEffectiveHandledBy(undefined, "  yash  "), "yash");
+  assert.equal(resolveEffectiveHandledBy(undefined, null), null);
+  assert.equal(resolveEffectiveHandledBy(undefined, "   "), null);
+  // Explicit Pouch / Unassigned selection never falls back to the active profile.
+  assert.equal(resolveEffectiveHandledBy(null, "yash"), null);
+  assert.equal(resolveEffectiveHandledBy(null, null), null);
+  assert.equal(resolveEffectiveHandledBy("rashmi", "yash"), "rashmi");
+  assert.equal(resolveEffectiveHandledBy("  rashmi  ", "yash"), "rashmi");
+  assert.equal(resolveEffectiveHandledBy("", "yash"), null);
+  assert.equal(resolveEffectiveHandledBy("   ", "yash"), null);
+});
+
+test("getUnassignedHandledByCopy: Pouch copy for cash, Unassigned for UPI", () => {
+  assert.deepEqual(getUnassignedHandledByCopy("cash", "expense"), {
+    shortLabel: "Pouch",
+    triggerLabel: "From: Pouch",
+    touchTriggerLabel: "From Pouch",
+    menuLabel: "Pouch (Paid from box)",
+    menuHint: "Skips pocket handoff",
+  });
+  assert.deepEqual(getUnassignedHandledByCopy("cash", "income"), {
+    shortLabel: "Pouch",
+    triggerLabel: "To: Pouch",
+    touchTriggerLabel: "To Pouch",
+    menuLabel: "Pouch (Direct to box)",
+    menuHint: "Skips pocket handoff",
+  });
+  assert.deepEqual(getUnassignedHandledByCopy("cash"), {
+    shortLabel: "Pouch",
+    triggerLabel: "By: Pouch",
+    touchTriggerLabel: "By Pouch",
+    menuLabel: "Pouch (Direct from box)",
+    menuHint: "Skips pocket handoff",
+  });
+  const upiCopy = {
+    shortLabel: "Unassigned",
+    triggerLabel: "By: Unassigned",
+    touchTriggerLabel: "By Person",
+    menuLabel: "Unassigned",
+    menuHint: undefined,
+  };
+  assert.deepEqual(getUnassignedHandledByCopy("upi"), upiCopy);
+  assert.deepEqual(getUnassignedHandledByCopy("upi", "expense"), upiCopy);
+  assert.deepEqual(getUnassignedHandledByCopy(undefined, "income"), upiCopy);
+});
+
+test("adversarial: ₹6,000 direct-from-pouch expense hits box cash but not pocket handoff", () => {
+  const profiles = normalizeProfiles(undefined);
+  const resolved = resolveEffectiveHandledBy(null, "yash");
+  assert.equal(resolved, null);
+  const pouchExpense: LedgerEntry = {
+    ...makeEntry("pouch-out", "expense", 6000, { mode: "cash" }),
+    ...(resolved ? { handledBy: resolved } : {}),
+  };
+  const entries: LedgerEntry[] = [
+    pouchExpense,
+    makeEntry("yash-in", "income", 2000, { handledBy: "yash", mode: "cash" }),
+  ];
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    days: {
+      "2026-12-13": {
+        ...makeDay("2026-12-13", entries),
+        openingCashOverride: 10000,
+      },
+    },
+  };
+
+  const summary = computeDaySummary("2026-12-13", store);
+  assert.equal(summary.closingCash, 6000);
+  assert.equal(summary.cashDayNet, -4000);
+
+  const handoff = computePouchHandoff(entries, profiles);
+  assert.deepEqual(handoff, [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 2000,
+      cashOut: 0,
+      net: 2000,
+    },
+  ]);
+});
+
+test("adversarial: mixed pocket + pouch cash entries reconcile separately", () => {
+  const profiles = normalizeProfiles(undefined);
+  const entries: LedgerEntry[] = [
+    makeEntry("pouch-out", "expense", 6000, { mode: "cash" }),
+    makeEntry("pocket-out", "expense", 500, {
+      handledBy: "yash",
+      mode: "cash",
+    }),
+    makeEntry("pocket-in", "income", 2000, {
+      handledBy: "yash",
+      mode: "cash",
+    }),
+  ];
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    days: {
+      "2026-12-13": {
+        ...makeDay("2026-12-13", entries),
+        openingCashOverride: 10000,
+      },
+    },
+  };
+
+  const summary = computeDaySummary("2026-12-13", store);
+  assert.equal(summary.closingCash, 5500);
+
+  const handoff = computePouchHandoff(entries, profiles);
+  assert.deepEqual(handoff, [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 2000,
+      cashOut: 500,
+      net: 1500,
+    },
+  ]);
+});
+
+test("adversarial: editing an entry to Pouch clears handledBy through sync + row round-trip", () => {
+  const profiles = normalizeProfiles(undefined);
+  const original = makeEntry("e-edit", "expense", 450, {
+    handledBy: "yash",
+    mode: "cash",
+  });
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    days: {
+      "2026-12-13": makeDay("2026-12-13", [original]),
+    },
+  };
+  assert.equal(
+    computePouchHandoff(store.days["2026-12-13"].entries, profiles).length,
+    1
+  );
+
+  // Edit-to-Pouch sends the entry with no handledBy (same as DB `handled_by = null`).
+  const editedEntry: LedgerEntry = {
+    ...makeEntry("e-edit", "expense", 450, { mode: "cash" }),
+  };
+  assert.equal(editedEntry.handledBy, undefined);
+
+  const updated = applySyncOperationToStore(store, {
+    kind: "upsert_entry",
+    opId: "op-edit-to-pouch",
+    clientTs: 5000,
+    date: "2026-12-13",
+    entry: editedEntry,
+  });
+  const storedEntry = updated.days["2026-12-13"].entries[0];
+  assert.equal(storedEntry.handledBy, undefined);
+  assert.equal("handledBy" in storedEntry, false);
+  assert.deepEqual(
+    computePouchHandoff(updated.days["2026-12-13"].entries, profiles),
+    []
+  );
+
+  // Row-level round-trip keeps the cleared attribution (no resurrection).
+  const rows = storeToSyncRows(updated);
+  assert.equal(rows.ledgerEntries[0].handledBy, undefined);
+  assert.equal("handledBy" in rows.ledgerEntries[0], false);
+  const remote = mergeSyncPullIntoStore(
+    null,
+    {
+      backend: "local",
+      mode: "full",
+      cursor: "2026-12-13T10:00:00.000Z",
+      changes: {
+        ledgerEntries: rows.ledgerEntries,
+        dayReconciliations: rows.dayReconciliations,
+        products: rows.products,
+        udhariOrders: rows.udhariOrders,
+        udhariPayments: rows.udhariPayments,
+        settings: rows.settings,
+      },
+    },
+    []
+  );
+  const roundTripped = remote.days["2026-12-13"].entries[0];
+  assert.equal(roundTripped.handledBy, undefined);
+  assert.equal("handledBy" in roundTripped, false);
+  assert.deepEqual(
+    computePouchHandoff(remote.days["2026-12-13"].entries, profiles),
+    []
+  );
 });
 
 /* --------------------- accounting invariant (zero impact) ----------------- */

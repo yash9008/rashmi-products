@@ -1,4 +1,10 @@
-import type { CashProfile, DayRecord, LedgerEntry } from "@/types/ledger";
+import type {
+  CashProfile,
+  DayRecord,
+  EntryType,
+  LedgerEntry,
+  PaymentMode,
+} from "@/types/ledger";
 
 /**
  * Cashbook profiles & per-profile cash-in-pocket helpers.
@@ -200,6 +206,78 @@ export function resolveProfileName(
 ): string | undefined {
   if (!profileId) return undefined;
   return profiles.find((profile) => profile.id === profileId)?.name;
+}
+
+/**
+ * Resolve the per-entry attribution override.
+ *
+ * `undefined` means "no explicit choice yet" and follows the device's active
+ * profile. `null` is an explicit Pouch / Unassigned selection and must stay
+ * `null` even when an active profile exists. Anything else is the chosen
+ * profile id, trimmed (blank becomes `null`).
+ */
+export function resolveEffectiveHandledBy(
+  override: string | null | undefined,
+  activeProfileId: string | null
+): string | null {
+  if (override === undefined) {
+    const active = activeProfileId?.trim() ?? "";
+    return active || null;
+  }
+  if (override === null) return null;
+  const trimmed = override.trim();
+  return trimmed || null;
+}
+
+export interface UnassignedHandledByCopy {
+  shortLabel: string;
+  triggerLabel: string;
+  touchTriggerLabel: string;
+  menuLabel: string;
+  menuHint?: string;
+}
+
+/**
+ * Presentation copy for the "no profile" option in `ByProfilePill`.
+ *
+ * Cash entries with no profile are paid straight from / into the box pouch
+ * (skipping the pocket handoff), while UPI entries are simply unassigned.
+ */
+export function getUnassignedHandledByCopy(
+  mode?: PaymentMode,
+  entryType?: EntryType
+): UnassignedHandledByCopy {
+  if (mode === "cash") {
+    return {
+      shortLabel: "Pouch",
+      triggerLabel:
+        entryType === "expense"
+          ? "From: Pouch"
+          : entryType === "income"
+            ? "To: Pouch"
+            : "By: Pouch",
+      touchTriggerLabel:
+        entryType === "expense"
+          ? "From Pouch"
+          : entryType === "income"
+            ? "To Pouch"
+            : "By Pouch",
+      menuLabel:
+        entryType === "expense"
+          ? "Pouch (Paid from box)"
+          : entryType === "income"
+            ? "Pouch (Direct to box)"
+            : "Pouch (Direct from box)",
+      menuHint: "Skips pocket handoff",
+    };
+  }
+  return {
+    shortLabel: "Unassigned",
+    triggerLabel: "By: Unassigned",
+    touchTriggerLabel: "By Person",
+    menuLabel: "Unassigned",
+    menuHint: undefined,
+  };
 }
 
 export function collectUsedProfileIds(days: Record<string, DayRecord>): Set<string> {

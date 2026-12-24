@@ -39,6 +39,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import { formatINR, getDefaultEntryLabel } from "@/lib/format";
 import { groupLedgerEntries, normalizeLedgerPartyAndMode } from "@/lib/ledger-groups";
 import {
@@ -1017,8 +1018,8 @@ interface ComposerProps {
     mode: PaymentMode;
     /** Income only: the `Shop | Direct` channel chosen in the composer. */
     channel?: CustomerChannel;
-    /** Profile id this entry is attributed to. */
-    handledBy?: string;
+    /** Profile id, or `null` for an explicit Pouch / Unassigned entry. */
+    handledBy?: string | null;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => void;
@@ -1126,12 +1127,16 @@ function QuickAddComposer({
 
   const { partyChannels, udhariPartyKeys } = usePartyChannelControls();
   const { activeProfileId } = useProfileControls();
-  // `null` means "follow the active device profile"; a value is a 1-tap
-  // override for logging on someone else's behalf.
+  // `undefined` means "follow the active device profile"; `null` is an
+  // explicit Pouch / Unassigned pick; a value is a 1-tap override for logging
+  // on someone else's behalf.
   const [handledByOverride, setHandledByOverride] = React.useState<
-    string | null
-  >(null);
-  const effectiveHandledBy = handledByOverride ?? activeProfileId;
+    string | null | undefined
+  >(undefined);
+  const effectiveHandledBy = resolveEffectiveHandledBy(
+    handledByOverride,
+    activeProfileId
+  );
   // `null` means "follow the party's resolved channel"; a value is an explicit
   // tap. Zero extra clicks for a repeat party, one tap for a new one.
   const [channelOverride, setChannelOverride] =
@@ -1241,7 +1246,7 @@ function QuickAddComposer({
       amount: rounded,
       mode: activeMode,
       ...(isIncome ? { channel: effectiveChannel } : {}),
-      ...(effectiveHandledBy ? { handledBy: effectiveHandledBy } : {}),
+      handledBy: effectiveHandledBy,
       ...(entryItems ? { items: entryItems } : {}),
     });
     setParty("");
@@ -1251,7 +1256,7 @@ function QuickAddComposer({
     setModeOverride(null);
     setAmountError(false);
     setChannelOverride(null);
-    setHandledByOverride(null);
+    setHandledByOverride(undefined);
     setItemsOpen(false);
     setComposerItems([]);
     setAutoSumPaused(false);
@@ -1685,7 +1690,10 @@ function QuickAddComposer({
               <ByProfilePill
                 valueId={effectiveHandledBy}
                 onChange={setHandledByOverride}
+                allowUnassigned
                 touch
+                mode={activeMode}
+                entryType={type}
               />
               <button
                 type="button"
@@ -2003,7 +2011,10 @@ function QuickAddComposer({
             <ByProfilePill
               valueId={effectiveHandledBy}
               onChange={setHandledByOverride}
+              allowUnassigned
               compact
+              mode={activeMode}
+              entryType={type}
             />
           </div>
           {noteAndUdhariPills}
@@ -2124,8 +2135,8 @@ interface LedgerWorkspaceProps {
     mode: PaymentMode;
     /** Income only: the `Shop | Direct` channel chosen in the composer. */
     channel?: CustomerChannel;
-    /** Profile id this entry is attributed to. */
-    handledBy?: string;
+    /** Profile id, or `null` for an explicit Pouch / Unassigned entry. */
+    handledBy?: string | null;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => void;
@@ -2136,7 +2147,8 @@ interface LedgerWorkspaceProps {
       note?: string;
       amount: number;
       mode: PaymentMode;
-      handledBy?: string;
+      /** `null` / omitted clears the attribution (Pouch / Unassigned). */
+      handledBy?: string | null;
       /** Income only (non-Udhari): explicit `[]` clears existing items. */
       items?: SaleLineItem[];
     }
@@ -2486,7 +2498,9 @@ export function LedgerWorkspace({
       note: editNote.trim() || undefined,
       amount: rounded,
       mode: nextMode,
-      ...(editHandledBy ? { handledBy: editHandledBy } : {}),
+      // Always sent: `null` is an explicit Pouch / Unassigned pick and must
+      // clear any previous `handledBy` instead of preserving it.
+      handledBy: editHandledBy,
       ...(supportsItems ? { items: resolvedItems } : {}),
     });
     setEditingId(null);
@@ -2726,6 +2740,8 @@ export function LedgerWorkspace({
                 valueId={editHandledBy}
                 onChange={setEditHandledBy}
                 allowUnassigned
+                mode={fixedMode ?? editMode}
+                entryType={entry.type}
               />
               <Input
                 type="number"
@@ -3205,6 +3221,8 @@ export function LedgerWorkspace({
                     onChange={setEditHandledBy}
                     allowUnassigned
                     touch
+                    mode={fixedMode ?? editMode}
+                    entryType={entry.type}
                     className="min-w-0 flex-1"
                   />
                 </div>
@@ -3445,6 +3463,8 @@ export function LedgerWorkspace({
                   valueId={editHandledBy}
                   onChange={setEditHandledBy}
                   allowUnassigned
+                  mode={fixedMode ?? editMode}
+                  entryType={entry.type}
                 />
               </div>
               {renderEditItemsBlock(entry)}
@@ -3859,6 +3879,8 @@ export function LedgerWorkspace({
                 onChange={setEditHandledBy}
                 allowUnassigned
                 touch
+                mode={fixedMode ?? editMode}
+                entryType={entry.type}
                 className="min-w-0 flex-1"
               />
             </div>

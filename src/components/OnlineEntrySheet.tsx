@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChannelToggle } from "@/components/LedgerWorkspace";
 import { ByProfilePill, useProfileControls } from "@/components/Profiles";
+import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import {
   Popover,
   PopoverContent,
@@ -73,8 +74,8 @@ interface OnlineEntrySheetProps {
     amount: number;
     /** Income only: the `Shop | Direct` channel chosen in the sheet. */
     channel?: CustomerChannel;
-    /** Profile id this entry is attributed to. */
-    handledBy?: string;
+    /** Profile id, or `null` for an explicit Unassigned entry. */
+    handledBy?: string | null;
     /** Day the entry files to — passed through, never resolved by the sheet. */
     targetDate: string;
   }) => void;
@@ -139,9 +140,12 @@ export function OnlineEntrySheet({
     React.useState<CustomerChannel | null>(null);
   const { activeProfileId } = useProfileControls();
   const [handledByOverride, setHandledByOverride] = React.useState<
-    string | null
-  >(null);
-  const effectiveHandledBy = handledByOverride ?? activeProfileId;
+    string | null | undefined
+  >(undefined);
+  const effectiveHandledBy = resolveEffectiveHandledBy(
+    handledByOverride,
+    activeProfileId
+  );
   // Nothing may be filed into the future: the register clamps its own target
   // day to today, and this picker is the only other way into `targetDate`.
   const todayISO = getTodayISO();
@@ -244,7 +248,7 @@ export function OnlineEntrySheet({
     setDatePopoverOpen(false);
     setPickedDate(null);
     setChannelOverride(null);
-    setHandledByOverride(null);
+    setHandledByOverride(undefined);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -304,7 +308,7 @@ export function OnlineEntrySheet({
       note: note.trim() || undefined,
       amount: roundedAmount,
       ...(entryType === "income" ? { channel: effectiveChannel } : {}),
-      ...(effectiveHandledBy ? { handledBy: effectiveHandledBy } : {}),
+      handledBy: effectiveHandledBy,
       targetDate: effectiveTargetDate,
     });
     handleOpenChange(false);
@@ -429,6 +433,9 @@ export function OnlineEntrySheet({
             <ByProfilePill
               valueId={effectiveHandledBy}
               onChange={setHandledByOverride}
+              allowUnassigned
+              mode="upi"
+              entryType={entryType}
             />
           </div>
 
