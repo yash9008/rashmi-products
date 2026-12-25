@@ -33,6 +33,7 @@ import {
   isValidPouchHandedOver,
   normalizeProfiles,
   normalizePouchHandedOver,
+  sanitizeEntrySettlementFields,
 } from "@/lib/cash-profiles";
 import {
   dbToDayRow,
@@ -423,6 +424,52 @@ async function getExistingPreOrderClientTs(
   }
 }
 
+function sanitizeEntrySettlementDbFields(entry: {
+  type: "income" | "expense";
+  mode: "cash" | "upi";
+  handledBy?: string | null;
+  changeGiven?: number | null;
+  changeGivenMode?: "cash" | "upi" | null;
+  changeReimburseMode?: "pouch" | "upi" | null;
+  personalUpi?: boolean | null;
+}): {
+  change_given: number | null;
+  change_given_mode: string | null;
+  change_reimburse_mode: string | null;
+  personal_upi: boolean | null;
+} {
+  const fields = sanitizeEntrySettlementFields(entry);
+  return {
+    change_given: fields.changeGiven ?? null,
+    change_given_mode: fields.changeGivenMode ?? null,
+    change_reimburse_mode: fields.changeReimburseMode ?? null,
+    personal_upi: fields.personalUpi ? true : null,
+  };
+}
+
+function stripEntryColumns(
+  row: Record<string, unknown>,
+  columns: string[]
+): Record<string, unknown> {
+  const next = { ...row };
+  for (const column of columns) delete next[column];
+  return next;
+}
+
+/**
+ * True only when the database error names one of the optional columns we sent.
+ * Checking the column name keeps an unrelated missing-column error from
+ * stripping fields that DO exist on the server.
+ */
+function isMissingNamedColumnError(
+  err: { code?: string | null; message?: string | null } | null | undefined,
+  columns: string[]
+): boolean {
+  if (!err) return false;
+  const msg = (err.message ?? "").toLowerCase();
+  return columns.some((column) => msg.includes(column.toLowerCase()));
+}
+
 function isMissingOrderIdColumnError(
   err: { code?: string | null; message?: string | null } | null | undefined
 ): boolean {
@@ -509,6 +556,15 @@ async function applySupabaseOperation(
           mode: op.entry.mode,
           udhari_payment_id: op.entry.udhariPaymentId ?? null,
           handled_by: op.entry.handledBy?.trim() || null,
+          ...sanitizeEntrySettlementDbFields({
+            type: op.entry.type,
+            mode: op.entry.mode === "upi" ? "upi" : "cash",
+            handledBy: op.entry.handledBy,
+            changeGiven: op.entry.changeGiven,
+            changeGivenMode: op.entry.changeGivenMode,
+            changeReimburseMode: op.entry.changeReimburseMode,
+            personalUpi: op.entry.personalUpi,
+          }),
           ...(incomingItems !== undefined
             ? { items: incomingItems.length > 0 ? incomingItems : null }
             : {}),
@@ -522,30 +578,46 @@ async function applySupabaseOperation(
         let { error } = await supabase
           .from("ledger_entries")
           .upsert(payload, { onConflict: "id" });
-        if (error && "items" in payload && isMissingColumnError(error, "items")) {
-          const withoutItems = { ...payload };
-          delete withoutItems.items;
-          payload = withoutItems;
+        if (error && "items" in payload && isMissingNamedColumnError(error, ["items"])) {
+          payload = stripEntryColumns(payload, ["items"]);
+          const retry = await supabase
+            .from("ledger_entries")
+            .upsert(payload, { onConflict: "id" });
+          error = retry.error;
+        }
+        if (
+          error &&
+          ("change_given" in payload ||
+            "change_given_mode" in payload ||
+            "change_reimburse_mode" in payload ||
+            "personal_upi" in payload) &&
+          isMissingNamedColumnError(error, [
+            "change_given",
+            "change_given_mode",
+            "change_reimburse_mode",
+            "personal_upi",
+          ])
+        ) {
+          payload = stripEntryColumns(payload, [
+            "change_given",
+            "change_given_mode",
+            "change_reimburse_mode",
+            "personal_upi",
+          ]);
+          const retry = await supabase
+            .from("ledger_entries")
+            .upsert(payload, { onConflict: "id" });
+          error = retry.error;
+        }
+        if (error && "handled_by" in payload && isMissingSchemaError(error)) {
+          payload = stripEntryColumns(payload, ["handled_by"]);
           const retry = await supabase
             .from("ledger_entries")
             .upsert(payload, { onConflict: "id" });
           error = retry.error;
         }
         if (error) {
-          if (isMissingSchemaError(error)) {
-            const legacyPayload = { ...payload };
-            delete legacyPayload.handled_by;
-            const { error: legacyErr } = await supabase
-              .from("ledger_entries")
-              .upsert(legacyPayload, { onConflict: "id" });
-            if (legacyErr) {
-              throw new Error(
-                `[supabase] upsert_entry failed: ${legacyErr.message}`
-              );
-            }
-          } else {
-            throw new Error(`[supabase] upsert_entry failed: ${error.message}`);
-          }
+          throw new Error(`[supabase] upsert_entry failed: ${error.message}`);
         }
       }
 
@@ -973,7 +1045,7 @@ async function applySupabaseOperation(
         op.linkedEntry.id
       );
       if (!existingEntry.exists || existingEntry.clientUpdatedAt <= op.clientTs) {
-        const linkedEntryPayload = {
+        let linkedEntryPayload: Record<string, unknown> = {
           id: op.linkedEntry.id,
           date: op.payment.date,
           type: op.linkedEntry.type,
@@ -983,32 +1055,65 @@ async function applySupabaseOperation(
           mode: op.linkedEntry.mode,
           udhari_payment_id: op.linkedEntry.udhariPaymentId ?? op.payment.id,
           handled_by: op.linkedEntry.handledBy?.trim() || null,
+          ...sanitizeEntrySettlementDbFields({
+            type: op.linkedEntry.type,
+            mode: op.linkedEntry.mode === "upi" ? "upi" : "cash",
+            handledBy: op.linkedEntry.handledBy,
+            changeGiven: op.linkedEntry.changeGiven,
+            changeGivenMode: op.linkedEntry.changeGivenMode,
+            changeReimburseMode: op.linkedEntry.changeReimburseMode,
+            personalUpi: op.linkedEntry.personalUpi,
+          }),
           created_at: op.linkedEntry.createdAt || serverNowIso,
           updated_at: serverNowIso,
           client_updated_at: op.clientTs,
           deleted_at: null,
           updated_by_device: deviceId,
         };
-        const { error: entryError } = await supabase
+        let { error: entryError } = await supabase
           .from("ledger_entries")
           .upsert(linkedEntryPayload, { onConflict: "id" });
+        if (
+          entryError &&
+          ("change_given" in linkedEntryPayload ||
+            "change_given_mode" in linkedEntryPayload ||
+            "change_reimburse_mode" in linkedEntryPayload ||
+            "personal_upi" in linkedEntryPayload) &&
+          isMissingNamedColumnError(entryError, [
+            "change_given",
+            "change_given_mode",
+            "change_reimburse_mode",
+            "personal_upi",
+          ])
+        ) {
+          linkedEntryPayload = stripEntryColumns(linkedEntryPayload, [
+            "change_given",
+            "change_given_mode",
+            "change_reimburse_mode",
+            "personal_upi",
+          ]);
+          const retry = await supabase
+            .from("ledger_entries")
+            .upsert(linkedEntryPayload, { onConflict: "id" });
+          entryError = retry.error;
+        }
+        if (
+          entryError &&
+          "handled_by" in linkedEntryPayload &&
+          isMissingSchemaError(entryError)
+        ) {
+          linkedEntryPayload = stripEntryColumns(linkedEntryPayload, [
+            "handled_by",
+          ]);
+          const retry = await supabase
+            .from("ledger_entries")
+            .upsert(linkedEntryPayload, { onConflict: "id" });
+          entryError = retry.error;
+        }
         if (entryError) {
-          if (isMissingSchemaError(entryError)) {
-            const legacyEntryPayload = { ...linkedEntryPayload };
-            delete (legacyEntryPayload as { handled_by?: string | null }).handled_by;
-            const { error: legacyEntryErr } = await supabase
-              .from("ledger_entries")
-              .upsert(legacyEntryPayload, { onConflict: "id" });
-            if (legacyEntryErr) {
-              throw new Error(
-                `[supabase] upsert_udhari_payment linked entry failed: ${legacyEntryErr.message}`
-              );
-            }
-          } else {
-            throw new Error(
-              `[supabase] upsert_udhari_payment linked entry failed: ${entryError.message}`
-            );
-          }
+          throw new Error(
+            `[supabase] upsert_udhari_payment linked entry failed: ${entryError.message}`
+          );
         }
       }
       return;
@@ -1546,6 +1651,15 @@ async function replaceStoreInSupabase(
       mode: e.mode,
       udhari_payment_id: e.udhariPaymentId ?? null,
       handled_by: e.handledBy?.trim() || null,
+      ...sanitizeEntrySettlementDbFields({
+        type: e.type,
+        mode: e.mode === "upi" ? "upi" : "cash",
+        handledBy: e.handledBy,
+        changeGiven: e.changeGiven,
+        changeGivenMode: e.changeGivenMode,
+        changeReimburseMode: e.changeReimburseMode,
+        personalUpi: e.personalUpi,
+      }),
       items:
         sanitizeSaleLineItemsForEntry(e.items, e.type, e.udhariPaymentId) ??
         null,
@@ -1559,37 +1673,59 @@ async function replaceStoreInSupabase(
     let { error } = await supabase
       .from("ledger_entries")
       .upsert(payloadRows, { onConflict: "id" });
-    if (error && isMissingColumnError(error, "items")) {
-      payloadRows = payloadRows.map((row) => {
-        const rest = { ...row };
-        delete rest.items;
-        return rest;
-      });
+    if (error && isMissingNamedColumnError(error, ["items"])) {
+      payloadRows = payloadRows.map((row) => stripEntryColumns(row, ["items"]));
+      const retry = await supabase
+        .from("ledger_entries")
+        .upsert(payloadRows, { onConflict: "id" });
+      error = retry.error;
+    }
+    if (
+      error &&
+      payloadRows.some(
+        (row) =>
+          "change_given" in row ||
+          "change_given_mode" in row ||
+          "change_reimburse_mode" in row ||
+          "personal_upi" in row
+      ) &&
+      isMissingNamedColumnError(error, [
+        "change_given",
+        "change_given_mode",
+        "change_reimburse_mode",
+        "personal_upi",
+      ])
+    ) {
+      payloadRows = payloadRows.map((row) =>
+        stripEntryColumns(row, [
+          "change_given",
+          "change_given_mode",
+          "change_reimburse_mode",
+          "personal_upi",
+        ])
+      );
+      const retry = await supabase
+        .from("ledger_entries")
+        .upsert(payloadRows, { onConflict: "id" });
+      error = retry.error;
+    }
+    if (
+      error &&
+      payloadRows.some((row) => "handled_by" in row) &&
+      isMissingSchemaError(error)
+    ) {
+      payloadRows = payloadRows.map((row) =>
+        stripEntryColumns(row, ["handled_by"])
+      );
       const retry = await supabase
         .from("ledger_entries")
         .upsert(payloadRows, { onConflict: "id" });
       error = retry.error;
     }
     if (error) {
-      if (isMissingSchemaError(error)) {
-        const legacyRows = payloadRows.map((row) => {
-          const rest = { ...row };
-          delete rest.handled_by;
-          return rest;
-        });
-        const { error: legacyErr } = await supabase
-          .from("ledger_entries")
-          .upsert(legacyRows, { onConflict: "id" });
-        if (legacyErr) {
-          throw new Error(
-            `[supabase] ledger_entries upsert failed: ${legacyErr.message}`
-          );
-        }
-      } else {
-        throw new Error(
-          `[supabase] ledger_entries upsert failed: ${error.message}`
-        );
-      }
+      throw new Error(
+        `[supabase] ledger_entries upsert failed: ${error.message}`
+      );
     }
   }
 

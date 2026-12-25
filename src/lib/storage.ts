@@ -18,7 +18,12 @@ import {
   sanitizeSaleLineItemsForEntry,
 } from "@/lib/party-rates";
 import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
-import { cloneDefaultProfiles, normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
+import {
+  cloneDefaultProfiles,
+  normalizeProfiles,
+  normalizePouchHandedOver,
+  sanitizeEntrySettlementFields,
+} from "@/lib/cash-profiles";
 
 export const STORAGE_KEY = "rojmel.ledger.v1";
 export const STORAGE_SYNC_KEY = "rojmel.ledger.sync.v1";
@@ -592,19 +597,32 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
       typeof e.udhariPaymentId === "string" && e.udhariPaymentId
         ? e.udhariPaymentId
         : undefined;
+    const mode = e.mode === "upi" ? "upi" : "cash";
+    const handledBy =
+      typeof e.handledBy === "string" && e.handledBy.trim()
+        ? e.handledBy.trim()
+        : undefined;
     const items = sanitizeSaleLineItemsForEntry(e.items, e.type, udhariPaymentId);
+    const settlementFields = sanitizeEntrySettlementFields({
+      type: e.type,
+      mode,
+      handledBy,
+      changeGiven: e.changeGiven,
+      changeGivenMode: e.changeGivenMode,
+      changeReimburseMode: e.changeReimburseMode,
+      personalUpi: e.personalUpi,
+    });
     result.push({
       id: e.id,
       type: e.type,
       party: typeof e.party === "string" ? e.party : "",
       ...(typeof e.note === "string" && e.note ? { note: e.note } : {}),
       amount: e.amount,
-      mode: e.mode === "upi" ? "upi" : "cash",
+      mode,
       ...(udhariPaymentId ? { udhariPaymentId } : {}),
       ...(items ? { items } : {}),
-      ...(typeof e.handledBy === "string" && e.handledBy.trim()
-        ? { handledBy: e.handledBy.trim() }
-        : {}),
+      ...(handledBy ? { handledBy } : {}),
+      ...settlementFields,
       createdAt:
         typeof e.createdAt === "string" && e.createdAt
           ? e.createdAt

@@ -1,5 +1,16 @@
 export type PaymentMode = "cash" | "upi";
 
+/**
+ * How a delivery person gets `changeGiven` back after paying a customer's
+ * change from their own pocket on a Cash income entry.
+ * - `"pouch"` (default): drop `amount + changeGiven` in the pouch, take
+ *   `changeGiven` cash back from the pouch (box net = +amount).
+ * - `"upi"`: drop the full `amount + changeGiven` in the pouch, get
+ *   `changeGiven` back via Business GPay/UPI (box net = +(amount + changeGiven),
+ *   UPI = −changeGiven).
+ */
+export type ChangeReimburseMode = "pouch" | "upi";
+
 export type EntryType = "income" | "expense";
 
 /** Wholesale (`Shop`) business accounts vs Direct (`Counter`) retail buyers. */
@@ -177,6 +188,28 @@ export interface LedgerEntry {
   items?: SaleLineItem[];
   /** Profile id of the person who handled this entry. */
   handledBy?: string;
+  /**
+   * Cash income only (`type === "income" && mode === "cash"`): change the
+   * delivery person gave back to the customer from their own pocket. Positive,
+   * finite, rounded to 2dp. `shopGave = amount + changeGiven`.
+   */
+  changeGiven?: number;
+  /**
+   * How the delivery person paid the change (`"cash" | "upi"`). Present only
+   * when `changeGiven > 0`.
+   */
+  changeGivenMode?: PaymentMode;
+  /**
+   * How the delivery person gets `changeGiven` back (`"pouch"` default, or
+   * `"upi"` via Business GPay/UPI). Present only when `changeGiven > 0`.
+   */
+  changeReimburseMode?: ChangeReimburseMode;
+  /**
+   * True only on a UPI expense (`type === "expense" && mode === "upi"`) with a
+   * non-empty `handledBy`: the delivery person paid a business UPI expense from
+   * their own personal UPI and needs `GPay back ₹X`.
+   */
+  personalUpi?: boolean;
   createdAt: string;
 }
 
@@ -232,6 +265,11 @@ export interface DaySummary {
   cashDepositedTarget: CashDepositedTarget;
   cashIncome: number;
   upiIncome: number;
+  /**
+   * Change on Cash income reimbursed via Business GPay/UPI
+   * (`getCashBoxChangeOffset`): stays in the cash box, reduces UPI net.
+   */
+  upiChangeReimbursed: number;
   totalIncome: number;
   cashExpenses: number;
   upiExpenses: number;
@@ -318,6 +356,7 @@ export interface MonthlyStatement {
   upiIncome: number;
   cashExpenses: number;
   upiExpenses: number;
+  totalUpiChangeReimbursed: number;
   cashNet: number;
   upiNet: number;
   openingCash: number;

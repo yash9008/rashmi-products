@@ -95,3 +95,68 @@ test("settled helper requires at least one person", () => {
     true
   );
 });
+
+test("personal UPI owed keeps a net-zero person unsettled until ticked", () => {
+  const withPersonalUpi: PouchHandoffPerson[] = [
+    { profileId: "yash", net: 0, personalUpiOut: 1320 },
+  ];
+  assert.equal(isPouchHandoffSettled(withPersonalUpi), false);
+  assert.equal(
+    isPouchHandoffSettled(withPersonalUpi, { yash: true }),
+    true
+  );
+  // Same person with zero personal UPI settled immediately.
+  assert.equal(
+    isPouchHandoffSettled([{ profileId: "yash", net: 0, personalUpiOut: 0 }]),
+    true
+  );
+});
+
+test("cash + personal UPI on the same person needs a tick even when net is zero or positive", () => {
+  const mixed: PouchHandoffPerson[] = [
+    { profileId: "yash", net: 500, personalUpiOut: 50 },
+  ];
+  assert.equal(isPouchHandoffSettled(mixed), false);
+  assert.equal(isPouchHandoffSettled(mixed, { yash: true }), true);
+
+  const netZeroWithPersonal = [
+    { profileId: "rashmi", net: 0, personalUpiOut: 250 },
+  ];
+  assert.equal(isPouchHandoffSettled(netZeroWithPersonal), false);
+});
+
+test("pouch-settled own change leaves net ₹900 and needs a tick before settling", () => {
+  const changePeople: PouchHandoffPerson[] = [
+    { profileId: "yash", net: 900, personalUpiOut: 0 },
+  ];
+  assert.equal(
+    shouldCollapsePouchHandoff({ isToday: false, people: changePeople }),
+    false
+  );
+  assert.equal(
+    shouldCollapsePouchHandoff({
+      isToday: false,
+      people: changePeople,
+      handedOver: { yash: true },
+    }),
+    true
+  );
+});
+
+test("past day with only personal UPI pending stays expanded until handed over", () => {
+  const people: PouchHandoffPerson[] = [
+    { profileId: "yash", net: 0, personalUpiOut: 1320 },
+  ];
+  assert.equal(
+    shouldCollapsePouchHandoff({ isToday: false, people }),
+    false
+  );
+  assert.equal(
+    shouldCollapsePouchHandoff({
+      isToday: false,
+      people,
+      handedOver: { yash: true },
+    }),
+    true
+  );
+});

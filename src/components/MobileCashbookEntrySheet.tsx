@@ -3,12 +3,14 @@
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import {
+  ArrowLeftRight,
   Check,
   ChevronDown,
   Minus,
   Plus,
   RotateCcw,
   StickyNote,
+  Wallet,
   X,
 } from "lucide-react";
 import { cn } from "cn";
@@ -38,6 +40,7 @@ import {
 import { partitionDailyProducts } from "@/lib/product-order";
 import { normalizeCustomerKey } from "@/lib/udhari";
 import type {
+  ChangeReimburseMode,
   CustomerChannel,
   DayRecord,
   EntryType,
@@ -74,6 +77,14 @@ interface MobileCashbookEntrySheetProps {
     channel?: CustomerChannel;
     /** Profile id, or `null` for an explicit Pouch / Unassigned entry. */
     handledBy?: string | null;
+    /** Cash income only: change given to the customer from own pocket. */
+    changeGiven?: number;
+    /** How the delivery person paid the change back: cash or UPI. */
+    changeGivenMode?: PaymentMode;
+    /** How the delivery person gets changeGiven back: pouch or GPay. */
+    changeReimburseMode?: ChangeReimburseMode;
+    /** True when the handler paid a UPI expense from personal UPI. */
+    personalUpi?: boolean;
     items?: SaleLineItem[];
   }) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
@@ -227,6 +238,14 @@ function MobileEntryForm({
   const [amountRaw, setAmountRaw] = React.useState("");
   const [overrideRaw, setOverrideRaw] = React.useState<string | null>(null);
   const [totalEditing, setTotalEditing] = React.useState(false);
+  const [changeOpen, setChangeOpen] = React.useState(false);
+  const [changeRaw, setChangeRaw] = React.useState("");
+  const [changeGivenMode, setChangeGivenMode] =
+    React.useState<PaymentMode>("upi");
+  const [changeReimburseMode, setChangeReimburseMode] =
+    React.useState<ChangeReimburseMode>("pouch");
+  // UPI expenses default OFF so a normal business expense stays clean.
+  const [personalUpiExpense, setPersonalUpiExpense] = React.useState(false);
 
   const partyInputRef = React.useRef<HTMLInputElement>(null);
   const amountInputRef = React.useRef<HTMLInputElement>(null);
@@ -351,6 +370,18 @@ function MobileEntryForm({
       ? resolveEntryTotal(itemsTotal, overrideRaw)
       : { total: manualAmount, isOverride: false };
   const total = totalResult.total;
+
+  const isCashIncome = isIncome && mode === "cash";
+  const parsedChange = parseNumericInput(changeRaw);
+  const changeValue =
+    isCashIncome && changeOpen && parsedChange !== null && parsedChange > 0
+      ? Math.round(parsedChange * 100) / 100
+      : undefined;
+  const hasProfileForPersonal = effectiveHandledBy !== null;
+  const billAmount = Math.round(Math.max(0, total) * 100) / 100;
+  const shopGave = Math.round((billAmount + (changeValue ?? 0)) * 100) / 100;
+  const canPersonalUpiExpense =
+    !isIncome && mode === "upi" && hasProfileForPersonal;
 
   const ensureDraft = (
     prev: Record<string, MobileItemDraft>,
@@ -524,11 +555,27 @@ function MobileEntryForm({
       mode,
       ...(isIncome ? { channel: effectiveChannel } : {}),
       handledBy: effectiveHandledBy,
+      ...(isCashIncome && changeValue !== undefined
+        ? {
+            changeGiven: changeValue,
+            changeGivenMode,
+            changeReimburseMode:
+              effectiveHandledBy !== null ? changeReimburseMode : "pouch",
+          }
+        : {}),
+      ...(canPersonalUpiExpense && personalUpiExpense
+        ? { personalUpi: true }
+        : {}),
       ...(isIncome && hasProducts && activeItems.length > 0
         ? { items: activeItems }
         : {}),
     });
     setHandledByOverride(undefined);
+    setChangeOpen(false);
+    setChangeRaw("");
+    setChangeGivenMode("upi");
+    setChangeReimburseMode("pouch");
+    setPersonalUpiExpense(false);
     onOpenChange(false);
   };
 
@@ -1097,6 +1144,40 @@ function MobileEntryForm({
                 className="h-11 rounded-xl bg-card text-base"
               />
             </div>
+            {mode === "upi" && hasProfileForPersonal && (
+              <button
+                type="button"
+                aria-pressed={personalUpiExpense}
+                onClick={() => setPersonalUpiExpense((prev) => !prev)}
+                className={cn(
+                  "mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[13px] font-medium transition-colors",
+                  personalUpiExpense
+                    ? "border-udhari/40 bg-udhari-soft text-udhari"
+                    : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                )}
+              >
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Wallet
+                    className="size-4 shrink-0"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    Paid from own UPI (reimburse)
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                    personalUpiExpense
+                      ? "border-udhari/40 bg-card"
+                      : "border-border bg-card text-muted-foreground"
+                  )}
+                >
+                  {personalUpiExpense ? "ON" : "OFF"}
+                </span>
+              </button>
+            )}
           </>
         )}
       </div>
@@ -1168,6 +1249,112 @@ function MobileEntryForm({
                 aria-label="Income entry note"
                 className="mt-2 h-11 rounded-xl bg-card text-base"
               />
+            )}
+            {isCashIncome && (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  aria-pressed={changeOpen}
+                  onClick={() =>
+                    setChangeOpen((prev) => {
+                      if (prev) setChangeRaw("");
+                      return !prev;
+                    })
+                  }
+                  className={cn(
+                    "inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[13px] font-medium transition-colors",
+                    changeOpen
+                      ? "border-primary bg-primary-soft text-primary"
+                      : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                  )}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <ArrowLeftRight
+                      className="size-3.5 shrink-0"
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {changeOpen ? "Change given" : "+ Change given"}
+                    </span>
+                  </span>
+                  {changeValue !== undefined && (
+                    <span className="num-tabular text-[12px] font-semibold">
+                      {formatINR(changeValue)}
+                    </span>
+                  )}
+                </button>
+                {changeOpen && (
+                  <div className="mt-1.5 flex flex-col gap-2 rounded-xl border border-border bg-surface-warm/70 p-2.5">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                        Change given from own pocket (₹)
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        value={changeRaw}
+                        onChange={(e) => setChangeRaw(e.target.value)}
+                        placeholder="0"
+                        aria-label="Change given from own pocket in rupees"
+                        className="num-tabular h-11 w-full rounded-lg border border-input bg-card px-3 text-right text-base font-medium text-foreground outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+                      />
+                    </label>
+                    {changeValue !== undefined && (
+                      <>
+                        <span className="num-tabular text-[12px] leading-tight font-medium text-foreground">
+                          Shop gave {formatINR(shopGave)} (Bill{" "}
+                          {formatINR(billAmount)} + Change{" "}
+                          {formatINR(changeValue)})
+                        </span>
+                        <div className="flex flex-col gap-1">
+                          <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                            Paid change by
+                          </span>
+                          <SheetSegmented
+                            value={changeGivenMode}
+                            onChange={setChangeGivenMode}
+                            ariaLabel="Paid change by"
+                            options={[
+                              { value: "cash", label: "Cash" },
+                              { value: "upi", label: "UPI" },
+                            ]}
+                          />
+                        </div>
+                        {hasProfileForPersonal ? (
+                          <div className="flex flex-col gap-1">
+                            <span className="num-tabular text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                              Get {formatINR(changeValue)} back
+                            </span>
+                            <SheetSegmented
+                              value={changeReimburseMode}
+                              onChange={setChangeReimburseMode}
+                              ariaLabel="Reimbursement mode"
+                              options={[
+                                { value: "pouch", label: "From pouch" },
+                                { value: "upi", label: "Via GPay" },
+                              ]}
+                            />
+                            <span className="num-tabular text-[11px] leading-tight text-muted-foreground">
+                              {changeReimburseMode === "pouch"
+                                ? `Drop ${formatINR(shopGave)}, take ${formatINR(changeValue)} back (Pouch +${formatINR(billAmount)})`
+                                : `Drop full ${formatINR(shopGave)} in pouch, GPay back ${formatINR(changeValue)}`}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="num-tabular text-[11px] leading-tight text-muted-foreground">
+                            {changeGivenMode === "upi"
+                              ? `Business UPI sent ${formatINR(changeValue)}: Pouch +${formatINR(shopGave)} · UPI −${formatINR(changeValue)} (no one to reimburse)`
+                              : `Cash change came from the box: Pouch +${formatINR(billAmount)} (no one to reimburse)`}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             <div className="mt-2">
               <ByProfilePill

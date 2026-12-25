@@ -5,11 +5,16 @@ import {
   computePouchHandoff,
   createProfile,
   DEFAULT_CASH_PROFILES,
+  getCashBoxChangeOffset,
   getUnassignedHandledByCopy,
+  isPersonalUpiEligible,
   isValidProfiles,
+  normalizeChangeGiven,
   normalizePouchHandedOver,
   normalizeProfiles,
+  resolveChangeReimburseMode,
   resolveEffectiveHandledBy,
+  sanitizeEntrySettlementFields,
 } from "@/lib/cash-profiles";
 import { createEmptyStore, normalizeStore } from "@/lib/storage";
 import { dbToDayRow } from "@/lib/server/supabase";
@@ -637,7 +642,12 @@ test("adversarial: ₹6,000 direct-from-pouch expense hits box cash but not pock
       name: "Yash",
       cashIn: 2000,
       cashOut: 0,
+      ownChangeTotal: 0,
+      ownChangeCash: 0,
+      ownChangeUpi: 0,
+      ownChangePouch: 0,
       net: 2000,
+      personalUpiOut: 0,
     },
   ]);
 });
@@ -675,7 +685,12 @@ test("adversarial: mixed pocket + pouch cash entries reconcile separately", () =
       name: "Yash",
       cashIn: 2000,
       cashOut: 500,
+      ownChangeTotal: 0,
+      ownChangeCash: 0,
+      ownChangeUpi: 0,
+      ownChangePouch: 0,
       net: 1500,
+      personalUpiOut: 0,
     },
   ]);
 });
@@ -799,5 +814,449 @@ test("handledBy + pouchHandedOver never change closingCash or MonthlyStatement",
       ?.total,
     baseStatement.incomeByParty.find((row) => row.name === "Anand Sweets")
       ?.total
+  );
+});
+
+/* ---------------- Delivery Person Settlement Model handoff --------------- */
+
+test("adversarial: ₹900 bill + ₹100 own change (Cash & UPI) → From pouch hands over ₹900 net, drop ₹1,000 take ₹100 back", () => {
+  const profiles = normalizeProfiles(undefined);
+  const entries: LedgerEntry[] = [
+    makeEntry("suruchi", "income", 900, {
+      party: "Suruchi Sweets",
+      handledBy: "yash",
+      mode: "cash",
+      changeGiven: 100,
+      changeGivenMode: "cash",
+      changeReimburseMode: "pouch",
+    }),
+  ];
+  const handoff = computePouchHandoff(entries, profiles);
+  assert.deepEqual(handoff, [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 1000,
+      cashOut: 0,
+      ownChangeTotal: 100,
+      ownChangeCash: 100,
+      ownChangeUpi: 0,
+      ownChangePouch: 100,
+      net: 900,
+      personalUpiOut: 0,
+    },
+  ]);
+});
+
+test("adversarial: ₹900 bill + ₹100 own change (UPI & Cash) → Via GPay hands over full ₹1,000 and is owed ₹100 GPay back", () => {
+  const profiles = normalizeProfiles(undefined);
+  const entries: LedgerEntry[] = [
+    makeEntry("suruchi", "income", 900, {
+      party: "Suruchi Sweets",
+      handledBy: "yash",
+      mode: "cash",
+      changeGiven: 100,
+      changeGivenMode: "upi",
+      changeReimburseMode: "upi",
+    }),
+  ];
+  const handoff = computePouchHandoff(entries, profiles);
+  assert.deepEqual(handoff, [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 1000,
+      cashOut: 0,
+      ownChangeTotal: 100,
+      ownChangeCash: 0,
+      ownChangeUpi: 100,
+      ownChangePouch: 0,
+      net: 1000,
+      personalUpiOut: 100,
+    },
+  ]);
+});
+
+test("adversarial: mixed day combines pouch change, GPay change, cash expense and personal UPI expense", () => {
+  const profiles = normalizeProfiles(undefined);
+  const entries: LedgerEntry[] = [
+    makeEntry("pouch-change", "income", 900, {
+      handledBy: "yash",
+      mode: "cash",
+      changeGiven: 100,
+      changeGivenMode: "cash",
+      changeReimburseMode: "pouch",
+    }),
+    makeEntry("gpay-change", "income", 500, {
+      handledBy: "yash",
+      mode: "cash",
+      changeGiven: 50,
+      changeGivenMode: "upi",
+      changeReimburseMode: "upi",
+    }),
+    makeEntry("cash-out", "expense", 200, {
+      handledBy: "yash",
+      mode: "cash",
+    }),
+    makeEntry("personal-upi", "expense", 1320, {
+      handledBy: "yash",
+      mode: "upi",
+      personalUpi: true,
+    }),
+  ];
+  const handoff = computePouchHandoff(entries, profiles);
+  assert.deepEqual(handoff, [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 1550,
+      cashOut: 200,
+      ownChangeTotal: 150,
+      ownChangeCash: 100,
+      ownChangeUpi: 50,
+      ownChangePouch: 100,
+      net: 1250,
+      personalUpiOut: 1370,
+    },
+  ]);
+});
+
+test("adversarial: Oil ₹1,320 UPI expense — Mom's money is not in handoff; Yash's personal UPI is owed back", () => {
+  const profiles = normalizeProfiles(undefined);
+  const momsExpense = makeEntry("oil-mom", "expense", 1320, {
+    party: "Oil",
+    handledBy: "rashmi",
+    mode: "upi",
+  });
+  assert.deepEqual(
+    computePouchHandoff([momsExpense], profiles),
+    [],
+    "business UPI expense without personalUpi never enters pouch handoff"
+  );
+
+  const momsExplicitFalse = makeEntry("oil-mom-explicit", "expense", 1320, {
+    party: "Oil",
+    handledBy: "rashmi",
+    mode: "upi",
+    personalUpi: false,
+  });
+  assert.deepEqual(computePouchHandoff([momsExplicitFalse], profiles), []);
+
+  const yashPersonal = makeEntry("oil-yash", "expense", 1320, {
+    party: "Oil",
+    handledBy: "yash",
+    mode: "upi",
+    personalUpi: true,
+  });
+  assert.deepEqual(computePouchHandoff([yashPersonal], profiles), [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 0,
+      cashOut: 0,
+      ownChangeTotal: 0,
+      ownChangeCash: 0,
+      ownChangeUpi: 0,
+      ownChangePouch: 0,
+      net: 0,
+      personalUpiOut: 1320,
+    },
+  ]);
+
+  // Combined day: physical cash to pouch and GPay reimbursement stay separate.
+  const combined = computePouchHandoff(
+    [
+      makeEntry("suruchi", "income", 450, {
+        handledBy: "yash",
+        mode: "cash",
+        changeGiven: 50,
+        changeGivenMode: "upi",
+        changeReimburseMode: "upi",
+      }),
+      yashPersonal,
+    ],
+    profiles
+  );
+  assert.deepEqual(combined, [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 500,
+      cashOut: 0,
+      ownChangeTotal: 50,
+      ownChangeCash: 0,
+      ownChangeUpi: 50,
+      ownChangePouch: 0,
+      net: 500,
+      personalUpiOut: 1370,
+    },
+  ]);
+});
+
+test("adversarial: personalUpi on Pouch / Unassigned or non-eligible entries never earns reimbursement", () => {
+  const profiles = normalizeProfiles(undefined);
+  const entries: LedgerEntry[] = [
+    makeEntry("pouch-personal", "expense", 500, {
+      mode: "upi",
+      personalUpi: true,
+    }),
+    makeEntry("pouch-cash-change", "income", 450, {
+      mode: "cash",
+      changeGiven: 50,
+      changeGivenMode: "cash",
+      changeReimburseMode: "pouch",
+      personalUpi: true,
+    }),
+    makeEntry("upi-income-personal", "income", 900, {
+      handledBy: "yash",
+      mode: "upi",
+      personalUpi: true,
+    }),
+    makeEntry("cash-income-no-change", "income", 300, {
+      handledBy: "yash",
+      mode: "cash",
+      personalUpi: true,
+    }),
+  ];
+  // The plain cash income still appears as physical cash, but earns zero
+  // GPay reimbursement; the Pouch change never creates a personal bucket.
+  assert.deepEqual(computePouchHandoff(entries, profiles), [
+    {
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 300,
+      cashOut: 0,
+      ownChangeTotal: 0,
+      ownChangeCash: 0,
+      ownChangeUpi: 0,
+      ownChangePouch: 0,
+      net: 300,
+      personalUpiOut: 0,
+    },
+  ]);
+});
+
+test("Pouch special case: changeGiven with handledBy null forces cash→pouch and UPI→upi offset", () => {
+  const cashPouch = sanitizeEntrySettlementFields({
+    type: "income",
+    mode: "cash",
+    handledBy: null,
+    changeGiven: 100,
+    changeGivenMode: "cash",
+    changeReimburseMode: "upi",
+  });
+  assert.deepEqual(cashPouch, {
+    changeGiven: 100,
+    changeGivenMode: "cash",
+    changeReimburseMode: "pouch",
+  });
+  assert.equal(getCashBoxChangeOffset({ type: "income", mode: "cash", ...cashPouch }), 0);
+
+  const upiPouch = sanitizeEntrySettlementFields({
+    type: "income",
+    mode: "cash",
+    handledBy: null,
+    changeGiven: 100,
+    changeGivenMode: "upi",
+  });
+  assert.deepEqual(upiPouch, {
+    changeGiven: 100,
+    changeGivenMode: "upi",
+    changeReimburseMode: "upi",
+  });
+  assert.equal(getCashBoxChangeOffset({ type: "income", mode: "cash", ...upiPouch }), 100);
+});
+
+test("getCashBoxChangeOffset returns changeGiven only for cash income reimbursed via UPI", () => {
+  assert.equal(
+    getCashBoxChangeOffset({
+      type: "income",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 100,
+      changeReimburseMode: "pouch",
+    }),
+    0
+  );
+  assert.equal(
+    getCashBoxChangeOffset({
+      type: "income",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 100,
+      changeReimburseMode: "upi",
+    }),
+    100
+  );
+  assert.equal(
+    getCashBoxChangeOffset({
+      type: "income",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 100,
+    }),
+    0,
+    "defaults to pouch"
+  );
+  assert.equal(
+    getCashBoxChangeOffset({
+      type: "income",
+      mode: "cash",
+      changeGiven: 100,
+      changeReimburseMode: "upi",
+    }),
+    100,
+    "Pouch defaults changeGivenMode to upi → business UPI offset"
+  );
+  assert.equal(
+    getCashBoxChangeOffset({
+      type: "expense",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 100,
+      changeReimburseMode: "upi",
+    }),
+    0
+  );
+  assert.equal(
+    getCashBoxChangeOffset({
+      type: "income",
+      mode: "upi",
+      handledBy: "yash",
+      changeGiven: 100,
+      changeReimburseMode: "upi",
+    }),
+    0
+  );
+  assert.equal(
+    resolveChangeReimburseMode({
+      type: "income",
+      mode: "cash",
+      changeGiven: 100,
+      changeGivenMode: "cash",
+    }),
+    "pouch"
+  );
+  assert.equal(
+    resolveChangeReimburseMode({
+      type: "income",
+      mode: "cash",
+      changeGiven: 100,
+      changeGivenMode: "upi",
+    }),
+    "upi"
+  );
+});
+
+test("sanitize helpers: rounding and eligible combinations", () => {
+  assert.equal(normalizeChangeGiven(50), 50);
+  assert.equal(normalizeChangeGiven(12.345), 12.35);
+  assert.equal(normalizeChangeGiven(0.004), undefined);
+  assert.equal(normalizeChangeGiven(0), undefined);
+  assert.equal(normalizeChangeGiven(-50), undefined);
+  assert.equal(normalizeChangeGiven(Number.NaN), undefined);
+  assert.equal(normalizeChangeGiven(Number.POSITIVE_INFINITY), undefined);
+  assert.equal(normalizeChangeGiven("50"), undefined);
+
+  assert.equal(
+    isPersonalUpiEligible({
+      type: "expense",
+      mode: "upi",
+      handledBy: "yash",
+    }),
+    true
+  );
+  assert.equal(
+    isPersonalUpiEligible({
+      type: "income",
+      mode: "cash",
+      handledBy: "yash",
+    }),
+    false
+  );
+  assert.equal(
+    isPersonalUpiEligible({
+      type: "expense",
+      mode: "upi",
+      handledBy: "  ",
+    }),
+    false
+  );
+
+  assert.deepEqual(
+    sanitizeEntrySettlementFields({
+      type: "income",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 100,
+      changeGivenMode: "cash",
+      changeReimburseMode: "pouch",
+      personalUpi: true,
+    }),
+    {
+      changeGiven: 100,
+      changeGivenMode: "cash",
+      changeReimburseMode: "pouch",
+    },
+    "personalUpi is stripped from cash income (reimbursement lives on changeReimburseMode)"
+  );
+  assert.deepEqual(
+    sanitizeEntrySettlementFields({
+      type: "income",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 100,
+      changeGivenMode: "upi",
+      changeReimburseMode: "upi",
+    }),
+    {
+      changeGiven: 100,
+      changeGivenMode: "upi",
+      changeReimburseMode: "upi",
+    }
+  );
+  assert.deepEqual(
+    sanitizeEntrySettlementFields({
+      type: "income",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 100,
+    }),
+    {
+      changeGiven: 100,
+      changeGivenMode: "upi",
+      changeReimburseMode: "pouch",
+    },
+    "defaults: changeGivenMode upi, changeReimburseMode pouch"
+  );
+  assert.deepEqual(
+    sanitizeEntrySettlementFields({
+      type: "expense",
+      mode: "cash",
+      handledBy: "yash",
+      changeGiven: 50,
+      personalUpi: true,
+    }),
+    {}
+  );
+  assert.deepEqual(
+    sanitizeEntrySettlementFields({
+      type: "expense",
+      mode: "upi",
+      handledBy: "yash",
+      changeGiven: 50,
+      personalUpi: true,
+    }),
+    { personalUpi: true }
+  );
+  assert.deepEqual(
+    sanitizeEntrySettlementFields({
+      type: "income",
+      mode: "upi",
+      handledBy: "yash",
+      changeGiven: 50,
+      personalUpi: true,
+    }),
+    {}
   );
 });

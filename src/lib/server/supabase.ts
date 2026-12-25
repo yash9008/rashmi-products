@@ -7,7 +7,7 @@ import {
   type PouchShortfallSource,
   type ProductUnit,
 } from "@/types/ledger";
-import { normalizePouchHandedOver } from "@/lib/cash-profiles";
+import { normalizePouchHandedOver, sanitizeEntrySettlementFields } from "@/lib/cash-profiles";
 import {
   normalizeSaleLineItems,
   sanitizeSaleLineItemsForEntry,
@@ -80,6 +80,10 @@ export interface DbLedgerEntry {
   udhari_payment_id: string | null;
   items?: unknown;
   handled_by?: string | null;
+  change_given?: number | string | null;
+  change_given_mode?: string | null;
+  change_reimburse_mode?: string | null;
+  personal_upi?: boolean | null;
   created_at: string;
   updated_at: string;
   client_updated_at: number | string;
@@ -225,11 +229,30 @@ export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
   const type = row.type === "expense" ? "expense" : "income";
   const udhariPaymentId = toOptionalString(row.udhari_payment_id);
   const handledBy = toOptionalString(row.handled_by);
+  const mode: "cash" | "upi" = row.mode === "upi" ? "upi" : "cash";
   const items = sanitizeSaleLineItemsForEntry(
     row.items,
     type,
     udhariPaymentId
   );
+  const changeGivenMode: "cash" | "upi" | undefined =
+    row.change_given_mode === "cash" || row.change_given_mode === "upi"
+      ? row.change_given_mode
+      : undefined;
+  const changeReimburseMode: "pouch" | "upi" | undefined =
+    row.change_reimburse_mode === "pouch" ||
+    row.change_reimburse_mode === "upi"
+      ? row.change_reimburse_mode
+      : undefined;
+  const settlementFields = sanitizeEntrySettlementFields({
+    type,
+    mode,
+    handledBy,
+    changeGiven: toOptionalNumber(row.change_given),
+    changeGivenMode,
+    changeReimburseMode,
+    personalUpi: row.personal_upi === true,
+  });
   return {
     id: row.id,
     date: row.date,
@@ -237,10 +260,11 @@ export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
     party: row.party ?? "",
     ...(note !== undefined ? { note } : {}),
     amount: toFiniteNumber(row.amount, 0),
-    mode: row.mode === "upi" ? "upi" : "cash",
+    mode,
     ...(udhariPaymentId !== undefined ? { udhariPaymentId } : {}),
     ...(items !== undefined ? { items } : {}),
     ...(handledBy !== undefined ? { handledBy } : {}),
+    ...settlementFields,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),

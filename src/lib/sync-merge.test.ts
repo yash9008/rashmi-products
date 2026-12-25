@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createEmptyStore, normalizeStore } from "@/lib/storage";
+import { dbToEntryRow } from "@/lib/server/supabase";
 import {
   applySyncOperationToStore,
   coalesceOutbox,
@@ -8,6 +9,7 @@ import {
   storeToSyncRows,
 } from "@/lib/sync-merge";
 import type {
+  LedgerEntry,
   LedgerStore,
   PreOrder,
   SaleLineItem,
@@ -1036,4 +1038,403 @@ test("pre-orders sync 4: coalesceOutbox merges consecutive upserts and delete to
   });
   assert.equal(outbox.length, 1);
   assert.equal(outbox[0].kind, "delete_pre_order");
+});
+
+/* ---------------- Delivery Person Settlement Model sync ------------------ */
+
+function makeSettlementEntry(extra: Partial<LedgerEntry> = {}): LedgerEntry {
+  return {
+    id: "suruchi-1",
+    type: "income",
+    party: "Suruchi Sweets",
+    amount: 900,
+    mode: "cash",
+    handledBy: "yash",
+    changeGiven: 100,
+    changeGivenMode: "cash",
+    changeReimburseMode: "pouch",
+    createdAt: "2026-12-13T10:00:00.000Z",
+    ...extra,
+  };
+}
+
+test("Settlement sync 1: change given fields + personalUpi survive full sync round-trip", () => {
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    days: {
+      "2026-12-13": {
+        date: "2026-12-13",
+        entries: [
+          makeSettlementEntry(),
+          {
+            id: "oil-1",
+            type: "expense",
+            party: "Oil",
+            amount: 1320,
+            mode: "upi",
+            handledBy: "yash",
+            personalUpi: true,
+            createdAt: "2026-12-13T11:00:00.000Z",
+          },
+        ],
+        openingCashOverride: null,
+        cashAdded: 0,
+        cashDeposited: 0,
+        actualCashCount: null,
+      },
+    },
+  };
+  const rows = storeToSyncRows(store);
+  const incomeRow = rows.ledgerEntries.find((row) => row.id === "suruchi-1")!;
+  assert.equal(incomeRow.changeGiven, 100);
+  assert.equal(incomeRow.changeGivenMode, "cash");
+  assert.equal(incomeRow.changeReimburseMode, "pouch");
+  assert.equal("personalUpi" in incomeRow, false);
+
+  const expenseRow = rows.ledgerEntries.find((row) => row.id === "oil-1")!;
+  assert.equal(expenseRow.personalUpi, true);
+  assert.equal("changeGiven" in expenseRow, false);
+
+  const remote = mergeSyncPullIntoStore(
+    null,
+    {
+      backend: "local",
+      mode: "full",
+      cursor: "2026-12-13T10:00:00.000Z",
+      changes: {
+        ledgerEntries: rows.ledgerEntries,
+        dayReconciliations: rows.dayReconciliations,
+        products: rows.products,
+        udhariOrders: rows.udhariOrders,
+        udhariPayments: rows.udhariPayments,
+        settings: rows.settings,
+      },
+    },
+    []
+  );
+  const mergedEntries = remote.days["2026-12-13"].entries;
+  const mergedIncome = mergedEntries.find((entry) => entry.id === "suruchi-1")!;
+  assert.equal(mergedIncome.changeGiven, 100);
+  assert.equal(mergedIncome.changeGivenMode, "cash");
+  assert.equal(mergedIncome.changeReimburseMode, "pouch");
+  assert.equal(mergedIncome.handledBy, "yash");
+
+  const mergedExpense = mergedEntries.find((entry) => entry.id === "oil-1")!;
+  assert.equal(mergedExpense.personalUpi, true);
+});
+
+test("Settlement sync 2: editing to clear change + personalUpi removes them through sync (no resurrection)", () => {
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    days: {
+      "2026-12-13": {
+        date: "2026-12-13",
+        entries: [
+          makeSettlementEntry({ changeReimburseMode: "upi" }),
+          {
+            id: "oil-1",
+            type: "expense",
+            party: "Oil",
+            amount: 1320,
+            mode: "upi",
+            handledBy: "yash",
+            personalUpi: true,
+            createdAt: "2026-12-13T11:00:00.000Z",
+          },
+        ],
+        openingCashOverride: null,
+        cashAdded: 0,
+        cashDeposited: 0,
+        actualCashCount: null,
+      },
+    },
+  };
+
+  // Income entry after clearing change; expense after turning personal UPI off.
+  const clearedIncome: LedgerEntry = {
+    id: "suruchi-1",
+    type: "income",
+    party: "Suruchi Sweets",
+    amount: 900,
+    mode: "cash",
+    handledBy: "yash",
+    createdAt: "2026-12-13T10:00:00.000Z",
+  };
+  const clearedExpense: LedgerEntry = {
+    id: "oil-1",
+    type: "expense",
+    party: "Oil",
+    amount: 1320,
+    mode: "upi",
+    handledBy: "yash",
+    createdAt: "2026-12-13T11:00:00.000Z",
+  };
+  const afterIncome = applySyncOperationToStore(store, {
+    kind: "upsert_entry",
+    opId: "op-clear-inc",
+    clientTs: 5000,
+    date: "2026-12-13",
+    entry: clearedIncome,
+  });
+  const updated = applySyncOperationToStore(afterIncome, {
+    kind: "upsert_entry",
+    opId: "op-clear-exp",
+    clientTs: 5100,
+    date: "2026-12-13",
+    entry: clearedExpense,
+  });
+
+  const storedIncome = updated.days["2026-12-13"].entries.find(
+    (entry) => entry.id === "suruchi-1"
+  )!;
+  assert.equal("changeGiven" in storedIncome, false);
+  assert.equal("changeGivenMode" in storedIncome, false);
+  assert.equal("changeReimburseMode" in storedIncome, false);
+  assert.equal("personalUpi" in storedIncome, false);
+  assert.equal(storedIncome.handledBy, "yash");
+
+  const storedExpense = updated.days["2026-12-13"].entries.find(
+    (entry) => entry.id === "oil-1"
+  )!;
+  assert.equal("personalUpi" in storedExpense, false);
+
+  const rows = storeToSyncRows(updated);
+  const incomeRow = rows.ledgerEntries.find((row) => row.id === "suruchi-1")!;
+  assert.equal("changeGiven" in incomeRow, false);
+  assert.equal("changeGivenMode" in incomeRow, false);
+  assert.equal("changeReimburseMode" in incomeRow, false);
+  const expenseRow = rows.ledgerEntries.find((row) => row.id === "oil-1")!;
+  assert.equal("personalUpi" in expenseRow, false);
+
+  const remote = mergeSyncPullIntoStore(
+    null,
+    {
+      backend: "local",
+      mode: "full",
+      cursor: "2026-12-13T10:00:00.000Z",
+      changes: {
+        ledgerEntries: rows.ledgerEntries,
+        dayReconciliations: rows.dayReconciliations,
+        products: rows.products,
+        udhariOrders: rows.udhariOrders,
+        udhariPayments: rows.udhariPayments,
+        settings: rows.settings,
+      },
+    },
+    []
+  );
+  const roundTrippedIncome = remote.days["2026-12-13"].entries.find(
+    (entry) => entry.id === "suruchi-1"
+  )!;
+  assert.equal("changeGiven" in roundTrippedIncome, false);
+  assert.equal("changeGivenMode" in roundTrippedIncome, false);
+  assert.equal("changeReimburseMode" in roundTrippedIncome, false);
+  const roundTrippedExpense = remote.days["2026-12-13"].entries.find(
+    (entry) => entry.id === "oil-1"
+  )!;
+  assert.equal("personalUpi" in roundTrippedExpense, false);
+});
+
+test("Settlement sync 3: legacy rows without the new fields merge cleanly and invalid values are stripped", () => {
+  const legacyRow = {
+    id: "legacy-1",
+    date: "2026-12-13",
+    type: "income" as const,
+    party: "Anand Sweets",
+    amount: 500,
+    mode: "cash" as const,
+    handledBy: "rashmi",
+    createdAt: "2026-12-13T09:00:00.000Z",
+    updatedAt: "2026-12-13T09:00:00.000Z",
+    clientUpdatedAt: 1000,
+    deletedAt: null,
+  };
+  const legacyStore = mergeSyncPullIntoStore(
+    null,
+    {
+      backend: "local",
+      mode: "full",
+      cursor: "2026-12-13T10:00:00.000Z",
+      changes: {
+        ledgerEntries: [legacyRow],
+        dayReconciliations: [],
+        products: [],
+        udhariOrders: [],
+        udhariPayments: [],
+        settings: null,
+      },
+    },
+    []
+  );
+  const legacyEntry = legacyStore.days["2026-12-13"].entries[0];
+  assert.equal("changeGiven" in legacyEntry, false);
+  assert.equal("changeGivenMode" in legacyEntry, false);
+  assert.equal("changeReimburseMode" in legacyEntry, false);
+  assert.equal("personalUpi" in legacyEntry, false);
+  assert.equal(legacyEntry.handledBy, "rashmi");
+
+  // Invalid incoming values are stripped on upsert.
+  const sanitized = applySyncOperationToStore(createEmptyStore(), {
+    kind: "upsert_entry",
+    opId: "op-invalid",
+    clientTs: 2000,
+    date: "2026-12-13",
+    entry: makeSettlementEntry({
+      id: "bad-upi-income",
+      mode: "upi",
+      changeGiven: 50,
+      personalUpi: true,
+    }),
+  });
+  const badStored = sanitized.days["2026-12-13"].entries[0];
+  assert.equal("changeGiven" in badStored, false);
+  assert.equal("changeGivenMode" in badStored, false);
+  assert.equal("changeReimburseMode" in badStored, false);
+  assert.equal("personalUpi" in badStored, false);
+
+  const pouchBad = applySyncOperationToStore(createEmptyStore(), {
+    kind: "upsert_entry",
+    opId: "op-invalid-pouch",
+    clientTs: 3000,
+    date: "2026-12-13",
+    entry: {
+      id: "bad-pouch",
+      type: "expense",
+      party: "Oil",
+      amount: 1320,
+      mode: "upi",
+      personalUpi: true,
+      createdAt: "2026-12-13T10:00:00.000Z",
+    },
+  });
+  const pouchStored = pouchBad.days["2026-12-13"].entries[0];
+  assert.equal("personalUpi" in pouchStored, false);
+
+  const negative = applySyncOperationToStore(createEmptyStore(), {
+    kind: "upsert_entry",
+    opId: "op-invalid-neg",
+    clientTs: 3100,
+    date: "2026-12-13",
+    entry: makeSettlementEntry({
+      id: "bad-neg",
+      changeGiven: -50,
+      changeGivenMode: "cash",
+      changeReimburseMode: "upi",
+    }),
+  });
+  const negativeStored = negative.days["2026-12-13"].entries[0];
+  assert.equal("changeGiven" in negativeStored, false);
+  assert.equal("changeGivenMode" in negativeStored, false);
+  assert.equal("changeReimburseMode" in negativeStored, false);
+});
+
+test("Settlement sync 4: Supabase row mapping carries the fields, applies Pouch rules and strips invalid combinations", () => {
+  const baseRow = {
+    id: "e1",
+    date: "2026-12-13",
+    type: "income" as const,
+    party: "Suruchi Sweets",
+    note: null,
+    amount: "900.00",
+    mode: "cash" as const,
+    udhari_payment_id: null,
+    handled_by: "yash",
+    created_at: "2026-12-13T10:00:00.000Z",
+    updated_at: "2026-12-13T10:00:00.000Z",
+    client_updated_at: 1000,
+    deleted_at: null,
+  };
+  const mapped = dbToEntryRow({
+    ...baseRow,
+    change_given: "100.00",
+    change_given_mode: "cash",
+    change_reimburse_mode: "pouch",
+    personal_upi: true,
+  });
+  assert.equal(mapped.changeGiven, 100);
+  assert.equal(mapped.changeGivenMode, "cash");
+  assert.equal(mapped.changeReimburseMode, "pouch");
+  assert.equal("personalUpi" in mapped, false);
+
+  const gpayMapped = dbToEntryRow({
+    ...baseRow,
+    id: "e1b",
+    change_given: "100.00",
+    change_given_mode: "upi",
+    change_reimburse_mode: "upi",
+  });
+  assert.equal(gpayMapped.changeReimburseMode, "upi");
+
+  const personalExpense = dbToEntryRow({
+    ...baseRow,
+    id: "e2",
+    type: "expense",
+    party: "Oil",
+    amount: "1320.00",
+    mode: "upi",
+    change_given: null,
+    change_given_mode: null,
+    change_reimburse_mode: null,
+    personal_upi: true,
+  });
+  assert.equal(personalExpense.personalUpi, true);
+  assert.equal("changeGiven" in personalExpense, false);
+
+  const pouchUpi = dbToEntryRow({
+    ...baseRow,
+    id: "e3",
+    handled_by: "",
+    change_given: 50,
+    change_given_mode: "upi",
+    personal_upi: true,
+  });
+  assert.equal(pouchUpi.changeGiven, 50);
+  assert.equal(pouchUpi.changeGivenMode, "upi");
+  assert.equal(
+    pouchUpi.changeReimburseMode,
+    "upi",
+    "Pouch + UPI change is reimbursed via business UPI"
+  );
+  assert.equal("personalUpi" in pouchUpi, false);
+  assert.equal("handledBy" in pouchUpi, false);
+
+  const pouchCash = dbToEntryRow({
+    ...baseRow,
+    id: "e3b",
+    handled_by: null,
+    change_given: 50,
+    change_given_mode: "cash",
+    change_reimburse_mode: "upi",
+  });
+  assert.equal(
+    pouchCash.changeReimburseMode,
+    "pouch",
+    "Pouch + Cash change always stays on the pouch side"
+  );
+
+  const defaulted = dbToEntryRow({
+    ...baseRow,
+    id: "e4",
+    change_given: 50,
+  });
+  assert.equal(defaulted.changeGiven, 50);
+  assert.equal(defaulted.changeGivenMode, "upi");
+  assert.equal(defaulted.changeReimburseMode, "pouch");
+
+  const invalidExpenseChange = dbToEntryRow({
+    ...baseRow,
+    id: "e5",
+    type: "expense",
+    mode: "cash",
+    change_given: 50,
+    personal_upi: true,
+  });
+  assert.equal("changeGiven" in invalidExpenseChange, false);
+  assert.equal("personalUpi" in invalidExpenseChange, false);
+
+  const legacy = dbToEntryRow(baseRow);
+  assert.equal("changeGiven" in legacy, false);
+  assert.equal("changeGivenMode" in legacy, false);
+  assert.equal("changeReimburseMode" in legacy, false);
+  assert.equal("personalUpi" in legacy, false);
 });

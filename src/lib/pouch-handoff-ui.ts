@@ -10,7 +10,7 @@ import type { PocketPersonSummary } from "@/lib/cash-profiles";
 export type PouchHandoffPerson = Pick<
   PocketPersonSummary,
   "profileId" | "net"
->;
+> & { personalUpiOut?: number };
 
 export interface PouchHandoffCollapseInput {
   isToday: boolean;
@@ -28,8 +28,8 @@ export function pouchHandoffTitle(isToday: boolean): string {
 }
 
 /**
- * A person is settled when they have nothing to hand over (net ₹0) or their
- * handoff checkbox is already ticked.
+ * A person is settled when they have no cash to hand over AND no personal UPI
+ * reimbursement pending, or their handoff checkbox is already ticked.
  */
 export function isPouchHandoffSettled(
   people: ReadonlyArray<PouchHandoffPerson>,
@@ -38,7 +38,8 @@ export function isPouchHandoffSettled(
   return people.length > 0
     ? people.every(
         (person) =>
-          person.net === 0 || handedOver[person.profileId] === true
+          (person.net === 0 && (person.personalUpiOut ?? 0) === 0) ||
+          handedOver[person.profileId] === true
       )
     : false;
 }

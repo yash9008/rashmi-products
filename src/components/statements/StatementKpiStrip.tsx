@@ -327,6 +327,14 @@ export function StatementKpiStrip({
                   forceMinus={statement.cashExpenses > 0}
                   tone={statement.cashExpenses > 0 ? "expense" : "neutral"}
                 />
+                {statement.totalUpiChangeReimbursed > 0 && (
+                  <AccountRow
+                    label="Change via GPay"
+                    cue="UPI बदल"
+                    value={statement.totalUpiChangeReimbursed}
+                    tone="income"
+                  />
+                )}
               </div>
               <div className="mt-4 border-t border-border/70 pt-4">
                 <AccountRow
@@ -355,6 +363,15 @@ export function StatementKpiStrip({
                   forceMinus={statement.upiExpenses > 0}
                   tone={statement.upiExpenses > 0 ? "expense" : "neutral"}
                 />
+                {statement.totalUpiChangeReimbursed > 0 && (
+                  <AccountRow
+                    label="Change via GPay"
+                    cue="UPI बदल"
+                    value={statement.totalUpiChangeReimbursed}
+                    forceMinus
+                    tone="expense"
+                  />
+                )}
               </div>
               <div className="mt-4 border-t border-border/70 pt-4">
                 <AccountRow

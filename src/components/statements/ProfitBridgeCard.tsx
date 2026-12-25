@@ -89,6 +89,17 @@ export function ProfitBridgeCard({
           connector: "−",
           tone: "expense",
         },
+        ...(scoped.upiChangeReimbursed > 0
+          ? [
+              {
+                key: "scoped-upi-change",
+                label: "Change via GPay",
+                value: scoped.upiChangeReimbursed,
+                connector: scope === "cash" ? "+" : "−",
+                tone: scope === "cash" ? ("income" as const) : ("expense" as const),
+              },
+            ]
+          : []),
       ]
     : [
         {
@@ -262,7 +273,11 @@ export function ProfitBridgeCard({
               (scoped.inflow > 0 || scoped.outflow > 0) && (
                 <p className="num-tabular px-1.5 pt-1 text-[11px] text-muted-foreground">
                   {channelLabel} inflow {formatINR(scoped.inflow)} − outflow{" "}
-                  {formatINR(scoped.outflow)} = {scopedNetLabel}{" "}
+                  {formatINR(scoped.outflow)}
+                  {scoped.upiChangeReimbursed > 0
+                    ? ` ${scope === "cash" ? "+" : "−"} change via GPay ${formatINR(scoped.upiChangeReimbursed)}`
+                    : ""}{" "}
+                  = {scopedNetLabel}{" "}
                   <span
                     className={cn(
                       "font-medium",

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  ArrowLeftRight,
   Check,
   ChevronDown,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   RotateCcw,
   StickyNote,
   Trash2,
+  Wallet,
   X,
 } from "lucide-react";
 import { cn } from "cn";
@@ -56,6 +58,7 @@ import {
 import { partitionDailyProducts } from "@/lib/product-order";
 import { formatOrderQtyLabel, normalizeCustomerKey } from "@/lib/udhari";
 import {
+  type ChangeReimburseMode,
   type CustomerChannel,
   type DayRecord,
   type EntryType,
@@ -999,6 +1002,231 @@ function SaleItemsStrip({
   );
 }
 
+interface SettlementAdjustmentFieldsProps {
+  entryType: EntryType;
+  mode: PaymentMode;
+  handledBy: string | null;
+  amount: number;
+  changeOpen: boolean;
+  changeRaw: string;
+  changeGivenMode: PaymentMode;
+  changeReimburseMode: ChangeReimburseMode;
+  personalUpiExpense: boolean;
+  onToggleChange: () => void;
+  onChangeRaw: (value: string) => void;
+  onChangeGivenMode: (mode: PaymentMode) => void;
+  onChangeReimburseMode: (mode: ChangeReimburseMode) => void;
+  onTogglePersonalUpiExpense: () => void;
+  /** Hide the toggle for host layouts that park it in their own meta row. */
+  showToggle?: boolean;
+}
+
+function SettlementSegmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <div className="inline-flex rounded-lg bg-muted p-0.5">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "min-h-9 rounded-md px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors sm:min-h-0 sm:py-1",
+            value === option.value
+              ? "bg-card text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Delivery Person Settlement controls.
+ *
+ * Cash income: `+ Change given` exposes the change given from own pocket,
+ * `Paid change by` (`Cash | UPI`), and (for a tagged profile) `Get ₹X back`
+ * (`From pouch` default | `Via GPay`). Untagged Pouch entries show a quiet
+ * note explaining the box/UPI effect instead of a reimbursement toggle.
+ * UPI expense: a single `Paid from own UPI (reimburse)` toggle, default OFF.
+ */
+function SettlementAdjustmentFields({
+  entryType,
+  mode,
+  handledBy,
+  amount,
+  changeOpen,
+  changeRaw,
+  changeGivenMode,
+  changeReimburseMode,
+  personalUpiExpense,
+  onToggleChange,
+  onChangeRaw,
+  onChangeGivenMode,
+  onChangeReimburseMode,
+  onTogglePersonalUpiExpense,
+  showToggle = true,
+}: SettlementAdjustmentFieldsProps) {
+  const isIncome = entryType === "income";
+  const isCashIncome = isIncome && mode === "cash";
+  const hasProfile = handledBy !== null;
+  const parsedChange = parseNumericInput(changeRaw);
+  const changeValue =
+    isCashIncome && changeOpen && parsedChange !== null && parsedChange > 0
+      ? Math.round(parsedChange * 100) / 100
+      : undefined;
+  const billAmount = Math.round(Math.max(0, amount) * 100) / 100;
+  const shopGave =
+    Math.round((billAmount + (changeValue ?? 0)) * 100) / 100;
+  const canPersonalUpiExpense =
+    !isIncome && mode === "upi" && hasProfile;
+
+  if (isCashIncome) {
+    return (
+      <div className="flex flex-col gap-1.5">
+        {showToggle && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={changeOpen}
+              onClick={onToggleChange}
+              className={cn(
+                "inline-flex h-9 items-center gap-1 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors sm:h-7",
+                changeOpen
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+              )}
+            >
+              <ArrowLeftRight
+                className="size-3 shrink-0"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+              <span>{changeOpen ? "Change given" : "+ Change given"}</span>
+              {changeValue !== undefined && (
+                <span className="num-tabular font-semibold">
+                  {formatINR(changeValue)}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+        {changeOpen && (
+          <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-2.5">
+            <label className="flex flex-col gap-1">
+              <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                Change given from own pocket (₹)
+              </span>
+              <Input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                value={changeRaw}
+                onChange={(e) => onChangeRaw(e.target.value)}
+                placeholder="0"
+                aria-label="Change given from own pocket in rupees"
+                className="num-tabular h-11 bg-card text-right text-base sm:h-8 sm:text-xs"
+              />
+            </label>
+            {changeValue !== undefined && (
+              <>
+                <span className="num-tabular text-[11px] leading-tight font-medium text-foreground">
+                  Shop gave {formatINR(shopGave)} (Bill {formatINR(billAmount)}{" "}
+                  + Change {formatINR(changeValue)})
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                    Paid change by
+                  </span>
+                  <SettlementSegmented
+                    value={changeGivenMode}
+                    onChange={onChangeGivenMode}
+                    options={[
+                      { value: "cash", label: "Cash" },
+                      { value: "upi", label: "UPI" },
+                    ]}
+                  />
+                </div>
+                {hasProfile ? (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="num-tabular text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                        Get {formatINR(changeValue)} back
+                      </span>
+                      <SettlementSegmented
+                        value={changeReimburseMode}
+                        onChange={onChangeReimburseMode}
+                        options={[
+                          { value: "pouch", label: "From pouch" },
+                          { value: "upi", label: "Via GPay" },
+                        ]}
+                      />
+                    </div>
+                    <span className="num-tabular text-[11px] leading-tight text-muted-foreground">
+                      {changeReimburseMode === "pouch"
+                        ? `Drop ${formatINR(shopGave)}, take ${formatINR(changeValue)} back (Pouch +${formatINR(billAmount)})`
+                        : `Drop full ${formatINR(shopGave)} in pouch, GPay back ${formatINR(changeValue)}`}
+                    </span>
+                  </div>
+                ) : (
+                  <span className="num-tabular text-[11px] leading-tight text-muted-foreground">
+                    {changeGivenMode === "upi"
+                      ? `Business UPI sent ${formatINR(changeValue)}: Pouch +${formatINR(shopGave)} · UPI −${formatINR(changeValue)} (no one to reimburse)`
+                      : `Cash change came from the box: Pouch +${formatINR(billAmount)} (no one to reimburse)`}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (canPersonalUpiExpense && showToggle) {
+    return (
+      <button
+        type="button"
+        aria-pressed={personalUpiExpense}
+        onClick={onTogglePersonalUpiExpense}
+        className={cn(
+          "inline-flex h-9 w-fit items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors sm:h-7",
+          personalUpiExpense
+            ? "border-udhari/40 bg-udhari-soft text-udhari"
+            : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+        )}
+      >
+        <Wallet className="size-3 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+        <span>Paid from own UPI (reimburse)</span>
+        <span
+          className={cn(
+            "rounded-full border px-1.5 py-0.5 text-[10px] leading-none",
+            personalUpiExpense
+              ? "border-udhari/40 bg-card font-semibold"
+              : "border-border bg-card text-muted-foreground"
+          )}
+        >
+          {personalUpiExpense ? "ON" : "OFF"}
+        </span>
+      </button>
+    );
+  }
+
+  return null;
+}
+
 interface ComposerProps {
   type: EntryType;
   fixedMode?: PaymentMode;
@@ -1020,6 +1248,14 @@ interface ComposerProps {
     channel?: CustomerChannel;
     /** Profile id, or `null` for an explicit Pouch / Unassigned entry. */
     handledBy?: string | null;
+    /** Cash income only: change given to the customer from own pocket. */
+    changeGiven?: number;
+    /** How the delivery person paid the change back: cash or UPI. */
+    changeGivenMode?: PaymentMode;
+    /** How the delivery person gets changeGiven back: pouch or GPay. */
+    changeReimburseMode?: ChangeReimburseMode;
+    /** True when the handler paid a UPI expense from personal UPI. */
+    personalUpi?: boolean;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => void;
@@ -1060,6 +1296,14 @@ function QuickAddComposer({
   const [itemsOpen, setItemsOpen] = React.useState(false);
   const [composerItems, setComposerItems] = React.useState<SaleLineItem[]>([]);
   const [autoSumPaused, setAutoSumPaused] = React.useState(false);
+  const [changeOpen, setChangeOpen] = React.useState(false);
+  const [changeRaw, setChangeRaw] = React.useState("");
+  const [changeGivenMode, setChangeGivenMode] =
+    React.useState<PaymentMode>("upi");
+  const [changeReimburseMode, setChangeReimburseMode] =
+    React.useState<ChangeReimburseMode>("pouch");
+  // UPI expenses default OFF so logging Mom's expense stays clean.
+  const [personalUpiExpense, setPersonalUpiExpense] = React.useState(false);
 
   const showItemsControl = isIncome && products.length > 0;
   const composerItemsTotal = React.useMemo(
@@ -1144,6 +1388,19 @@ function QuickAddComposer({
 
   const amountInputRef = React.useRef<HTMLInputElement>(null);
   const activeMode = fixedMode ?? modeOverride ?? "cash";
+  const parsedChange = parseNumericInput(changeRaw);
+  const composerChangeValue =
+    isIncome &&
+    activeMode === "cash" &&
+    changeOpen &&
+    parsedChange !== null &&
+    parsedChange > 0
+      ? Math.round(parsedChange * 100) / 100
+      : undefined;
+  const composerAmountForPreview =
+    (amountParsed ?? 0) > 0 ? (amountParsed ?? 0) : composerItemsTotal;
+  const canComposerPersonalUpiExpense =
+    !isIncome && activeMode === "upi" && effectiveHandledBy !== null;
 
   const resolvedChannel: CustomerChannel = isIncome
     ? resolvePartyChannel(party, partyChannels, udhariPartyKeys)
@@ -1239,6 +1496,7 @@ function QuickAddComposer({
     }
     const entryItems =
       showItemsControl && currentItems.length > 0 ? currentItems : undefined;
+    const changeOut = composerChangeValue;
     onAddEntry({
       type,
       party: trimmedParty,
@@ -1247,6 +1505,17 @@ function QuickAddComposer({
       mode: activeMode,
       ...(isIncome ? { channel: effectiveChannel } : {}),
       handledBy: effectiveHandledBy,
+      ...(changeOut !== undefined
+        ? {
+            changeGiven: changeOut,
+            changeGivenMode,
+            changeReimburseMode:
+              effectiveHandledBy !== null ? changeReimburseMode : "pouch",
+          }
+        : {}),
+      ...(!isIncome && canComposerPersonalUpiExpense && personalUpiExpense
+        ? { personalUpi: true }
+        : {}),
       ...(entryItems ? { items: entryItems } : {}),
     });
     setParty("");
@@ -1257,6 +1526,11 @@ function QuickAddComposer({
     setAmountError(false);
     setChannelOverride(null);
     setHandledByOverride(undefined);
+    setChangeOpen(false);
+    setChangeRaw("");
+    setChangeGivenMode("upi");
+    setChangeReimburseMode("pouch");
+    setPersonalUpiExpense(false);
     setItemsOpen(false);
     setComposerItems([]);
     setAutoSumPaused(false);
@@ -1301,6 +1575,58 @@ function QuickAddComposer({
             {composerItems.length > 0
               ? `Items (${composerItems.length})`
               : "+ Items"}
+          </span>
+        </button>
+      )}
+      {isIncome && activeMode === "cash" && (
+        <button
+          type="button"
+          aria-pressed={changeOpen}
+          onClick={() =>
+            setChangeOpen((prev) => {
+              if (prev) setChangeRaw("");
+              return !prev;
+            })
+          }
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap transition-colors",
+            changeOpen
+              ? "border-primary bg-primary-soft font-medium text-primary"
+              : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+          )}
+        >
+          <ArrowLeftRight className="size-3" strokeWidth={1.6} />
+          <span>{changeOpen ? "Change given" : "+ Change given"}</span>
+          {composerChangeValue !== undefined && (
+            <span className="num-tabular font-semibold">
+              {formatINR(composerChangeValue)}
+            </span>
+          )}
+        </button>
+      )}
+      {canComposerPersonalUpiExpense && (
+        <button
+          type="button"
+          aria-pressed={personalUpiExpense}
+          onClick={() => setPersonalUpiExpense((prev) => !prev)}
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap transition-colors",
+            personalUpiExpense
+              ? "border-udhari/40 bg-udhari-soft font-medium text-udhari"
+              : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+          )}
+        >
+          <Wallet className="size-3" strokeWidth={1.6} />
+          <span>Own UPI (reimburse)</span>
+          <span
+            className={cn(
+              "rounded-full border px-1 py-0 text-[9px] leading-tight",
+              personalUpiExpense
+                ? "border-udhari/40 bg-card font-semibold"
+                : "border-border bg-card text-muted-foreground"
+            )}
+          >
+            {personalUpiExpense ? "ON" : "OFF"}
           </span>
         </button>
       )}
@@ -1725,6 +2051,33 @@ function QuickAddComposer({
               )}
             </div>
 
+            {((isIncome && activeMode === "cash") ||
+              canComposerPersonalUpiExpense) && (
+              <SettlementAdjustmentFields
+                entryType={type}
+                mode={activeMode}
+                handledBy={effectiveHandledBy}
+                amount={composerAmountForPreview}
+                changeOpen={changeOpen}
+                changeRaw={changeRaw}
+                changeGivenMode={changeGivenMode}
+                changeReimburseMode={changeReimburseMode}
+                personalUpiExpense={personalUpiExpense}
+                onToggleChange={() =>
+                  setChangeOpen((prev) => {
+                    if (prev) setChangeRaw("");
+                    return !prev;
+                  })
+                }
+                onChangeRaw={setChangeRaw}
+                onChangeGivenMode={setChangeGivenMode}
+                onChangeReimburseMode={setChangeReimburseMode}
+                onTogglePersonalUpiExpense={() =>
+                  setPersonalUpiExpense((prev) => !prev)
+                }
+              />
+            )}
+
             {showNote && (
               <Input
                 value={note}
@@ -2020,6 +2373,28 @@ function QuickAddComposer({
           {noteAndUdhariPills}
         </div>
 
+        {isIncome && activeMode === "cash" && changeOpen && (
+          <SettlementAdjustmentFields
+            showToggle={false}
+            entryType={type}
+            mode={activeMode}
+            handledBy={effectiveHandledBy}
+            amount={composerAmountForPreview}
+            changeOpen={changeOpen}
+            changeRaw={changeRaw}
+            changeGivenMode={changeGivenMode}
+            changeReimburseMode={changeReimburseMode}
+            personalUpiExpense={personalUpiExpense}
+            onToggleChange={() => {}}
+            onChangeRaw={setChangeRaw}
+            onChangeGivenMode={setChangeGivenMode}
+            onChangeReimburseMode={setChangeReimburseMode}
+            onTogglePersonalUpiExpense={() =>
+              setPersonalUpiExpense((prev) => !prev)
+            }
+          />
+        )}
+
         {itemsStrip}
 
         {/* Quick picks — the only row below the meta row. The rail only
@@ -2137,6 +2512,14 @@ interface LedgerWorkspaceProps {
     channel?: CustomerChannel;
     /** Profile id, or `null` for an explicit Pouch / Unassigned entry. */
     handledBy?: string | null;
+    /** Cash income only: change given to the customer from own pocket. */
+    changeGiven?: number;
+    /** How the delivery person paid the change back: cash or UPI. */
+    changeGivenMode?: PaymentMode;
+    /** How the delivery person gets changeGiven back: pouch or GPay. */
+    changeReimburseMode?: ChangeReimburseMode;
+    /** True when the handler paid a UPI expense from personal UPI. */
+    personalUpi?: boolean;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => void;
@@ -2149,6 +2532,14 @@ interface LedgerWorkspaceProps {
       mode: PaymentMode;
       /** `null` / omitted clears the attribution (Pouch / Unassigned). */
       handledBy?: string | null;
+      /** Cash income only: omitted clears any previous value. */
+      changeGiven?: number;
+      /** How the delivery person paid the change back: cash or UPI. */
+      changeGivenMode?: PaymentMode;
+      /** How the delivery person gets changeGiven back: pouch or GPay. */
+      changeReimburseMode?: ChangeReimburseMode;
+      /** True when the handler paid a UPI expense from personal UPI; omitted clears. */
+      personalUpi?: boolean;
       /** Income only (non-Udhari): explicit `[]` clears existing items. */
       items?: SaleLineItem[];
     }
@@ -2241,6 +2632,13 @@ export function LedgerWorkspace({
   const [editItems, setEditItems] = React.useState<SaleLineItem[]>([]);
   const [editItemsOpen, setEditItemsOpen] = React.useState(false);
   const [editItemsPrevTotal, setEditItemsPrevTotal] = React.useState(0);
+  const [editChangeOpen, setEditChangeOpen] = React.useState(false);
+  const [editChangeRaw, setEditChangeRaw] = React.useState("");
+  const [editChangeGivenMode, setEditChangeGivenMode] =
+    React.useState<PaymentMode>("upi");
+  const [editChangeReimburseMode, setEditChangeReimburseMode] =
+    React.useState<ChangeReimburseMode>("pouch");
+  const [editPersonalUpi, setEditPersonalUpi] = React.useState(false);
 
   const { partyChannels, udhariPartyKeys, onSetPartyChannel } =
     usePartyChannelControls();
@@ -2425,6 +2823,19 @@ export function LedgerWorkspace({
     setEditItems(entry.items ? [...entry.items] : []);
     setEditItemsOpen(false);
     setEditItemsPrevTotal(sumSaleLineItems(entry.items));
+    const hasChange =
+      typeof entry.changeGiven === "number" &&
+      Number.isFinite(entry.changeGiven) &&
+      entry.changeGiven > 0;
+    setEditChangeOpen(hasChange);
+    setEditChangeRaw(hasChange ? String(entry.changeGiven) : "");
+    setEditChangeGivenMode(
+      entry.changeGivenMode === "cash" ? "cash" : "upi"
+    );
+    setEditChangeReimburseMode(
+      entry.changeReimburseMode === "upi" ? "upi" : "pouch"
+    );
+    setEditPersonalUpi(entry.personalUpi === true);
   };
 
   const editEntrySupportsItems = (entry: LedgerEntry | undefined): boolean =>
@@ -2493,6 +2904,19 @@ export function LedgerWorkspace({
     // entry's channel — flipping it would move the row out of the register
     // and reclassify it as physical cash in the P&L.
     const nextMode = fixedMode ?? editMode;
+    const editingType = editingEntry?.type ?? "expense";
+    let editChangeValue: number | undefined;
+    if (editingType === "income" && nextMode === "cash" && editChangeOpen) {
+      const parsedChange = parseNumericInput(editChangeRaw);
+      if (parsedChange !== null && parsedChange > 0) {
+        editChangeValue = Math.round(parsedChange * 100) / 100;
+      }
+    }
+    const editPersonalUpiFlag =
+      editingType === "expense" &&
+      nextMode === "upi" &&
+      editHandledBy !== null &&
+      editPersonalUpi;
     onUpdateEntry(editingId, {
       party: trimmedParty,
       note: editNote.trim() || undefined,
@@ -2501,12 +2925,99 @@ export function LedgerWorkspace({
       // Always sent: `null` is an explicit Pouch / Unassigned pick and must
       // clear any previous `handledBy` instead of preserving it.
       handledBy: editHandledBy,
+      ...(editChangeValue !== undefined
+        ? {
+            changeGiven: editChangeValue,
+            changeGivenMode: editChangeGivenMode,
+            changeReimburseMode:
+              editHandledBy !== null ? editChangeReimburseMode : "pouch",
+          }
+        : {}),
+      ...(editPersonalUpiFlag ? { personalUpi: true } : {}),
       ...(supportsItems ? { items: resolvedItems } : {}),
     });
     setEditingId(null);
     setEditItemsOpen(false);
     setEditItems([]);
     setEditItemsPrevTotal(0);
+    setEditChangeOpen(false);
+    setEditChangeRaw("");
+    setEditChangeGivenMode("upi");
+    setEditChangeReimburseMode("pouch");
+    setEditPersonalUpi(false);
+  };
+
+  const editEffectiveMode: PaymentMode = fixedMode ?? editMode;
+
+  const renderEditSettlementBlock = (entry: LedgerEntry) => {
+    const eligible =
+      (entry.type === "income" && editEffectiveMode === "cash") ||
+      (entry.type === "expense" &&
+        editEffectiveMode === "upi" &&
+        editHandledBy !== null);
+    if (!eligible) return null;
+    const parsedAmount = parseNumericInput(editAmount) ?? 0;
+    return (
+      <SettlementAdjustmentFields
+        entryType={entry.type}
+        mode={editEffectiveMode}
+        handledBy={editHandledBy}
+        amount={parsedAmount}
+        changeOpen={editChangeOpen}
+        changeRaw={editChangeRaw}
+        changeGivenMode={editChangeGivenMode}
+        changeReimburseMode={editChangeReimburseMode}
+        personalUpiExpense={editPersonalUpi}
+        onToggleChange={() =>
+          setEditChangeOpen((prev) => {
+            if (prev) setEditChangeRaw("");
+            return !prev;
+          })
+        }
+        onChangeRaw={setEditChangeRaw}
+        onChangeGivenMode={setEditChangeGivenMode}
+        onChangeReimburseMode={setEditChangeReimburseMode}
+        onTogglePersonalUpiExpense={() => setEditPersonalUpi((prev) => !prev)}
+      />
+    );
+  };
+
+  const renderEntrySettlementMeta = (entry: LedgerEntry) => {
+    const change =
+      typeof entry.changeGiven === "number" &&
+      Number.isFinite(entry.changeGiven) &&
+      entry.changeGiven > 0
+        ? entry.changeGiven
+        : 0;
+    const isPersonalUpiExpense =
+      entry.mode === "upi" &&
+      entry.type === "expense" &&
+      entry.personalUpi === true;
+    if (change <= 0 && !isPersonalUpiExpense) return null;
+    const shopGave = Math.round((entry.amount + change) * 100) / 100;
+    const changeModeLabel = entry.changeGivenMode === "cash" ? "Cash" : "UPI";
+    const reimburseUpi = entry.changeReimburseMode === "upi";
+    return (
+      <>
+        {change > 0 && (
+          <span className="num-tabular inline-flex w-fit flex-wrap items-center gap-1 rounded-md border border-income/20 bg-income-soft/60 px-1.5 py-0.5 text-[11px] leading-4 text-income">
+            <span>
+              Shop gave {formatINR(shopGave)} · Change {formatINR(change)} (
+              {changeModeLabel})
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-medium">
+              {reimburseUpi ? "GPay back" : "Take from pouch"}
+            </span>
+          </span>
+        )}
+        {isPersonalUpiExpense && (
+          <span className="inline-flex w-fit items-center gap-1 rounded-md border border-udhari/30 bg-udhari-soft px-1.5 py-0.5 text-[11px] leading-4 font-medium text-udhari">
+            Own UPI · GPay back
+          </span>
+        )}
+      </>
+    );
   };
 
   const renderEditItemsBlock = (entry: LedgerEntry) => {
@@ -2791,6 +3302,7 @@ export function LedgerWorkspace({
               }}
               className="h-11 bg-card text-base sm:h-7.5 sm:text-xs"
             />
+            {renderEditSettlementBlock(entry)}
             {renderEditItemsBlock(entry)}
           </li>
         );
@@ -2848,6 +3360,7 @@ export function LedgerWorkspace({
                   </span>
                 </span>
               )}
+            {renderEntrySettlementMeta(entry)}
             {entry.note && (
               <span className="truncate text-xs leading-snug text-muted-foreground">
                 {entry.note}
@@ -3240,6 +3753,7 @@ export function LedgerWorkspace({
                   }}
                   className="h-11 rounded-xl bg-card text-base"
                 />
+                {renderEditSettlementBlock(entry)}
                 {renderEditItemsBlock(entry)}
                 <div className="flex items-center gap-2">
                   <Button
@@ -3343,6 +3857,7 @@ export function LedgerWorkspace({
                   )}
                   {renderHandlerBadge(entry)}
                   {showModeColumn && entry.mode === "upi" && <UpiBadge />}
+                  {renderEntrySettlementMeta(entry)}
                   {entry.note && (
                     <span className="min-w-0 line-clamp-2 break-words">
                       {entry.note}
@@ -3467,6 +3982,7 @@ export function LedgerWorkspace({
                   entryType={entry.type}
                 />
               </div>
+              {renderEditSettlementBlock(entry)}
               {renderEditItemsBlock(entry)}
             </div>
           </TableCell>
@@ -3598,6 +4114,7 @@ export function LedgerWorkspace({
                   </span>
                 </span>
               )}
+            {renderEntrySettlementMeta(entry)}
             {entry.note && (
               <span className="truncate text-xs leading-snug text-muted-foreground">
                 {entry.note}
@@ -3898,6 +4415,7 @@ export function LedgerWorkspace({
               }}
               className="h-11 rounded-xl bg-card text-base"
             />
+            {renderEditSettlementBlock(entry)}
             {renderEditItemsBlock(entry)}
             <div className="flex items-center gap-2">
               <Button
@@ -3989,6 +4507,7 @@ export function LedgerWorkspace({
                 </Badge>
               )}
             </span>
+            {renderEntrySettlementMeta(entry)}
             {entry.note && (
               <span className="line-clamp-1 text-[12px] leading-tight text-muted-foreground">
                 {entry.note}

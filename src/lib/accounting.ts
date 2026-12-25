@@ -24,6 +24,7 @@ import {
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
 } from "@/lib/udhari";
+import { getCashBoxChangeOffset } from "@/lib/cash-profiles";
 
 export function createBlankDayRecord(date: string): DayRecord {
   return {
@@ -113,6 +114,7 @@ function computeLedgerSummaries(
     let upiIncome = 0;
     let cashExpenses = 0;
     let upiExpenses = 0;
+    let upiChangeReimbursedPaise = 0;
     let incomeCount = 0;
     let expenseCount = 0;
     let cashIncomeCount = 0;
@@ -141,10 +143,15 @@ function computeLedgerSummaries(
           cashExpenseCount += 1;
         }
       }
+      const changeOffset = getCashBoxChangeOffset(entry);
+      if (changeOffset > 0) {
+        upiChangeReimbursedPaise += Math.round(changeOffset * 100);
+      }
     }
 
     cashIncome = roundMoney(cashIncome);
     upiIncome = roundMoney(upiIncome);
+    const upiChangeReimbursed = roundMoney(upiChangeReimbursedPaise / 100);
     const totalIncome = roundMoney(cashIncome + upiIncome);
 
     cashExpenses = roundMoney(cashExpenses);
@@ -160,11 +167,20 @@ function computeLedgerSummaries(
     const cashDepositedTarget = day.cashDepositedTarget ?? "bank";
 
     const dayNet = operatingNet;
-    const cashDayNet = roundMoney(cashIncome - cashExpenses);
-    const upiNet = roundMoney(upiIncome - upiExpenses);
+    const cashDayNet = roundMoney(
+      cashIncome - cashExpenses + upiChangeReimbursed
+    );
+    const upiNet = roundMoney(
+      upiIncome - upiExpenses - upiChangeReimbursed
+    );
 
     const closingCash = roundMoney(
-      openingCash + cashAdded - cashDeposited + cashIncome - cashExpenses
+      openingCash +
+        cashAdded -
+        cashDeposited +
+        cashIncome -
+        cashExpenses +
+        upiChangeReimbursed
     );
 
     const hasCashShortfall = closingCash < 0;
@@ -191,6 +207,7 @@ function computeLedgerSummaries(
       cashDepositedTarget,
       cashIncome,
       upiIncome,
+      upiChangeReimbursed,
       totalIncome,
       cashExpenses,
       upiExpenses,
@@ -301,6 +318,7 @@ function synthesizeEmptyDaySummary(
     cashDepositedTarget: "bank",
     cashIncome: 0,
     upiIncome: 0,
+    upiChangeReimbursed: 0,
     totalIncome: 0,
     cashExpenses: 0,
     upiExpenses: 0,
@@ -397,6 +415,7 @@ function buildStatementRange({
   let upiIncome = 0;
   let cashExpenses = 0;
   let upiExpenses = 0;
+  let upiChangeReimbursed = 0;
   let totalCashAdded = 0;
   let totalCashDeposited = 0;
   let totalCountVariance = 0;
@@ -481,6 +500,7 @@ function buildStatementRange({
     upiIncome += summary.upiIncome;
     cashExpenses += summary.cashExpenses;
     upiExpenses += summary.upiExpenses;
+    upiChangeReimbursed += summary.upiChangeReimbursed;
     totalCashAdded += summary.cashAdded;
     totalCashDeposited += summary.cashDeposited;
 
@@ -536,10 +556,15 @@ function buildStatementRange({
 
   const roundedCashExpenses = roundMoney(cashExpenses);
   const roundedUpiExpenses = roundMoney(upiExpenses);
+  const roundedUpiChangeReimbursed = roundMoney(upiChangeReimbursed);
   const operatingExpenses = roundMoney(roundedCashExpenses + roundedUpiExpenses);
 
-  const cashNet = roundMoney(roundedCashIncome - roundedCashExpenses);
-  const upiNet = roundMoney(roundedUpiIncome - roundedUpiExpenses);
+  const cashNet = roundMoney(
+    roundedCashIncome - roundedCashExpenses + roundedUpiChangeReimbursed
+  );
+  const upiNet = roundMoney(
+    roundedUpiIncome - roundedUpiExpenses - roundedUpiChangeReimbursed
+  );
 
   const operatingProfit = roundMoney(totalIncome - operatingExpenses);
 
@@ -585,6 +610,7 @@ function buildStatementRange({
     closingCash = roundMoney(
       roundedCashIncome -
         roundedCashExpenses +
+        roundedUpiChangeReimbursed +
         roundedCashAdded -
         roundedCashDeposited
     );
@@ -597,6 +623,7 @@ function buildStatementRange({
       openingCash +
         roundedCashIncome -
         roundedCashExpenses +
+        roundedUpiChangeReimbursed +
         roundedCashAdded -
         roundedCashDeposited +
         roundedTotalCountVariance +
@@ -678,6 +705,7 @@ function buildStatementRange({
     upiIncome: roundedUpiIncome,
     cashExpenses: roundedCashExpenses,
     upiExpenses: roundedUpiExpenses,
+    totalUpiChangeReimbursed: roundedUpiChangeReimbursed,
     cashNet,
     upiNet,
     openingCash,
