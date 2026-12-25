@@ -89,6 +89,7 @@ export function TreasuryHealthRow({
     Math.abs(statement.openingCash),
     statement.cashIncome,
     statement.cashExpenses,
+    statement.totalUpiChangeReimbursed,
     statement.totalCashAdded,
     statement.totalCashDeposited,
     Math.abs(statement.closingCash),
@@ -217,6 +218,15 @@ export function TreasuryHealthRow({
             <span className="font-medium text-body-ink">
               {formatINR(row.outflow)}
             </span>
+            {row.value === "cash" && statement.totalUpiChangeReimbursed > 0 && (
+              <>
+                {" "}
+                · + Change via GPay{" "}
+                <span className="font-medium text-income">
+                  {formatINR(statement.totalUpiChangeReimbursed)}
+                </span>
+              </>
+            )}
           </span>
           <span
             className={cn(
@@ -297,6 +307,16 @@ export function TreasuryHealthRow({
                     amountClassName="text-body-ink"
                     maxStep={maxStep}
                   />
+                  {statement.totalUpiChangeReimbursed > 0 && (
+                    <StepBar
+                      label="Change via GPay"
+                      value={statement.totalUpiChangeReimbursed}
+                      signed
+                      barClass="bg-income"
+                      amountClassName="text-income"
+                      maxStep={maxStep}
+                    />
+                  )}
                   {statement.totalCashAdded > 0 && (
                     <StepBar
                       label="Cash Added (Float)"

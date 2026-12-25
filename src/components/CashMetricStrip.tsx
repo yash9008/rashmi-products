@@ -492,16 +492,19 @@ export function CashMetricStrip({
     .join(" · ");
 
   const hasCashActivity =
-    summary.cashIncome > 0 || summary.cashExpenses > 0;
-  const hasUpiActivity = summary.upiIncome > 0 || summary.upiExpenses > 0;
+    summary.cashIncome > 0 ||
+    summary.cashExpenses > 0 ||
+    summary.upiChangeReimbursed > 0;
+  const hasUpiActivity =
+    summary.upiIncome > 0 ||
+    summary.upiExpenses > 0 ||
+    summary.upiChangeReimbursed > 0;
 
-  // Channel nets for the `Day net` sub-line: the same two arithmetic channels
-  // that make up `Total income` and `Total expenses`, so the third card's
-  // sub-line can be read against its neighbours instead of restating a legend.
-  const cashNet =
-    Math.round((summary.cashIncome - summary.cashExpenses) * 100) / 100;
-  const upiNet =
-    Math.round((summary.upiIncome - summary.upiExpenses) * 100) / 100;
+  // Channel nets for the `Day net` sub-line: `cashDayNet` and `upiNet` already
+  // include any change reimbursed via GPay on cash income, so the two channels
+  // foot exactly to `Day net`.
+  const cashNet = summary.cashDayNet;
+  const upiNet = summary.upiNet;
   const dayNetSubline = dayNetSplitLabel(
     cashNet,
     upiNet,

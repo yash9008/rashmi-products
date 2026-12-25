@@ -17,7 +17,7 @@ import {
   normalizeSaleLineItems,
   sanitizeSaleLineItemsForEntry,
 } from "@/lib/party-rates";
-import { normalizeProfiles, normalizePouchHandedOver } from "@/lib/cash-profiles";
+import { normalizeProfiles, normalizePouchHandedOver, sanitizeEntrySettlementFields } from "@/lib/cash-profiles";
 import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
 import { normalizePreOrder } from "@/lib/preorders";
 import {
@@ -82,6 +82,15 @@ function stripEntryMeta(row: SyncLedgerEntryRow): LedgerEntry {
     row.type,
     row.udhariPaymentId
   );
+  const settlementFields = sanitizeEntrySettlementFields({
+    type: row.type,
+    mode: row.mode,
+    handledBy: row.handledBy,
+    changeGiven: row.changeGiven,
+    changeGivenMode: row.changeGivenMode,
+    changeReimburseMode: row.changeReimburseMode,
+    personalUpi: row.personalUpi,
+  });
   return {
     id: row.id,
     type: row.type,
@@ -92,6 +101,7 @@ function stripEntryMeta(row: SyncLedgerEntryRow): LedgerEntry {
     ...(row.udhariPaymentId ? { udhariPaymentId: row.udhariPaymentId } : {}),
     ...(items ? { items } : {}),
     ...(row.handledBy ? { handledBy: row.handledBy } : {}),
+    ...settlementFields,
     createdAt: row.createdAt,
   };
 }
@@ -117,14 +127,30 @@ function resolveEntryItemsForStore(
   incoming: LedgerEntry,
   existing?: LedgerEntry
 ): LedgerEntry {
+  const cleaned: LedgerEntry = { ...incoming };
+  delete cleaned.changeGiven;
+  delete cleaned.changeGivenMode;
+  delete cleaned.changeReimburseMode;
+  delete cleaned.personalUpi;
+  Object.assign(
+    cleaned,
+    sanitizeEntrySettlementFields({
+      type: incoming.type,
+      mode: incoming.mode,
+      handledBy: incoming.handledBy,
+      changeGiven: incoming.changeGiven,
+      changeGivenMode: incoming.changeGivenMode,
+      changeReimburseMode: incoming.changeReimburseMode,
+      personalUpi: incoming.personalUpi,
+    })
+  );
+
   if (incoming.type !== "income" || incoming.udhariPaymentId) {
-    if (incoming.items === undefined) return incoming;
-    const cleaned = { ...incoming };
+    if (incoming.items === undefined) return cleaned;
     delete cleaned.items;
     return cleaned;
   }
 
-  const cleaned = { ...incoming };
   delete cleaned.items;
 
   if (incoming.items === undefined) {

@@ -43,12 +43,16 @@ export function PouchHandoffStrip({
   );
 
   const handedOverMap = pouchHandedOver ?? {};
+  const hasAnyReimbursement = people.some(
+    (person) =>
+      (person.ownChangePouch ?? 0) > 0 || (person.personalUpiOut ?? 0) > 0
+  );
   // Reset any manual Show/Hide when the day context or the people list changes,
   // without an effect: a stale key simply means "not manually expanded".
   const peopleKey = people
     .map(
       (person) =>
-        `${person.profileId}:${person.net}:${person.cashIn}:${person.cashOut}`
+        `${person.profileId}:${person.net}:${person.cashIn}:${person.cashOut}:${person.ownChangePouch ?? 0}:${person.personalUpiOut ?? 0}`
     )
     .join("|");
   const stateKey = `${isToday ? "today" : "past"}|${peopleKey}`;
@@ -95,7 +99,11 @@ export function PouchHandoffStrip({
             {people
               .map(
                 (person) =>
-                  `${person.name} ${formatINR(person.net, { signed: true })}`
+                  `${person.name} ${formatINR(person.net, { signed: true })}${
+                    (person.personalUpiOut ?? 0) > 0
+                      ? ` · GPay back ${formatPlain(person.personalUpiOut ?? 0)}`
+                      : ""
+                  }`
               )
               .join(" · ")}
           </span>
@@ -123,7 +131,9 @@ export function PouchHandoffStrip({
             {pouchHandoffTitle(isToday)}
           </h2>
           <span className="text-[11px] text-muted-foreground">
-            Cash only · UPI excluded
+            {hasAnyReimbursement
+              ? "Cash & Personal Reimbursements"
+              : "Cash only · UPI excluded"}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
@@ -153,13 +163,37 @@ export function PouchHandoffStrip({
           const handedOver = handedOverMap[person.profileId] === true;
           const isPositive = person.net > 0;
           const isNegative = person.net < 0;
-          const toggleLabel = isPositive
-            ? handedOver
-              ? "✓ Put in pouch"
-              : "○ Put in pouch"
-            : handedOver
-              ? "✓ Settled from pouch"
-              : "○ Settle from pouch";
+          const personalUpiOut = person.personalUpiOut ?? 0;
+          const ownChangePouch = person.ownChangePouch ?? 0;
+          const ownChangeTotal = person.ownChangeTotal ?? 0;
+          const ownChangeCash = person.ownChangeCash ?? 0;
+          const ownChangeUpi = person.ownChangeUpi ?? 0;
+          const hasPersonalUpi = personalUpiOut > 0;
+          const hasCashMove = person.cashIn > 0 || person.cashOut > 0;
+          const changeModeTag =
+            ownChangeCash > 0 && ownChangeUpi > 0
+              ? "Cash+UPI"
+              : ownChangeUpi > 0
+                ? "UPI"
+                : ownChangeCash > 0
+                  ? "Cash"
+                  : "";
+          const toggleLabel =
+            hasPersonalUpi && !hasCashMove
+              ? handedOver
+                ? "✓ Reimbursed"
+                : "○ Reimbursed"
+              : hasPersonalUpi || (hasCashMove && !isPositive && !isNegative)
+                ? handedOver
+                  ? "✓ Settled"
+                  : "○ Settled"
+                : isPositive
+                  ? handedOver
+                    ? "✓ Put in pouch"
+                    : "○ Put in pouch"
+                  : handedOver
+                    ? "✓ Settled from pouch"
+                    : "○ Settle from pouch";
 
           return (
             <div
@@ -170,7 +204,7 @@ export function PouchHandoffStrip({
                 onSelectPerson(person.profileId);
               }}
               className={cn(
-                "flex w-full min-w-0 items-center gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors motion-reduce:transition-none sm:w-auto sm:gap-2 sm:rounded-lg sm:px-2 sm:py-1.5",
+                "flex w-full min-w-0 flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2.5 transition-colors motion-reduce:transition-none sm:w-auto sm:flex-nowrap sm:gap-2 sm:rounded-lg sm:px-2 sm:py-1.5",
                 isActive
                   ? "border-primary bg-primary-soft"
                   : "border-border bg-card hover:border-primary/40"
@@ -198,57 +232,105 @@ export function PouchHandoffStrip({
                   <span className="truncate text-xs font-medium text-foreground">
                     {person.name}
                   </span>
-                  <span
-                    className="num-tabular truncate text-[10px] leading-tight text-muted-foreground"
-                    title={`Cash in ${formatPlain(person.cashIn)} · Cash out ${formatPlain(person.cashOut)}`}
-                  >
-                    In {formatPlain(person.cashIn)} · Out{" "}
-                    {formatPlain(person.cashOut)}
-                  </span>
+                  {ownChangePouch > 0 ? (
+                    <>
+                      <span
+                        className="num-tabular truncate text-[10px] leading-tight text-muted-foreground"
+                        title={`Cash in ${formatPlain(person.cashIn)} · Own change from pouch ${formatPlain(ownChangePouch)} · Cash out ${formatPlain(person.cashOut)}`}
+                      >
+                        Collected {formatPlain(person.cashIn)} · Own change{" "}
+                        {formatPlain(ownChangeTotal)}
+                        {changeModeTag ? ` (${changeModeTag})` : ""}
+                        {person.cashOut > 0
+                          ? ` · Out ${formatPlain(person.cashOut)}`
+                          : ""}
+                      </span>
+                      <span className="num-tabular truncate text-[10px] leading-tight font-medium text-primary">
+                        {person.cashOut === 0
+                          ? `Drop ${formatPlain(person.cashIn)}, take ${formatPlain(ownChangePouch)} back`
+                          : `Take ${formatPlain(ownChangePouch)} change from pouch`}
+                      </span>
+                    </>
+                  ) : hasCashMove ? (
+                    <span
+                      className="num-tabular truncate text-[10px] leading-tight text-muted-foreground"
+                      title={`Cash in ${formatPlain(person.cashIn)} · Cash out ${formatPlain(person.cashOut)}`}
+                    >
+                      In {formatPlain(person.cashIn)} · Out{" "}
+                      {formatPlain(person.cashOut)}
+                    </span>
+                  ) : hasPersonalUpi ? (
+                    <span
+                      className="num-tabular truncate text-[10px] leading-tight text-muted-foreground"
+                      title={`Own UPI expense ${formatPlain(personalUpiOut)} paid by ${person.name} — GPay back`}
+                    >
+                      Own UPI expense {formatPlain(personalUpiOut)}
+                    </span>
+                  ) : null}
+                  {hasPersonalUpi && hasCashMove && (
+                    <span
+                      className="num-tabular truncate text-[10px] leading-tight font-medium text-udhari"
+                      title={`GPay back ${formatPlain(personalUpiOut)} to ${person.name}`}
+                    >
+                      Own change / UPI {formatPlain(personalUpiOut)} · GPay back
+                    </span>
+                  )}
                 </span>
               </button>
 
-              <span className="flex shrink-0 items-center gap-1.5">
-                <CurrencyAmount
-                  value={person.net}
-                  signed
-                  className={cn(
-                    "text-xs font-semibold",
-                    isPositive
-                      ? "text-income"
-                      : isNegative
-                        ? "text-expense"
-                        : "text-muted-foreground"
+              <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 sm:ml-0 sm:flex-nowrap sm:gap-1.5">
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {(isPositive || isNegative || hasCashMove) && (
+                    <CurrencyAmount
+                      value={person.net}
+                      signed
+                      className={cn(
+                        "text-xs font-semibold",
+                        isPositive
+                          ? "text-income"
+                          : isNegative
+                            ? "text-expense"
+                            : "text-muted-foreground"
+                      )}
+                    />
                   )}
-                />
-                {isNegative && (
-                  <span className="text-[10px] leading-none whitespace-nowrap text-expense">
-                    Take from pouch
-                  </span>
-                )}
-              </span>
+                  {isNegative && (
+                    <span className="text-[10px] leading-none whitespace-nowrap text-expense">
+                      Take from pouch
+                    </span>
+                  )}
+                  {hasPersonalUpi && (
+                    <span
+                      className="num-tabular inline-flex items-center rounded-full border border-udhari/40 bg-udhari-soft px-2 py-0.5 text-[11px] leading-tight font-semibold whitespace-nowrap text-udhari"
+                      title={`GPay back ${formatPlain(personalUpiOut)} to ${person.name}`}
+                    >
+                      GPay back {formatPlain(personalUpiOut)}
+                    </span>
+                  )}
+                </span>
 
-              <div className="flex shrink-0 items-center">
-                {isPositive || isNegative ? (
-                  <button
-                    type="button"
-                    aria-pressed={handedOver}
-                    aria-label={`${toggleLabel} — ${person.name}`}
-                    onClick={() => onToggleHandedOver(person.profileId)}
-                    className={cn(
-                      "inline-flex h-10 min-h-[44px] shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors motion-reduce:transition-none sm:h-6 sm:min-h-0 sm:px-2 sm:text-[11px] min-[360px]:px-3 min-[360px]:text-[13px]",
-                      handedOver
-                        ? "border-income/30 bg-income-soft text-income"
-                        : "border-border bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
-                    )}
-                  >
-                    {toggleLabel}
-                  </button>
-                ) : (
-                  <span className="text-[11px] whitespace-nowrap text-muted-foreground">
-                    Net ₹0
-                  </span>
-                )}
+                <div className="flex shrink-0 items-center">
+                  {isPositive || isNegative || hasPersonalUpi || hasCashMove ? (
+                    <button
+                      type="button"
+                      aria-pressed={handedOver}
+                      aria-label={`${toggleLabel} — ${person.name}`}
+                      onClick={() => onToggleHandedOver(person.profileId)}
+                      className={cn(
+                        "inline-flex h-10 min-h-[44px] shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors motion-reduce:transition-none sm:h-6 sm:min-h-0 sm:px-2 sm:text-[11px] min-[360px]:px-3 min-[360px]:text-[13px]",
+                        handedOver
+                          ? "border-income/30 bg-income-soft text-income"
+                          : "border-border bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+                      )}
+                    >
+                      {toggleLabel}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] whitespace-nowrap text-muted-foreground">
+                      Net ₹0
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -263,3 +345,4 @@ function formatPlain(value: number): string {
     maximumFractionDigits: 2,
   }).format(value)}`;
 }
+

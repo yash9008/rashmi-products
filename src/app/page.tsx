@@ -126,6 +126,7 @@ import {
   normalizePouchHandedOver,
   readActiveProfileId,
   resolveProfileName,
+  sanitizeEntrySettlementFields,
   writeActiveProfileId,
 } from "@/lib/cash-profiles";
 import {
@@ -133,6 +134,7 @@ import {
   type CashBoxMode,
   type CashDepositedTarget,
   type CashProfile,
+  type ChangeReimburseMode,
   type CustomerChannel,
   type EntryType,
   type LedgerEntry,
@@ -1556,6 +1558,10 @@ export default function DailyCashTallyPage() {
     targetDate,
     channel,
     handledBy,
+    changeGiven,
+    changeGivenMode,
+    changeReimburseMode,
+    personalUpi,
     items,
   }: {
     type: EntryType;
@@ -1572,6 +1578,14 @@ export default function DailyCashTallyPage() {
     handledBy?: string | null;
     /** Overrides the ledger's own selected day — used by the online register. */
     targetDate?: string;
+    /** Cash income only: change given to the customer from own pocket. */
+    changeGiven?: number;
+    /** How the delivery person paid the change back: cash or UPI. */
+    changeGivenMode?: PaymentMode;
+    /** How the delivery person gets changeGiven back: from pouch or via GPay. */
+    changeReimburseMode?: ChangeReimburseMode;
+    /** True when the handler paid a UPI expense from their personal UPI. */
+    personalUpi?: boolean;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => {
@@ -1580,6 +1594,15 @@ export default function DailyCashTallyPage() {
       handledBy === null
         ? undefined
         : handledBy?.trim() || effectiveActiveProfileId || undefined;
+    const settlementFields = sanitizeEntrySettlementFields({
+      type,
+      mode: mode === "upi" ? "upi" : "cash",
+      handledBy: entryHandledBy,
+      changeGiven,
+      changeGivenMode,
+      changeReimburseMode,
+      personalUpi,
+    });
     const sanitizedItems = sanitizeSaleLineItemsForEntry(items, type, undefined);
     const newEntry: LedgerEntry = {
       id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1592,6 +1615,7 @@ export default function DailyCashTallyPage() {
         ? { items: sanitizedItems }
         : {}),
       ...(entryHandledBy ? { handledBy: entryHandledBy } : {}),
+      ...settlementFields,
       createdAt: new Date().toISOString(),
     };
 
@@ -1703,6 +1727,7 @@ export default function DailyCashTallyPage() {
     targetDate,
     channel,
     handledBy,
+    personalUpi,
   }: {
     type: EntryType;
     party: string;
@@ -1711,6 +1736,8 @@ export default function DailyCashTallyPage() {
     channel?: CustomerChannel;
     /** Profile id, or `null` for an explicit Unassigned entry. */
     handledBy?: string | null;
+    /** True when this UPI expense was paid from the handler's personal UPI. */
+    personalUpi?: boolean;
     targetDate?: string;
   }) => {
     // Before hydration the store is still the sample diary — an entry saved
@@ -1732,6 +1759,7 @@ export default function DailyCashTallyPage() {
       targetDate: entryDate,
       channel,
       handledBy,
+      ...(personalUpi ? { personalUpi } : {}),
     });
     // Follow the committed day: a date picked in the sheet must move the
     // register strip too, not just the entry.
@@ -1824,6 +1852,14 @@ export default function DailyCashTallyPage() {
       mode: PaymentMode;
       /** `null` / omitted clears attribution (Pouch / Unassigned). */
       handledBy?: string | null;
+      /** Cash income only: change given from own pocket; omit to clear. */
+      changeGiven?: number;
+      /** How the delivery person paid the change back: cash or UPI. */
+      changeGivenMode?: PaymentMode;
+      /** How the delivery person gets changeGiven back: from pouch or via GPay. */
+      changeReimburseMode?: ChangeReimburseMode;
+      /** True when the handler paid a UPI expense from personal UPI; omit to clear. */
+      personalUpi?: boolean;
       items?: SaleLineItem[];
     }
   ) => {
@@ -1846,6 +1882,24 @@ export default function DailyCashTallyPage() {
     else delete updatedEntry.note;
     if (patch.handledBy) updatedEntry.handledBy = patch.handledBy;
     else delete updatedEntry.handledBy;
+
+    // Delivery-person settlement fields are replaced wholesale on edit: an
+    // omitted value deletes the field so sync writes null and never resurrects
+    // a stale value.
+    const settlementFields = sanitizeEntrySettlementFields({
+      type: target.type,
+      mode: updatedEntry.mode === "upi" ? "upi" : "cash",
+      handledBy: updatedEntry.handledBy,
+      changeGiven: patch.changeGiven,
+      changeGivenMode: patch.changeGivenMode,
+      changeReimburseMode: patch.changeReimburseMode,
+      personalUpi: patch.personalUpi,
+    });
+    delete updatedEntry.changeGiven;
+    delete updatedEntry.changeGivenMode;
+    delete updatedEntry.changeReimburseMode;
+    delete updatedEntry.personalUpi;
+    Object.assign(updatedEntry, settlementFields);
 
     // Line items: non-Udhari income only. An explicit array (including `[]`)
     // replaces/clears; the local store omits empty items while the sync op
@@ -3505,6 +3559,7 @@ export default function DailyCashTallyPage() {
     lines.push(row(["Opening cash", statement.openingCash]));
     lines.push(row(["+ Cash income", statement.cashIncome]));
     lines.push(row(["− Cash expenses", statement.cashExpenses]));
+    lines.push(row(["+ Change via GPay", statement.totalUpiChangeReimbursed]));
     lines.push(row(["+ Cash added", statement.totalCashAdded]));
     lines.push(row(["− Deposited to Bank / Safe", statement.depositedToBank]));
     lines.push(row(["− Owner Draw", statement.ownerDrawTotal]));

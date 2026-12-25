@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarDays, Info, Plus, StickyNote } from "lucide-react";
+import { CalendarDays, Info, Plus, StickyNote, Wallet } from "lucide-react";
 import { cn } from "cn";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -76,6 +76,8 @@ interface OnlineEntrySheetProps {
     channel?: CustomerChannel;
     /** Profile id, or `null` for an explicit Unassigned entry. */
     handledBy?: string | null;
+    /** True when this UPI expense was paid from the handler's personal UPI. */
+    personalUpi?: boolean;
     /** Day the entry files to — passed through, never resolved by the sheet. */
     targetDate: string;
   }) => void;
@@ -146,6 +148,8 @@ export function OnlineEntrySheet({
     handledByOverride,
     activeProfileId
   );
+  // Default OFF: a normal UPI expense logged on someone's behalf stays clean.
+  const [personalUpi, setPersonalUpi] = React.useState(false);
   // Nothing may be filed into the future: the register clamps its own target
   // day to today, and this picker is the only other way into `targetDate`.
   const todayISO = getTodayISO();
@@ -249,6 +253,7 @@ export function OnlineEntrySheet({
     setPickedDate(null);
     setChannelOverride(null);
     setHandledByOverride(undefined);
+    setPersonalUpi(false);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -309,6 +314,11 @@ export function OnlineEntrySheet({
       amount: roundedAmount,
       ...(entryType === "income" ? { channel: effectiveChannel } : {}),
       handledBy: effectiveHandledBy,
+      ...(entryType === "expense" &&
+      personalUpi &&
+      effectiveHandledBy !== null
+        ? { personalUpi: true }
+        : {}),
       targetDate: effectiveTargetDate,
     });
     handleOpenChange(false);
@@ -404,6 +414,7 @@ export function OnlineEntrySheet({
                 setActiveIndex(0);
                 // A channel picked for an Income row must not leak into Out.
                 setChannelOverride(null);
+                if (next !== "expense") setPersonalUpi(false);
               }
             }}
             spacing={0}
@@ -438,6 +449,48 @@ export function OnlineEntrySheet({
               entryType={entryType}
             />
           </div>
+
+          {/* Personal UPI reimbursement — only for UPI expenses with a handler
+              profile. Default OFF so a normal expense stays clean. */}
+          {entryType === "expense" && effectiveHandledBy !== null && (
+            <button
+              type="button"
+              aria-pressed={personalUpi}
+              onClick={() => setPersonalUpi((prev) => !prev)}
+              className={cn(
+                "flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors",
+                personalUpi
+                  ? "border-udhari/40 bg-udhari-soft text-udhari"
+                  : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <Wallet
+                  className="size-3.5 shrink-0"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-[13px] leading-tight font-medium">
+                    Paid from own UPI (reimburse)
+                  </span>
+                  <span className="text-[11px] leading-tight text-muted-foreground">
+                    Personal UPI · business owes you back
+                  </span>
+                </span>
+              </span>
+              <span
+                className={cn(
+                  "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                  personalUpi
+                    ? "border-udhari/40 bg-card"
+                    : "border-border bg-card text-muted-foreground"
+                )}
+              >
+                {personalUpi ? "ON" : "OFF"}
+              </span>
+            </button>
+          )}
 
           {/* Party + Amount share ONE positioning context so the suggestion
               list opens BELOW the amount field instead of covering it. */}

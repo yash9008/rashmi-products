@@ -17,9 +17,15 @@ function makeSummary(input: Partial<DaySummary> & { date: string }): DaySummary 
   const upiExpenses = input.upiExpenses ?? 0;
   const cashAdded = input.cashAdded ?? 0;
   const cashDeposited = input.cashDeposited ?? 0;
+  const upiChangeReimbursed = input.upiChangeReimbursed ?? 0;
   const closingCash =
     input.closingCash ??
-    openingCash + cashAdded - cashDeposited + cashIncome - cashExpenses;
+    openingCash +
+      cashAdded -
+      cashDeposited +
+      cashIncome -
+      cashExpenses +
+      upiChangeReimbursed;
   const actualCashCount = input.actualCashCount ?? null;
   const effectiveClosingCash =
     input.effectiveClosingCash ??
@@ -42,14 +48,16 @@ function makeSummary(input: Partial<DaySummary> & { date: string }): DaySummary 
     cashDepositedTarget: input.cashDepositedTarget ?? "bank",
     cashIncome,
     upiIncome,
+    upiChangeReimbursed,
     totalIncome: input.totalIncome ?? cashIncome + upiIncome,
     cashExpenses,
     upiExpenses,
     totalExpenses: input.totalExpenses ?? cashExpenses + upiExpenses,
     operatingNet: input.operatingNet ?? 0,
     dayNet: input.dayNet ?? 0,
-    cashDayNet: input.cashDayNet ?? cashIncome - cashExpenses,
-    upiNet: input.upiNet ?? 0,
+    cashDayNet:
+      input.cashDayNet ?? cashIncome - cashExpenses + upiChangeReimbursed,
+    upiNet: input.upiNet ?? -upiChangeReimbursed,
     closingCash,
     effectiveClosingCash,
     hasCashShortfall: input.hasCashShortfall ?? closingCash < 0,

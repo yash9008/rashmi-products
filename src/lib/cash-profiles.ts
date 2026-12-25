@@ -1,5 +1,6 @@
 import type {
   CashProfile,
+  ChangeReimburseMode,
   DayRecord,
   EntryType,
   LedgerEntry,
@@ -140,34 +141,248 @@ export function isValidPouchHandedOver(raw: unknown): boolean {
 export interface PocketPersonSummary {
   profileId: string;
   name: string;
+  /**
+   * Physical cash collected by this person: cash income amount plus any
+   * change they gave back from their own pocket (`amount + changeGiven`).
+   */
   cashIn: number;
+  /** Physical cash expenses paid by this person from pocket. */
   cashOut: number;
+  /** Total change given from own pocket on cash income entries. */
+  ownChangeTotal: number;
+  /** Portion of own change paid back in cash. */
+  ownChangeCash: number;
+  /** Portion of own change paid back via UPI. */
+  ownChangeUpi: number;
+  /**
+   * Own change to be taken back from the pouch (`changeReimburseMode` is
+   * `"pouch"`): drop `cashIn` into the pouch and take this back in cash.
+   */
+  ownChangePouch: number;
+  /**
+   * Exact net physical cash to put into (+) / take from (−) the pouch:
+   * `cashIn − ownChangePouch − cashOut`.
+   */
   net: number;
+  /**
+   * Total GPay reimbursement owed back to this person: change reimbursed via
+   * UPI (`changeReimburseMode === "upi"`) plus UPI expenses paid from their
+   * own personal UPI (`personalUpi === true`).
+   */
+  personalUpiOut: number;
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function normalizeHandledBy(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 /**
- * Per-profile cash pocket math for one day.
+ * Sanitize `changeGiven`: valid only on cash income entries, positive, finite,
+ * rounded to 2 decimals. Everything else becomes `undefined`.
+ */
+export function normalizeChangeGiven(raw: unknown): number | undefined {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) {
+    return undefined;
+  }
+  const rounded = roundMoney(raw);
+  return rounded > 0 ? rounded : undefined;
+}
+
+function normalizeChangeGivenMode(raw: unknown): PaymentMode {
+  return raw === "cash" ? "cash" : "upi";
+}
+
+function normalizeChangeReimburseMode(raw: unknown): ChangeReimburseMode {
+  return raw === "upi" ? "upi" : "pouch";
+}
+
+export interface SettlementFieldInput {
+  type: EntryType;
+  mode: PaymentMode;
+  handledBy?: string | null;
+  changeGiven?: number | null;
+  changeGivenMode?: PaymentMode | null;
+  changeReimburseMode?: ChangeReimburseMode | null;
+  personalUpi?: boolean | null;
+}
+
+/**
+ * Effective reimbursement channel for a cash income entry with change given.
  *
- * Strictly `mode === "cash"` entries tagged with `handledBy`: UPI entries may
- * carry attribution for filtering, but never enter pocket math. Untagged
- * historical rows are excluded and remain clean.
+ * For a tagged delivery person it is their explicit choice (default `"pouch"`).
+ * For an untagged `Pouch` entry there is no person to reimburse: cash change
+ * came out of (and returns to) the box (`"pouch"`), while UPI change was sent
+ * from Business UPI so the extra cash stays in the box (`"upi"`).
+ */
+export function resolveChangeReimburseMode(
+  entry: SettlementFieldInput
+): ChangeReimburseMode | undefined {
+  if (entry.type !== "income" || entry.mode !== "cash") return undefined;
+  const change = normalizeChangeGiven(entry.changeGiven);
+  if (change === undefined) return undefined;
+  if (!normalizeHandledBy(entry.handledBy)) {
+    return normalizeChangeGivenMode(entry.changeGivenMode) === "cash"
+      ? "pouch"
+      : "upi";
+  }
+  return normalizeChangeReimburseMode(entry.changeReimburseMode);
+}
+
+/**
+ * Single source of truth for the cash-box / UPI-net offset caused by change
+ * reimbursed via Business GPay/UPI. Returns `changeGiven` (2dp) only for Cash
+ * income entries whose effective reimbursement mode is `"upi"`; otherwise `0`.
+ */
+export function getCashBoxChangeOffset(entry: SettlementFieldInput): number {
+  if (entry.type !== "income" || entry.mode !== "cash") return 0;
+  const change = normalizeChangeGiven(entry.changeGiven);
+  if (change === undefined) return 0;
+  return resolveChangeReimburseMode(entry) === "upi" ? change : 0;
+}
+
+/**
+ * `personalUpi` is only valid on a UPI expense handled by a person: the
+ * delivery person paid a business UPI expense from their own personal UPI.
+ */
+export function isPersonalUpiEligible(entry: {
+  type: EntryType;
+  mode: PaymentMode;
+  handledBy?: string | null;
+}): boolean {
+  if (!normalizeHandledBy(entry.handledBy)) return false;
+  return entry.type === "expense" && entry.mode === "upi";
+}
+
+/**
+ * Normalize the optional Delivery Person Settlement fields for one entry.
+ * Invalid combinations are stripped so old clients and bad payloads can never
+ * corrupt accounting or handoff math.
+ */
+export function sanitizeEntrySettlementFields(entry: SettlementFieldInput): {
+  changeGiven?: number;
+  changeGivenMode?: PaymentMode;
+  changeReimburseMode?: ChangeReimburseMode;
+  personalUpi?: boolean;
+} {
+  const isCashIncome = entry.type === "income" && entry.mode === "cash";
+  const changeGiven = isCashIncome
+    ? normalizeChangeGiven(entry.changeGiven)
+    : undefined;
+  const result: {
+    changeGiven?: number;
+    changeGivenMode?: PaymentMode;
+    changeReimburseMode?: ChangeReimburseMode;
+    personalUpi?: boolean;
+  } = {};
+
+  if (changeGiven !== undefined) {
+    const changeGivenMode = normalizeChangeGivenMode(entry.changeGivenMode);
+    const changeReimburseMode = resolveChangeReimburseMode({
+      ...entry,
+      changeGiven,
+      changeGivenMode,
+    });
+    result.changeGiven = changeGiven;
+    result.changeGivenMode = changeGivenMode;
+    if (changeReimburseMode !== undefined) {
+      result.changeReimburseMode = changeReimburseMode;
+    }
+  }
+
+  if (entry.personalUpi === true && isPersonalUpiEligible(entry)) {
+    result.personalUpi = true;
+  }
+  return result;
+}
+
+/**
+ * Per-profile cash pocket + personal reimbursement math for one day.
+ *
+ * Cash entries tagged with `handledBy` form the physical pouch handoff
+ * (`cashIn − ownChangePouch − cashOut`). Cash-income change flagged for UPI
+ * reimbursement and UPI expenses marked `personalUpi` form the GPay amount the
+ * business owes that handler back. Untagged historical rows are excluded.
  */
 export function computePouchHandoff(
   entries: ReadonlyArray<LedgerEntry>,
   profiles: ReadonlyArray<CashProfile>
 ): PocketPersonSummary[] {
-  const buckets = new Map<string, { cashInPaise: number; cashOutPaise: number }>();
+  const buckets = new Map<
+    string,
+    {
+      cashInPaise: number;
+      cashOutPaise: number;
+      ownChangeTotalPaise: number;
+      ownChangeCashPaise: number;
+      ownChangeUpiPaise: number;
+      ownChangePouchPaise: number;
+      personalUpiOutPaise: number;
+    }
+  >();
+  const ensureBucket = (id: string) => {
+    let bucket = buckets.get(id);
+    if (!bucket) {
+      bucket = {
+        cashInPaise: 0,
+        cashOutPaise: 0,
+        ownChangeTotalPaise: 0,
+        ownChangeCashPaise: 0,
+        ownChangeUpiPaise: 0,
+        ownChangePouchPaise: 0,
+        personalUpiOutPaise: 0,
+      };
+      buckets.set(id, bucket);
+    }
+    return bucket;
+  };
+
   for (const entry of entries) {
-    if (entry.mode !== "cash") continue;
-    const id = typeof entry.handledBy === "string" ? entry.handledBy.trim() : "";
+    const id = normalizeHandledBy(entry.handledBy);
     if (!id) continue;
     const amount = Number.isFinite(entry.amount) ? entry.amount : 0;
-    const paise = Math.round(amount * 100);
-    if (paise <= 0) continue;
-    const bucket = buckets.get(id) ?? { cashInPaise: 0, cashOutPaise: 0 };
-    if (entry.type === "income") bucket.cashInPaise += paise;
-    else bucket.cashOutPaise += paise;
-    buckets.set(id, bucket);
+    const amountPaise = Math.round(amount * 100);
+
+    if (entry.mode === "cash") {
+      if (entry.type === "income") {
+        const change = normalizeChangeGiven(entry.changeGiven) ?? 0;
+        const changePaise = Math.round(change * 100);
+        if (amountPaise <= 0 && changePaise <= 0) continue;
+        const bucket = ensureBucket(id);
+        bucket.cashInPaise += Math.max(0, amountPaise) + changePaise;
+        if (changePaise > 0) {
+          bucket.ownChangeTotalPaise += changePaise;
+          if (normalizeChangeGivenMode(entry.changeGivenMode) === "cash") {
+            bucket.ownChangeCashPaise += changePaise;
+          } else {
+            bucket.ownChangeUpiPaise += changePaise;
+          }
+          const reimburse = resolveChangeReimburseMode({
+            ...entry,
+            handledBy: id,
+            changeGiven: change,
+          });
+          if (reimburse === "upi") {
+            bucket.personalUpiOutPaise += changePaise;
+          } else {
+            bucket.ownChangePouchPaise += changePaise;
+          }
+        }
+      } else if (amountPaise > 0) {
+        ensureBucket(id).cashOutPaise += amountPaise;
+      }
+    } else if (
+      entry.type === "expense" &&
+      entry.personalUpi === true &&
+      amountPaise > 0
+    ) {
+      ensureBucket(id).personalUpiOutPaise += amountPaise;
+    }
   }
 
   const result: PocketPersonSummary[] = [];
@@ -176,16 +391,30 @@ export function computePouchHandoff(
     if (seen.has(profileId)) return;
     const bucket = buckets.get(profileId);
     if (!bucket) return;
-    if (bucket.cashInPaise <= 0 && bucket.cashOutPaise <= 0) return;
+    if (
+      bucket.cashInPaise <= 0 &&
+      bucket.cashOutPaise <= 0 &&
+      bucket.personalUpiOutPaise <= 0
+    ) {
+      return;
+    }
     seen.add(profileId);
-    const cashIn = bucket.cashInPaise / 100;
-    const cashOut = bucket.cashOutPaise / 100;
     result.push({
       profileId,
       name,
-      cashIn,
-      cashOut,
-      net: Math.round((bucket.cashInPaise - bucket.cashOutPaise)) / 100,
+      cashIn: roundMoney(bucket.cashInPaise / 100),
+      cashOut: roundMoney(bucket.cashOutPaise / 100),
+      ownChangeTotal: roundMoney(bucket.ownChangeTotalPaise / 100),
+      ownChangeCash: roundMoney(bucket.ownChangeCashPaise / 100),
+      ownChangeUpi: roundMoney(bucket.ownChangeUpiPaise / 100),
+      ownChangePouch: roundMoney(bucket.ownChangePouchPaise / 100),
+      net: roundMoney(
+        (bucket.cashInPaise -
+          bucket.ownChangePouchPaise -
+          bucket.cashOutPaise) /
+          100
+      ),
+      personalUpiOut: roundMoney(bucket.personalUpiOutPaise / 100),
     });
   };
 

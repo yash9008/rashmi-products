@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  computeDaySummary,
   computeMonthlyStatement,
   computePeriodStatement,
 } from "@/lib/accounting";
+import { buildCashBoxWalkParts } from "@/components/statements/helpers";
+import { normalizeStore } from "@/lib/storage";
 import {
   type DayRecord,
   type LedgerEntry,
@@ -380,4 +383,408 @@ test("E9: earned MoM compares against the previous period's earned profit", () =
   assert.equal(mtd.momComparison.prevEarnedNet, 11000);
   assert.equal(mtd.momComparison.earnedDeltaAmount, -8000);
   assert.equal(mtd.momComparison.earnedDeltaPercent, -72.7);
+});
+
+/* ---------------- Delivery Person Settlement Model ------------------------ */
+
+test("Settlement 1: ₹900 bill + ₹100 own change (Cash & UPI) settled From pouch conserves cash, UPI and P&L", () => {
+  const suruchi = makeEntry("suruchi-1", "income", 900, {
+    party: "Suruchi Sweets",
+    handledBy: "yash",
+    changeGiven: 100,
+    changeGivenMode: "cash",
+    changeReimburseMode: "pouch",
+  });
+  const day: DayRecord = {
+    ...makeDay("2026-12-01", [suruchi]),
+    openingCashOverride: 1000,
+  };
+  const store = makeStore([day]);
+
+  const summary = computeDaySummary("2026-12-01", store);
+  assert.equal(summary.totalIncome, 900, "bill revenue is ₹900, not ₹1,000");
+  assert.equal(summary.cashIncome, 900);
+  assert.equal(summary.upiChangeReimbursed, 0);
+  assert.equal(summary.cashDayNet, 900);
+  assert.equal(summary.upiNet, 0);
+  assert.equal(summary.dayNet, 900);
+  assert.equal(summary.closingCash, 1900);
+  assert.equal(round2(summary.cashDayNet + summary.upiNet), summary.dayNet);
+
+  const statement = computeMonthlyStatement("2026-12", store, "2026-12-15");
+  assert.equal(statement.totalIncome, 900);
+  assert.equal(statement.netProfit, 900);
+  assert.equal(statement.cashIncome, 900);
+  assert.equal(statement.totalUpiChangeReimbursed, 0);
+  assert.equal(statement.cashNet, 900);
+  assert.equal(statement.upiNet, 0);
+  assert.equal(statement.cashNet + statement.upiNet, statement.netProfit);
+  assert.equal(statement.openingCash, 1000);
+  assert.equal(statement.closingCash, 1900);
+  assert.equal(statement.manualOpeningAdjustment, 0);
+  assert.equal(
+    statement.incomeByParty.find((row) => row.name === "Suruchi Sweets")?.total,
+    900
+  );
+
+  const walkParts = buildCashBoxWalkParts(statement);
+  assert.equal(
+    walkParts.find((part) => part.key === "upiChange"),
+    undefined,
+    "no GPay change offset when change comes back from the pouch"
+  );
+  const walkedClosing = walkParts.reduce(
+    (sum, part) =>
+      part.operator === "−" ? sum - part.amount : sum + part.amount,
+    0
+  );
+  assert.equal(walkedClosing, statement.closingCash);
+});
+
+test("Settlement 2: ₹900 bill + ₹100 own change (UPI & Cash) reimbursed Via GPay conserves cash, UPI and P&L", () => {
+  const suruchi = makeEntry("suruchi-1", "income", 900, {
+    party: "Suruchi Sweets",
+    handledBy: "yash",
+    changeGiven: 100,
+    changeGivenMode: "upi",
+    changeReimburseMode: "upi",
+  });
+  const day: DayRecord = {
+    ...makeDay("2026-12-01", [suruchi]),
+    openingCashOverride: 1000,
+  };
+  const store = makeStore([day]);
+
+  const summary = computeDaySummary("2026-12-01", store);
+  assert.equal(summary.totalIncome, 900);
+  assert.equal(summary.cashIncome, 900);
+  assert.equal(summary.upiChangeReimbursed, 100);
+  assert.equal(summary.cashDayNet, 1000);
+  assert.equal(summary.upiNet, -100);
+  assert.equal(summary.dayNet, 900);
+  assert.equal(summary.closingCash, 2000);
+  assert.equal(
+    round2(summary.cashDayNet + summary.upiNet),
+    summary.dayNet,
+    "cash + UPI net equals day net"
+  );
+  assert.equal(summary.cashDayNet + summary.upiNet, summary.dayNet);
+
+  const statement = computeMonthlyStatement("2026-12", store, "2026-12-15");
+  assert.equal(statement.totalIncome, 900);
+  assert.equal(statement.netProfit, 900);
+  assert.equal(statement.cashIncome, 900);
+  assert.equal(statement.totalUpiChangeReimbursed, 100);
+  assert.equal(statement.cashNet, 1000);
+  assert.equal(statement.upiNet, -100);
+  assert.equal(statement.cashNet + statement.upiNet, statement.netProfit);
+  assert.equal(statement.openingCash, 1000);
+  assert.equal(statement.closingCash, 2000);
+  assert.equal(
+    statement.manualOpeningAdjustment,
+    0,
+    "Cash Bridge reconciles exactly with GPay change reimbursement"
+  );
+
+  const walkParts = buildCashBoxWalkParts(statement);
+  const changePart = walkParts.find((part) => part.key === "upiChange");
+  assert.deepEqual(changePart, {
+    key: "upiChange",
+    operator: "+",
+    label: "Change via GPay",
+    amount: 100,
+  });
+  const walkedClosing = walkParts.reduce(
+    (sum, part) =>
+      part.operator === "−" ? sum - part.amount : sum + part.amount,
+    0
+  );
+  assert.equal(walkedClosing, statement.closingCash);
+});
+
+test("Settlement 3: mixed day conserves Closing Cash, UPI Net and Net Profit across day + statement", () => {
+  const store = makeStore([
+    {
+      ...makeDay("2026-12-01", [
+        // Pouch-settled change: box +900, handoff net 900 (drop 1000, take 100 back)
+        makeEntry("pouch-change", "income", 900, {
+          party: "Anand Sweets",
+          handledBy: "yash",
+          changeGiven: 100,
+          changeGivenMode: "cash",
+          changeReimburseMode: "pouch",
+        }),
+        // GPay-settled change: box +550, UPI -50, handoff net 550 + GPay back 50
+        makeEntry("gpay-change", "income", 500, {
+          party: "Suruchi Sweets",
+          handledBy: "yash",
+          changeGiven: 50,
+          changeGivenMode: "upi",
+          changeReimburseMode: "upi",
+        }),
+        // Cash expense paid from pocket
+        makeEntry("cash-out", "expense", 200, {
+          party: "Dal",
+          handledBy: "yash",
+        }),
+        // Business UPI expense paid from personal UPI
+        makeEntry("personal-upi", "expense", 1320, {
+          party: "Oil",
+          mode: "upi",
+          handledBy: "yash",
+          personalUpi: true,
+        }),
+      ]),
+      openingCashOverride: 1000,
+    },
+  ]);
+
+  const summary = computeDaySummary("2026-12-01", store);
+  assert.equal(summary.totalIncome, 1400);
+  assert.equal(summary.cashIncome, 1400);
+  assert.equal(summary.totalExpenses, 1520);
+  assert.equal(summary.upiChangeReimbursed, 50);
+  assert.equal(summary.cashDayNet, 1250);
+  assert.equal(summary.upiNet, -1370);
+  assert.equal(summary.dayNet, -120);
+  assert.equal(summary.closingCash, 2250);
+  assert.equal(summary.cashDayNet + summary.upiNet, summary.dayNet);
+
+  const statement = computeMonthlyStatement("2026-12", store, "2026-12-15");
+  assert.equal(statement.totalIncome, 1400);
+  assert.equal(statement.totalExpenses, 1520);
+  assert.equal(statement.netProfit, -120);
+  assert.equal(statement.totalUpiChangeReimbursed, 50);
+  assert.equal(statement.cashNet, 1250);
+  assert.equal(statement.upiNet, -1370);
+  assert.equal(statement.cashNet + statement.upiNet, statement.netProfit);
+  assert.equal(statement.closingCash, 2250);
+  assert.equal(statement.manualOpeningAdjustment, 0);
+});
+
+test("Settlement 4: fractional rounding has no float drift and conserves totals", () => {
+  const store = makeStore([
+    {
+      ...makeDay("2026-12-01", [
+        makeEntry("a", "income", 450.5, {
+          changeGiven: 49.5,
+          changeGivenMode: "upi",
+          changeReimburseMode: "upi",
+          handledBy: "yash",
+        }),
+        makeEntry("b", "income", 100.1, {
+          changeGiven: 0.2,
+          changeGivenMode: "cash",
+          changeReimburseMode: "upi",
+          handledBy: "yash",
+        }),
+      ]),
+      openingCashOverride: 0,
+    },
+  ]);
+
+  const summary = computeDaySummary("2026-12-01", store);
+  assert.equal(summary.cashIncome, 550.6);
+  assert.equal(summary.upiChangeReimbursed, 49.7);
+  assert.equal(summary.cashDayNet, 600.3);
+  assert.equal(summary.upiNet, -49.7);
+  assert.equal(summary.dayNet, 550.6);
+  assert.equal(summary.closingCash, 600.3);
+  assert.equal(round2(summary.cashDayNet + summary.upiNet), summary.dayNet);
+
+  const statement = computeMonthlyStatement("2026-12", store, "2026-12-15");
+  assert.equal(statement.cashNet, 600.3);
+  assert.equal(statement.upiNet, -49.7);
+  assert.equal(statement.netProfit, 550.6);
+  assert.equal(round2(statement.cashNet + statement.upiNet), statement.netProfit);
+  assert.equal(statement.manualOpeningAdjustment, 0);
+});
+
+test("Settlement 5: Oil ₹1,320 UPI expense leaves closing cash unchanged with or without personal UPI", () => {
+  const makeOilStore = (personalUpi: boolean, handledBy: string) =>
+    makeStore([
+      {
+        ...makeDay("2026-12-01", [
+          makeEntry("oil-1", "expense", 1320, {
+            party: "Oil",
+            mode: "upi",
+            handledBy,
+            ...(personalUpi ? { personalUpi: true } : {}),
+          }),
+        ]),
+        openingCashOverride: 5000,
+      },
+    ]);
+
+  for (const [personalUpi, handledBy] of [
+    [false, "rashmi"],
+    [true, "yash"],
+  ] as const) {
+    const store = makeOilStore(personalUpi, handledBy);
+    const summary = computeDaySummary("2026-12-01", store);
+    assert.equal(summary.closingCash, 5000);
+    assert.equal(summary.cashDayNet, 0);
+    assert.equal(summary.upiNet, -1320);
+    assert.equal(summary.dayNet, -1320);
+
+    const statement = computeMonthlyStatement("2026-12", store, "2026-12-15");
+    assert.equal(statement.closingCash, 5000);
+    assert.equal(statement.upiNet, -1320);
+    assert.equal(statement.netProfit, -1320);
+    assert.equal(statement.cashNet + statement.upiNet, statement.netProfit);
+    assert.equal(statement.manualOpeningAdjustment, 0);
+  }
+});
+
+test("Settlement 6: storage sanitization strips invalid values and combinations", () => {
+  const baseDay = {
+    date: "2026-12-10",
+    openingCashOverride: null,
+    cashAdded: 0,
+    cashDeposited: 0,
+    actualCashCount: null,
+  };
+  const rawEntry = (
+    id: string,
+    type: "income" | "expense",
+    mode: "cash" | "upi",
+    extra: Record<string, unknown> = {}
+  ) => ({
+    id,
+    type,
+    party: id,
+    amount: 100,
+    mode,
+    createdAt: "2026-12-10T10:00:00.000Z",
+    ...extra,
+  });
+
+  const normalized = normalizeStore({
+    version: 1,
+    cashBoxMode: "continuous",
+    days: {
+      "2026-12-10": {
+        ...baseDay,
+        entries: [
+          rawEntry("neg", "income", "cash", {
+            handledBy: "yash",
+            changeGiven: -5,
+            changeGivenMode: "upi",
+            changeReimburseMode: "upi",
+          }),
+          rawEntry("nan", "income", "cash", {
+            handledBy: "yash",
+            changeGiven: Number.NaN,
+            changeGivenMode: "cash",
+            changeReimburseMode: "pouch",
+          }),
+          rawEntry("exp-change", "expense", "cash", {
+            handledBy: "yash",
+            changeGiven: 20,
+            changeReimburseMode: "upi",
+          }),
+          rawEntry("upi-change", "income", "upi", {
+            handledBy: "yash",
+            changeGiven: 20,
+            changeReimburseMode: "upi",
+          }),
+          rawEntry("no-handler", "expense", "upi", {
+            personalUpi: true,
+          }),
+          rawEntry("empty-handler", "expense", "upi", {
+            handledBy: "   ",
+            personalUpi: true,
+          }),
+          rawEntry("upi-income", "income", "upi", {
+            handledBy: "yash",
+            personalUpi: true,
+          }),
+          rawEntry("cash-expense", "expense", "cash", {
+            handledBy: "yash",
+            personalUpi: true,
+          }),
+          rawEntry("valid-change", "income", "cash", {
+            handledBy: "rashmi",
+            changeGiven: 12.345,
+            changeGivenMode: "cash",
+            changeReimburseMode: "upi",
+          }),
+          rawEntry("valid-pouch-change", "income", "cash", {
+            changeGiven: 50,
+            changeGivenMode: "cash",
+          }),
+          rawEntry("valid-gpay-pouch", "income", "cash", {
+            changeGiven: 50,
+            changeGivenMode: "upi",
+          }),
+          rawEntry("valid-personal-expense", "expense", "upi", {
+            handledBy: "yash",
+            personalUpi: true,
+          }),
+        ],
+      },
+    },
+    knownIncomeParties: [],
+    knownExpenseLabels: [],
+    products: [],
+    udhariOrders: [],
+    udhariPayments: [],
+    knownUdhariCustomers: [],
+  });
+  assert.ok(normalized);
+  const entries = normalized!.days["2026-12-10"].entries;
+  const byId = (id: string) => entries.find((entry) => entry.id === id)!;
+
+  for (const id of [
+    "neg",
+    "nan",
+    "exp-change",
+    "upi-change",
+    "no-handler",
+    "empty-handler",
+    "upi-income",
+    "cash-expense",
+  ]) {
+    const entry = byId(id);
+    assert.equal("changeGiven" in entry, false, `${id} change stripped`);
+    assert.equal("changeGivenMode" in entry, false, `${id} change mode stripped`);
+    assert.equal(
+      "changeReimburseMode" in entry,
+      false,
+      `${id} reimburse mode stripped`
+    );
+    assert.equal("personalUpi" in entry, false, `${id} personal UPI stripped`);
+  }
+
+  const validChange = byId("valid-change");
+  assert.equal(validChange.changeGiven, 12.35);
+  assert.equal(validChange.changeGivenMode, "cash");
+  assert.equal(validChange.changeReimburseMode, "upi");
+  assert.equal("personalUpi" in validChange, false);
+
+  const pouchChange = byId("valid-pouch-change");
+  assert.equal(pouchChange.changeGiven, 50);
+  assert.equal(pouchChange.changeGivenMode, "cash");
+  assert.equal(pouchChange.changeReimburseMode, "pouch");
+  assert.equal("handledBy" in pouchChange, false);
+
+  const gpayPouch = byId("valid-gpay-pouch");
+  assert.equal(gpayPouch.changeGiven, 50);
+  assert.equal(gpayPouch.changeGivenMode, "upi");
+  assert.equal(
+    gpayPouch.changeReimburseMode,
+    "upi",
+    "Pouch + UPI change is settled via business UPI (no person to reimburse)"
+  );
+
+  const validPersonalExpense = byId("valid-personal-expense");
+  assert.equal("changeGiven" in validPersonalExpense, false);
+  assert.equal(validPersonalExpense.personalUpi, true);
+
+  const summary = computeDaySummary("2026-12-10", normalized!);
+  assert.equal(
+    summary.upiChangeReimbursed,
+    12.35 + 50,
+    "only valid cash-income offsets with effective UPI reimbursement count"
+  );
 });

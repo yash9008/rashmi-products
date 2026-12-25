@@ -12,6 +12,7 @@ import {
   toPaise,
 } from "@/lib/party-channels";
 import { formatCompactRangeLabel, parseISODate } from "@/lib/format";
+import { getCashBoxChangeOffset } from "@/lib/cash-profiles";
 
 /**
  * Shared types + pure derived-series helpers for the Statements surface.
@@ -88,7 +89,13 @@ export function dayIsException(day: DaySummary): boolean {
 export function scopedTotals(
   statement: MonthlyStatement,
   scope: ChannelScope
-): { inflow: number; outflow: number; net: number; activeDays: number } {
+): {
+  inflow: number;
+  outflow: number;
+  net: number;
+  activeDays: number;
+  upiChangeReimbursed: number;
+} {
   if (scope === "cash") {
     return {
       inflow: statement.cashIncome,
@@ -97,6 +104,7 @@ export function scopedTotals(
       activeDays: statement.days.filter(
         (d) => d.cashIncomeCount + d.cashExpenseCount > 0
       ).length,
+      upiChangeReimbursed: statement.totalUpiChangeReimbursed,
     };
   }
   if (scope === "upi") {
@@ -105,8 +113,11 @@ export function scopedTotals(
       outflow: statement.upiExpenses,
       net: statement.upiNet,
       activeDays: statement.days.filter(
-        (d) => d.upiIncomeCount + d.upiExpenseCount > 0
+        (d) =>
+          d.upiIncomeCount + d.upiExpenseCount > 0 ||
+          d.upiChangeReimbursed > 0
       ).length,
+      upiChangeReimbursed: statement.totalUpiChangeReimbursed,
     };
   }
   return {
@@ -114,6 +125,7 @@ export function scopedTotals(
     outflow: statement.totalExpenses,
     net: statement.netProfit,
     activeDays: statement.activeDaysCount,
+    upiChangeReimbursed: statement.totalUpiChangeReimbursed,
   };
 }
 
@@ -513,18 +525,24 @@ export function getCarriedClosingCash(
 
     let cashIncome = 0;
     let cashExpenses = 0;
+    let upiChangeReimbursed = 0;
     for (const entry of record.entries) {
       if (entry.mode !== "cash") continue;
       const amt = Number.isFinite(entry.amount) ? entry.amount : 0;
-      if (entry.type === "income") cashIncome += amt;
-      else cashExpenses += amt;
+      if (entry.type === "income") {
+        cashIncome += amt;
+        upiChangeReimbursed += getCashBoxChangeOffset(entry);
+      } else {
+        cashExpenses += amt;
+      }
     }
     const closing = roundMoney(
       opening +
         (Number.isFinite(record.cashAdded) ? record.cashAdded : 0) -
         (Number.isFinite(record.cashDeposited) ? record.cashDeposited : 0) +
         roundMoney(cashIncome) -
-        roundMoney(cashExpenses)
+        roundMoney(cashExpenses) +
+        roundMoney(upiChangeReimbursed)
     );
     lastClosing =
       record.actualCashCount !== null &&
@@ -590,6 +608,7 @@ export type CashBoxWalkPartKey =
   | "opening"
   | "cashIn"
   | "cashOut"
+  | "upiChange"
   | "float"
   | "deposited";
 
@@ -620,7 +639,7 @@ export function buildCashBoxWalkParts(
     | "cashExpenses"
     | "totalCashAdded"
     | "totalCashDeposited"
-  >
+  > & { totalUpiChangeReimbursed?: number }
 ): CashBoxWalkPart[] {
   const opening = Number.isFinite(statement.openingCash)
     ? roundMoney(statement.openingCash)
@@ -631,12 +650,27 @@ export function buildCashBoxWalkParts(
   const cashOut = Number.isFinite(statement.cashExpenses)
     ? Math.abs(roundMoney(statement.cashExpenses))
     : 0;
+  const upiChange =
+    typeof statement.totalUpiChangeReimbursed === "number" &&
+    Number.isFinite(statement.totalUpiChangeReimbursed) &&
+    statement.totalUpiChangeReimbursed > 0
+      ? roundMoney(statement.totalUpiChangeReimbursed)
+      : 0;
 
   const parts: CashBoxWalkPart[] = [
     { key: "opening", operator: "", label: "Opening", amount: opening },
     { key: "cashIn", operator: "+", label: "Cash In", amount: cashIn },
     { key: "cashOut", operator: "−", label: "Cash Out", amount: cashOut },
   ];
+
+  if (upiChange > 0) {
+    parts.push({
+      key: "upiChange",
+      operator: "+",
+      label: "Change via GPay",
+      amount: upiChange,
+    });
+  }
 
   if (statement.totalCashAdded > 0) {
     parts.push({
