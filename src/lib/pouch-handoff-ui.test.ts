@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  computePouchHandoffTotals,
   isPouchHandoffSettled,
   pouchHandoffTitle,
   shouldCollapsePouchHandoff,
@@ -141,6 +142,74 @@ test("pouch-settled own change leaves net ₹900 and needs a tick before settlin
     }),
     true
   );
+});
+
+test("totals: mixed signs summing to zero track pending cash across partial ticks", () => {
+  const mixed: PouchHandoffPerson[] = [
+    { profileId: "yash", net: 500 },
+    { profileId: "rashmi", net: -500 },
+  ];
+  const initial = computePouchHandoffTotals(mixed);
+  assert.equal(initial.totalNet, 0);
+  assert.equal(Object.is(initial.totalNet, -0), false);
+  assert.equal(initial.pendingNet, 0);
+  assert.equal(initial.cashPeopleCount, 2);
+  assert.equal(initial.allCashSettled, false);
+  assert.equal(initial.hasAnyCashHandedOver, false);
+
+  const oneTicked = computePouchHandoffTotals(mixed, { yash: true });
+  assert.equal(oneTicked.pendingNet, -500);
+  assert.equal(oneTicked.hasAnyCashHandedOver, true);
+  assert.equal(oneTicked.allCashSettled, false);
+
+  const bothTicked = computePouchHandoffTotals(mixed, {
+    yash: true,
+    rashmi: true,
+  });
+  assert.equal(bothTicked.pendingNet, 0);
+  assert.equal(bothTicked.allCashSettled, true);
+});
+
+test("totals: floating-point paise precision rounds to exact rupees", () => {
+  const decimal: PouchHandoffPerson[] = [
+    { profileId: "yash", net: 100.1 },
+    { profileId: "rashmi", net: 200.2 },
+  ];
+  const totals = computePouchHandoffTotals(decimal);
+  assert.equal(totals.totalNet, 300.3);
+  assert.equal(
+    computePouchHandoffTotals(decimal, { yash: true }).pendingNet,
+    200.2
+  );
+});
+
+test("totals: 1 cash person + 1 personal-UPI-only person", () => {
+  const mixed: PouchHandoffPerson[] = [
+    { profileId: "yash", net: 6352, personalUpiOut: 0 },
+    { profileId: "rashmi", net: 0, personalUpiOut: 500 },
+  ];
+  const totals = computePouchHandoffTotals(mixed);
+  assert.equal(totals.cashPeopleCount, 1);
+  assert.equal(totals.totalNet, 6352);
+  assert.equal(totals.totalPersonalUpi, 500);
+  assert.equal(totals.pendingPersonalUpi, 500);
+  assert.equal(totals.allCashSettled, false);
+
+  const ticked = computePouchHandoffTotals(mixed, { rashmi: true });
+  assert.equal(ticked.pendingNet, 6352);
+  assert.equal(ticked.hasAnyCashHandedOver, false);
+  assert.equal(ticked.pendingPersonalUpi, 0);
+});
+
+test("totals: empty people array yields zeroed totals", () => {
+  const totals = computePouchHandoffTotals([]);
+  assert.equal(totals.totalNet, 0);
+  assert.equal(totals.pendingNet, 0);
+  assert.equal(totals.cashPeopleCount, 0);
+  assert.equal(totals.hasAnyCashHandedOver, false);
+  assert.equal(totals.allCashSettled, false);
+  assert.equal(totals.totalPersonalUpi, 0);
+  assert.equal(totals.pendingPersonalUpi, 0);
 });
 
 test("past day with only personal UPI pending stays expanded until handed over", () => {

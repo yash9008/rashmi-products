@@ -6,6 +6,7 @@ import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { computePouchHandoff, profileInitial } from "@/lib/cash-profiles";
 import { formatINR } from "@/lib/format";
 import {
+  computePouchHandoffTotals,
   pouchHandoffTitle,
   shouldCollapsePouchHandoff,
 } from "@/lib/pouch-handoff-ui";
@@ -43,6 +44,7 @@ export function PouchHandoffStrip({
   );
 
   const handedOverMap = pouchHandedOver ?? {};
+  const totals = computePouchHandoffTotals(people, handedOverMap);
   const hasAnyReimbursement = people.some(
     (person) =>
       (person.ownChangePouch ?? 0) > 0 || (person.personalUpiOut ?? 0) > 0
@@ -106,6 +108,9 @@ export function PouchHandoffStrip({
                   }`
               )
               .join(" · ")}
+            {totals.cashPeopleCount >= 2
+              ? ` · Total ${formatINR(totals.totalNet, { signed: true })}`
+              : ""}
           </span>
           <button
             type="button"
@@ -137,6 +142,51 @@ export function PouchHandoffStrip({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {totals.cashPeopleCount >= 2 && (
+            <span
+              data-testid="pouch-handoff-total"
+              className={cn(
+                "num-tabular inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-tight font-medium whitespace-nowrap",
+                totals.allCashSettled
+                  ? totals.totalNet >= 0
+                    ? "border-income/30 bg-income-soft/70 text-income"
+                    : "border-expense/30 bg-expense-soft/70 text-expense"
+                  : totals.hasAnyCashHandedOver
+                    ? "border-border bg-muted/60 text-muted-foreground"
+                    : totals.totalNet > 0
+                      ? "border-income/30 bg-income-soft/70 text-income"
+                      : totals.totalNet < 0
+                        ? "border-expense/30 bg-expense-soft/70 text-expense"
+                        : "border-border bg-muted/60 text-muted-foreground"
+              )}
+            >
+              {totals.allCashSettled ? (
+                <>
+                  <span>{totals.totalNet > 0 ? "✓ In pouch" : "✓ Settled"}</span>
+                  <span>{formatINR(totals.totalNet, { signed: true })}</span>
+                </>
+              ) : totals.hasAnyCashHandedOver ? (
+                <>
+                  <span>Left</span>
+                  <span>{formatINR(totals.pendingNet, { signed: true })}</span>
+                  <span className="opacity-70">
+                    / {formatINR(totals.totalNet, { signed: true })}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>
+                    {totals.totalNet > 0
+                      ? "To pouch"
+                      : totals.totalNet < 0
+                        ? "From pouch"
+                        : "Pouch net"}
+                  </span>
+                  <span>{formatINR(totals.totalNet, { signed: true })}</span>
+                </>
+              )}
+            </span>
+          )}
           {activePersonFilter && (
             <span className="text-[11px] font-medium text-primary">
               Filtered ·{" "}
@@ -235,7 +285,7 @@ export function PouchHandoffStrip({
                   {ownChangePouch > 0 ? (
                     <>
                       <span
-                        className="num-tabular truncate text-[10px] leading-tight text-muted-foreground"
+                        className="num-tabular break-words leading-snug text-[10px] text-muted-foreground sm:truncate sm:leading-tight"
                         title={`Cash in ${formatPlain(person.cashIn)} · Own change from pouch ${formatPlain(ownChangePouch)} · Cash out ${formatPlain(person.cashOut)}`}
                       >
                         Collected {formatPlain(person.cashIn)} · Own change{" "}
@@ -245,7 +295,7 @@ export function PouchHandoffStrip({
                           ? ` · Out ${formatPlain(person.cashOut)}`
                           : ""}
                       </span>
-                      <span className="num-tabular truncate text-[10px] leading-tight font-medium text-primary">
+                      <span className="num-tabular break-words leading-snug text-[10px] font-medium text-primary sm:truncate sm:leading-tight">
                         {person.cashOut === 0
                           ? `Drop ${formatPlain(person.cashIn)}, take ${formatPlain(ownChangePouch)} back`
                           : `Take ${formatPlain(ownChangePouch)} change from pouch`}
@@ -253,7 +303,7 @@ export function PouchHandoffStrip({
                     </>
                   ) : hasCashMove ? (
                     <span
-                      className="num-tabular truncate text-[10px] leading-tight text-muted-foreground"
+                      className="num-tabular break-words leading-snug text-[10px] text-muted-foreground sm:truncate sm:leading-tight"
                       title={`Cash in ${formatPlain(person.cashIn)} · Cash out ${formatPlain(person.cashOut)}`}
                     >
                       In {formatPlain(person.cashIn)} · Out{" "}
@@ -261,7 +311,7 @@ export function PouchHandoffStrip({
                     </span>
                   ) : hasPersonalUpi ? (
                     <span
-                      className="num-tabular truncate text-[10px] leading-tight text-muted-foreground"
+                      className="num-tabular break-words leading-snug text-[10px] text-muted-foreground sm:truncate sm:leading-tight"
                       title={`Own UPI expense ${formatPlain(personalUpiOut)} paid by ${person.name} — GPay back`}
                     >
                       Own UPI expense {formatPlain(personalUpiOut)}
@@ -269,7 +319,7 @@ export function PouchHandoffStrip({
                   ) : null}
                   {hasPersonalUpi && hasCashMove && (
                     <span
-                      className="num-tabular truncate text-[10px] leading-tight font-medium text-udhari"
+                      className="num-tabular break-words leading-snug text-[10px] font-medium text-udhari sm:truncate sm:leading-tight"
                       title={`GPay back ${formatPlain(personalUpiOut)} to ${person.name}`}
                     >
                       Own change / UPI {formatPlain(personalUpiOut)} · GPay back
