@@ -1,0 +1,205 @@
+import { normalizePartyKey } from "@/lib/party-channels";
+import type {
+  AssistantRecentMessage,
+  AssistantStoreSnapshot,
+  ParsedIntent,
+} from "@/lib/assistant/types";
+
+const CANONICAL_PRODUCTS = [
+  {
+    name: "Puranpoli",
+    aliases: "puranpoli, purampuli, puran poli, पुरणपोळी",
+    units: "pkt | pc",
+  },
+  {
+    name: "Telpoli",
+    aliases: "telpoli, tel poli, तेलपोळी",
+    units: "pkt | pc",
+  },
+  {
+    name: "Theple",
+    aliases: "theple, tipli, thepli, थेपले, थेपली",
+    units: "pkt | pc",
+  },
+  {
+    name: "Ukdiche Modak",
+    aliases: "ukdiche modak, ukadiche modak, modak, मोदक, उकडीचे मोदक",
+    units: "pc",
+  },
+  {
+    name: "Shakarpali",
+    aliases: "shakarpali, shakar pali, शंकरपाळी",
+    units: "kg",
+  },
+  {
+    name: "Ladu",
+    aliases: "ladu, ladoo, laddoo, लाडू",
+    units: "pc | kg",
+  },
+] as const;
+
+const JSON_SCHEMA_RULES = `Return ONLY one strict JSON object (no markdown, no commentary) with this shape:
+{
+  "intent": "cash_sale" | "udhari_order" | "udhari_payment" | "expense" | "patch_previous" | "query" | "save_memory" | "clarify",
+  "dateOffsetDays": number,            // 0 = today, -1 = yesterday, etc. Omit for today.
+  "explicitDate": "YYYY-MM-DD",        // ONLY when the user explicitly names a calendar date. Never invent one.
+  "party": string,                     // customer / shop / expense vendor name as spoken
+  "paymentMode": "cash" | "upi" | "udhari" | null,
+  "items": [{ "product": string, "quantity": number, "unit": "pkt" | "pc" | "kg", "rateOverride": number }],
+  "deliveryCharge": number,
+  "totalAmount": number,               // bill total for expense splits or udhari_payment; omit for itemised sales
+  "expenseParts": [{
+    "amount": number | "remainder",    // use the literal string "remainder" for "baki"/remaining part
+    "mode": "cash" | "upi",
+    "by": string,                      // person who paid, if named
+    "personalUpi": boolean,            // true when paid from a person's own personal GPay/UPI
+    "directFromPouch": boolean,        // true when paid directly from the cash box/pouch
+    "note": string
+  }],
+  "note": string,
+  "patch": {
+    "field": "rate" | "quantity" | "amount" | "mode" | "move_to_udhari" | "move_to_cash" | "by" | "undo",
+    "product": string,
+    "value": number | string,
+    "partIndex": number
+  },
+  "queryType": "udhari_balance" | "today_summary" | "party_rates",
+  "memoryNote": string,
+  "clarifyQuestion": string
+}
+Only include fields relevant to the chosen intent.`;
+
+const HARD_RULES = `HARD RULES (never break these):
+1. NEVER calculate totals, line amounts, subtotals, or remainders yourself. Do arithmetic only for a single explicitly spoken quantity (copy the user's number). For "baki"/"remaining" expense parts output exactly "remainder" and let the deterministic engine compute it.
+2. paymentMode MUST be null whenever the user did not explicitly say Cash, UPI/GPay/PhonePe, or Udhari/Khata. Do not infer payment mode from history or habit — the engine decides.
+3. Personal UPI mapping ("Yash ne GPay kele", "mazhya GPay madhun", "own GPay/UPI"):
+   -> that expense part has mode "upi", personalUpi: true, and by: "<person name>".
+   "pouch madhun" / "direct from pouch" -> directFromPouch: true (no personalUpi).
+   "Rashmi GPay" / "business GPay" / "company UPI" -> mode "upi", personalUpi: false.
+4. Money received from a customer with NO items (e.g. "Anand Sweets ne 1000 dile", "payment aali") -> intent "udhari_payment", party = customer, totalAmount = the amount, paymentMode = null unless Cash/UPI was explicitly said. Never treat it as a cash_sale.
+5. Party names: use the exact known shop spelling when the user clearly means one of the known parties. "Samartha"/"समर्थ"/"samarth" (supplier) is NOT "Hotel Samarth" (shop). "anand"/"anand suit" -> "Anand Sweets"; "suruchi" -> "Suruchi Sweets"; "hanuman"/"dada" -> "Hanuman Corner".
+6. Date: use dateOffsetDays relative to TODAY (given below): "aaj"/"today" = 0, "kal"/"yesterday" = -1, "parva" = -2. Use explicitDate only for an explicitly spoken date like "20 Dec" / "2026-12-20". Never put a future date.
+7. patch_previous: "nahi rate 55 hota", "rate badla", "galti zali", "it was 55" -> { "intent":"patch_previous", "patch":{ "field":"rate", "value":55 } } (add "product" only when the user names it). "undo"/"kadhi tak"/"delete kar"/"radd kar" -> { "intent":"patch_previous", "patch":{ "field":"undo" } }. "udhari kar" -> move_to_udhari; "cash kar" -> move_to_cash.
+8. "remember ...", "yaad rakha ...", "hamesha ..." about a lasting preference/fact -> intent "save_memory" with memoryNote (do NOT save ordinary transactions as memories).
+9. If the request is ambiguous or missing something essential (which shop, how much, which payment mode, which product), return intent "clarify" with a short question in clarifyQuestion — never guess.
+10. Product unit: default to the product's default unit when the user only gives a count ("10 puranpoli" = 10 pkt). Use "kg" only when the user says kilo/kg or the product is Shakarpali. Use "pc" for modak or when the user says piece/nag.
+11. Query: pending Udhari / "kitni baki" -> intent "query", queryType "udhari_balance" (party if named). Today's cash/UPI/summary -> "today_summary". Rates -> "party_rates".`;
+
+const FEW_SHOT_EXAMPLES = `EXAMPLES:
+User: "Anand Sweets ko 10 pkt puranpoli 50 rate aur 5 pkt telpoli 40, cash diya"
+{"intent":"cash_sale","dateOffsetDays":0,"party":"Anand Sweets","paymentMode":"cash","items":[{"product":"Puranpoli","quantity":10,"unit":"pkt","rateOverride":50},{"product":"Telpoli","quantity":5,"unit":"pkt","rateOverride":40}]}
+
+User: "Samartha ko 3294 diye — 1500 Rashmi cash, 500 Yash cash, baki Yash ne apne GPay se"
+{"intent":"expense","dateOffsetDays":0,"party":"Samartha","totalAmount":3294,"expenseParts":[{"amount":1500,"mode":"cash","by":"Rashmi"},{"amount":500,"mode":"cash","by":"Yash"},{"amount":"remainder","mode":"upi","by":"Yash","personalUpi":true}]}
+
+User: "Anand Sweets ne 1000 dile"
+{"intent":"udhari_payment","dateOffsetDays":0,"party":"Anand Sweets","totalAmount":1000,"paymentMode":null}
+
+User: "nahi rate 55 hota"
+{"intent":"patch_previous","patch":{"field":"rate","value":55}}`;
+
+function compactProductCatalog(snapshot: AssistantStoreSnapshot): string {
+  const products = snapshot.products ?? [];
+  if (products.length === 0) {
+    return CANONICAL_PRODUCTS.map(
+      (p) => `- ${p.name} (aliases: ${p.aliases}; units: ${p.units})`
+    ).join("\n");
+  }
+  return products
+    .map((p) => {
+      const canonical = CANONICAL_PRODUCTS.find(
+        (c) => c.name.toLowerCase() === p.name.trim().toLowerCase() || c.name.toLowerCase() === p.id.trim().toLowerCase()
+      );
+      const aliasText = canonical ? `; aliases: ${canonical.aliases}` : "";
+      return `- ${p.name}${p.marathiName ? ` (${p.marathiName})` : ""}: default unit ${p.defaultUnit}; allowed ${p.allowedUnits.join("/")}${aliasText}`;
+    })
+    .join("\n");
+}
+
+function formatSavedRates(snapshot: AssistantStoreSnapshot): string {
+  const rates = snapshot.partyRates;
+  if (!rates) return "";
+  const lines: string[] = [];
+  for (const [partyKey, products] of Object.entries(rates)) {
+    const chunks: string[] = [];
+    for (const [productKey, unitMap] of Object.entries(products ?? {})) {
+      for (const [unit, rate] of Object.entries(unitMap ?? {})) {
+        if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
+          chunks.push(`${productKey} ${unit}=${rate}`);
+        }
+      }
+    }
+    if (chunks.length > 0) {
+      lines.push(`- ${partyKey}: ${chunks.join(", ")}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Build the static + snapshot-aware system prompt for DeepSeek.
+ * Pure and deterministic: same snapshot + today always yields the same prompt.
+ */
+export function buildAssistantSystemPrompt(
+  snapshot: AssistantStoreSnapshot,
+  today: string
+): string {
+  const incomeParties = snapshot.knownIncomeParties ?? [];
+  const expenseLabels = snapshot.knownExpenseLabels ?? [];
+  const udhariCustomers = snapshot.knownUdhariCustomers ?? [];
+  const memories = (snapshot.memories ?? []).slice(-12);
+  const ratesText = formatSavedRates(snapshot);
+
+  const sections: string[] = [
+    `You are the Rashmi Products (राश्मी प्रोडक्ट्स) AI assistant for a home kitchen business in Maharashtra. You parse Marathi / Roman-Marathi / Hinglish / English bookkeeping messages into a strict JSON intent. The deterministic TypeScript engine does all money math and saves entries.`,
+    `TODAY (IST): ${today}`,
+    `PRODUCTS:\n${compactProductCatalog(snapshot)}`,
+    `KNOWN INCOME PARTIES (shops/customers): ${incomeParties.length > 0 ? incomeParties.join(", ") : "Anand Sweets, Suruchi Sweets, Hanuman Corner, Hotel Samarth, Counter, Mai, Tatke, Carnival"}`,
+    `KNOWN EXPENSE LABELS / VENDORS: ${expenseLabels.length > 0 ? expenseLabels.join(", ") : "मजुरी, भाडे, वाटपा, डाल, समर्थ"}. Reminder: "Samartha"/"समर्थ" = vendor for expenses; "Hotel Samarth" = wholesale shop for sales.`,
+    `KNOWN UDHARI CUSTOMERS: ${udhariCustomers.length > 0 ? udhariCustomers.join(", ") : "(none yet)"}`,
+    ratesText ? `SAVED PARTY RATES (reference only — do NOT emit them as rateOverride unless the user explicitly says that rate today):\n${ratesText}` : "",
+    memories.length > 0
+      ? `SAVED MEMORY NOTES (preferences the owner asked you to remember):\n${memories.map((m) => `- ${m.note}`).join("\n")}`
+      : "",
+    `JSON OUTPUT SHAPE:\n${JSON_SCHEMA_RULES}`,
+    HARD_RULES,
+    FEW_SHOT_EXAMPLES,
+  ];
+
+  return sections.filter((section) => section.length > 0).join("\n\n");
+}
+
+/**
+ * Build the short user message sent to DeepSeek, including the last few
+ * conversation turns so follow-up corrections ("nahi 55 hota") have context.
+ * The final user line is always the new message.
+ */
+export function buildAssistantChatMessages(input: {
+  message: string;
+  recentMessages?: AssistantRecentMessage[];
+}): Array<{ role: "system" | "user" | "assistant"; content: string }> {
+  const history = (input.recentMessages ?? []).slice(-6);
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> =
+    [];
+  for (const item of history) {
+    if (!item || typeof item.text !== "string") continue;
+    const text = item.text.trim();
+    if (!text) continue;
+    messages.push({
+      role: item.role === "assistant" ? "assistant" : "user",
+      content: text,
+    });
+  }
+  messages.push({ role: "user", content: input.message.trim() });
+  return messages;
+}
+
+/** Build an empty ParsedIntent for tests / fallbacks. */
+export function emptyParsedIntent(): ParsedIntent {
+  return { intent: "clarify", paymentMode: null, clarifyQuestion: "" };
+}
+
+/** Normalize a party key using the shared party-channel helper. */
+export function assistantPartyKey(name: string): string {
+  return normalizePartyKey(name);
+}

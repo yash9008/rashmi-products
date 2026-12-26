@@ -14,6 +14,7 @@ import {
   HardDrive,
   IndianRupee,
   Lock,
+  MessageSquareText,
   Moon,
   PackageCheck,
   RefreshCw,
@@ -46,7 +47,12 @@ import {
 import { type DaySummary } from "@/types/ledger";
 import { type SyncBackend, type SyncStatus } from "@/types/sync";
 
-export type AppView = "daily" | "udhari" | "preorders" | "statements";
+export type AppView =
+  | "assistant"
+  | "daily"
+  | "udhari"
+  | "preorders"
+  | "statements";
 
 interface SidebarBodyProps {
   activeView: AppView;
@@ -284,6 +290,24 @@ function SidebarBody({
           className="flex shrink-0 flex-col gap-0.5"
         >
           <span className={cn(sectionLabelClass, "pb-1.5")}>Menu</span>
+
+          <button
+            type="button"
+            onClick={() => {
+              onChangeView("assistant");
+              onNavigate?.();
+            }}
+            className={navItemClass(activeView === "assistant")}
+            aria-current={activeView === "assistant" ? "page" : undefined}
+          >
+            <span className="flex items-center gap-2.5 whitespace-nowrap">
+              <MessageSquareText
+                className={navIconClass(activeView === "assistant")}
+                strokeWidth={1.6}
+              />
+              <span>Assistant</span>
+            </span>
+          </button>
 
           <button
             type="button"
@@ -757,24 +781,21 @@ export function AppSidebar({
   onMobileOpenChange,
   ...props
 }: AppSidebarProps) {
+  // Four tabs keep every label whole at 375px (Pre-Orders stays reachable from
+  // the sidebar drawer, where it carries its pending badge).
   const mobileTabs: Array<{
     id: AppView;
     label: string;
     icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
     badgeDot?: boolean;
   }> = [
+    { id: "assistant", label: "Assistant", icon: MessageSquareText },
     { id: "daily", label: "Cashbook", icon: BookOpen },
     {
       id: "udhari",
       label: "Udhari",
       icon: HandCoins,
       badgeDot: props.totalUdhariPending > 0,
-    },
-    {
-      id: "preorders",
-      label: "Pre-Orders",
-      icon: PackageCheck,
-      badgeDot: (props.pendingPreOrdersCount ?? 0) > 0,
     },
     { id: "statements", label: "Statements", icon: BarChart3 },
   ];

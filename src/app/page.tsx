@@ -4,6 +4,7 @@ import * as React from "react";
 import { Columns2, LayoutGrid, List } from "lucide-react";
 import { toast } from "sonner";
 import { AppSidebar, type AppView } from "@/components/AppSidebar";
+import { AssistantView } from "@/components/AssistantView";
 import { CashMetricStrip } from "@/components/CashMetricStrip";
 import { DispatchMatrixSheet } from "@/components/DispatchMatrixSheet";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ import { UdhariView } from "@/components/UdhariView";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   computeAllDaySummaries,
+  computeDaySummary,
   computeMonthlyStatement,
   computePeriodStatement,
   createBlankDayRecord,
@@ -86,7 +88,11 @@ import {
   writeClientSyncMeta,
   writeOutbox,
 } from "@/lib/sync-client";
-import { mergeSyncPullIntoStore } from "@/lib/sync-merge";
+import {
+  applySyncOperationToStore,
+  mergeSyncPullIntoStore,
+} from "@/lib/sync-merge";
+import type { AssistantRateUpdateOffer } from "@/lib/assistant/types";
 import { findLatestPouchCheckpoint } from "@/lib/pouch-checkpoint";
 import {
   canEditOrderToAmount,
@@ -202,7 +208,7 @@ export default function DailyCashTallyPage() {
   // Prerender-safe initial value: the hydration effect loads the real store
   // (sample, local cache, or cloud pull) right after mount.
   const [store, setStore] = React.useState<LedgerStore>(() => createEmptyStore());
-  const [activeView, setActiveView] = React.useState<AppView>("daily");
+  const [activeView, setActiveView] = React.useState<AppView>("assistant");
   const [ledgerViewMode, setLedgerViewMode] =
     React.useState<LedgerViewMode>("split");
   const [selectedDate, setSelectedDate] = React.useState<string>("2026-11-28");
@@ -1041,6 +1047,14 @@ export default function DailyCashTallyPage() {
     [allSummaries]
   );
 
+  // Header summary for the Assistant view always reflects TODAY, even while
+  // the Cashbook is parked on another day.
+  const todaySummary = React.useMemo(() => {
+    if (!todayISO) return null;
+    const summary = allSummaries[todayISO] ?? computeDaySummary(todayISO, store);
+    return { closingCash: summary.closingCash, dayNet: summary.dayNet };
+  }, [allSummaries, todayISO, store]);
+
   const currentDay = store.days[selectedDate] ?? createBlankDayRecord(selectedDate);
   const currentSummary = allSummaries[selectedDate];
   const pouchCheckpoint = React.useMemo(
@@ -1308,6 +1322,65 @@ export default function DailyCashTallyPage() {
     },
     [commitMutation]
   );
+
+  /**
+   * Apply SyncOperations produced by the AI assistant through the exact same
+   * local-state + outbox path as manual edits. In Demo Mode `commitMutation`
+   * writes only the demo store and never touches Supabase or the live outbox.
+   */
+  const applyAssistantOps = React.useCallback(
+    (ops: SyncOperation[]) => {
+      if (!ops || ops.length === 0) return;
+      commitMutation(
+        (prev) => ops.reduce(applySyncOperationToStore, prev),
+        ops
+      );
+    },
+    [commitMutation]
+  );
+
+  /** Persist a rate the assistant offered to remember as the shop's default. */
+  const handleAssistantUpdateDefaultRate = React.useCallback(
+    (offer: AssistantRateUpdateOffer) => {
+      const current = storeRef.current;
+      const productKey = offer.productId || offer.productName;
+      if (!productKey.trim()) return;
+      const nextPartyRates = normalizePartyRates(
+        setPartyProductRate(
+          current.partyRates,
+          offer.party,
+          productKey,
+          offer.unit,
+          offer.rate
+        )
+      );
+      if (arePartyRatesEqual(nextPartyRates, current.partyRates)) return;
+      commitMutation(
+        (prev) => ({ ...prev, partyRates: nextPartyRates }),
+        [createSyncOp("update_settings", { partyRates: nextPartyRates })]
+      );
+    },
+    [commitMutation]
+  );
+
+  const handleAssistantOpenCashbook = React.useCallback(
+    (date?: string) => {
+      if (date) {
+        setSelectedDate(clampToToday(date, todayISO));
+      } else if (todayISO) {
+        setSelectedDate(todayISO);
+      }
+      setActiveView("daily");
+    },
+    [todayISO]
+  );
+
+  const handleAssistantOpenUdhari = React.useCallback((customer?: string) => {
+    if (customer?.trim()) {
+      setSelectedUdhariCustomer(customer.trim());
+    }
+    setActiveView("udhari");
+  }, []);
 
   /**
    * Atomic Daily Packet Dispatch save: every cash/UPI shop becomes a normal
@@ -3928,6 +4001,20 @@ export default function DailyCashTallyPage() {
               <Skeleton className="h-[460px] rounded-xl" />
             </div>
           </main>
+        ) : activeView === "assistant" ? (
+          <AssistantView
+            key={demoMode ? "assistant-demo" : "assistant-live"}
+            store={store}
+            todayISO={todayISO || selectedDate}
+            demoMode={demoMode}
+            activeProfileId={effectiveActiveProfileId}
+            activeProfileName={activeProfileName}
+            todaySummary={todaySummary}
+            onApplyOps={applyAssistantOps}
+            onUpdateDefaultRate={handleAssistantUpdateDefaultRate}
+            onOpenCashbook={handleAssistantOpenCashbook}
+            onOpenUdhari={handleAssistantOpenUdhari}
+          />
         ) : activeView === "daily" ? (
           <main className="flex min-h-0 flex-1 flex-col">
             <CashMetricStrip
