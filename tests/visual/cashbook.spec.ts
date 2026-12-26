@@ -2136,12 +2136,12 @@ test.describe("cashbook profiles & pouch handoff", () => {
     const yashCard = strip.locator('[data-profile-card="yash"]');
     const rashmiCard = strip.locator('[data-profile-card="rashmi"]');
     const vinodCard = strip.locator('[data-profile-card="vinod"]');
-    await expect(yashCard).toContainText("+₹820");
-    await expect(rashmiCard).toContainText("+₹240");
-    await expect(vinodCard).toContainText("−₹3,000");
-    await expect(vinodCard).toContainText("Take from pouch");
+    await expect(yashCard).toContainText("Put ₹820 in pouch");
+    await expect(rashmiCard).toContainText("Put ₹240 in pouch");
+    await expect(vinodCard).toContainText("Take ₹3,000 from pouch");
     // UPI entries tagged Yash (₹375 / ₹1,260 / ₹450) never enter pocket math.
-    await expect(yashCard).toContainText("Out ₹0");
+    await expect(yashCard).toContainText("In ₹820");
+    await expect(yashCard).not.toContainText("Out ₹");
 
     // Untagged legacy rows stay clean; tagged rows show a subtle pill.
     const income = incomeColumn(page);
@@ -2200,10 +2200,10 @@ test.describe("cashbook profiles & pouch handoff", () => {
     )?.trim();
 
     await strip
-      .getByRole("button", { name: "○ Put in pouch — Yash" })
+      .getByRole("button", { name: "Mark Yash settled" })
       .click();
     await expect(
-      strip.getByRole("button", { name: "✓ Put in pouch — Yash" })
+      strip.getByRole("button", { name: "Yash settled" })
     ).toHaveAttribute("aria-pressed", "true");
     const closingAfter = (
       await hero.locator("span.num-tabular").first().textContent()
@@ -2231,10 +2231,10 @@ test.describe("cashbook profiles & pouch handoff", () => {
 
     // Unticking clears the persisted key.
     await strip
-      .getByRole("button", { name: "✓ Put in pouch — Yash" })
+      .getByRole("button", { name: "Yash settled" })
       .click();
     await expect(
-      strip.getByRole("button", { name: "○ Put in pouch — Yash" })
+      strip.getByRole("button", { name: "Mark Yash settled" })
     ).toBeVisible();
     expect(
       await page.evaluate(() => {
@@ -2245,12 +2245,12 @@ test.describe("cashbook profiles & pouch handoff", () => {
       })
     ).toBeUndefined();
 
-    // Negative net uses Settle from pouch wording.
+    // Negative net uses the same Done toggle.
     await strip
-      .getByRole("button", { name: "○ Settle from pouch — Vinod" })
+      .getByRole("button", { name: "Mark Vinod settled" })
       .click();
     await expect(
-      strip.getByRole("button", { name: "✓ Settled from pouch — Vinod" })
+      strip.getByRole("button", { name: "Vinod settled" })
     ).toHaveAttribute("aria-pressed", "true");
 
     // The person filter also resets automatically when the viewed day changes.
@@ -2388,10 +2388,10 @@ test.describe("cashbook profiles & pouch handoff", () => {
     }
 
     await strip
-      .getByRole("button", { name: "○ Put in pouch — Yash" })
+      .getByRole("button", { name: "Mark Yash settled" })
       .click();
     await expect(
-      strip.getByRole("button", { name: "✓ Put in pouch — Yash" })
+      strip.getByRole("button", { name: "Yash settled" })
     ).toBeVisible();
     await strip
       .getByRole("button", { name: "Filter entries by Yash" })
