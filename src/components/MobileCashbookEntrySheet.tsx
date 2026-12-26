@@ -16,6 +16,7 @@ import {
 import { cn } from "cn";
 import { toast } from "sonner";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
+import { ChangeGivenCard } from "@/components/ChangeGivenCard";
 import {
   computeDraftLineAmount,
   filterPartySuggestions,
@@ -29,6 +30,7 @@ import {
 } from "@/components/mobile-cashbook-helpers";
 import { ByProfilePill, useProfileControls } from "@/components/Profiles";
 import { Input } from "@/components/ui/input";
+import { computeChangeFromReceived } from "@/lib/change-given";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import { formatINR } from "@/lib/format";
 import { resolvePartyChannel } from "@/lib/party-channels";
@@ -239,9 +241,9 @@ function MobileEntryForm({
   const [overrideRaw, setOverrideRaw] = React.useState<string | null>(null);
   const [totalEditing, setTotalEditing] = React.useState(false);
   const [changeOpen, setChangeOpen] = React.useState(false);
-  const [changeRaw, setChangeRaw] = React.useState("");
+  const [customerGaveRaw, setCustomerGaveRaw] = React.useState("");
   const [changeGivenMode, setChangeGivenMode] =
-    React.useState<PaymentMode>("upi");
+    React.useState<PaymentMode>("cash");
   const [changeReimburseMode, setChangeReimburseMode] =
     React.useState<ChangeReimburseMode>("pouch");
   // UPI expenses default OFF so a normal business expense stays clean.
@@ -372,14 +374,13 @@ function MobileEntryForm({
   const total = totalResult.total;
 
   const isCashIncome = isIncome && mode === "cash";
-  const parsedChange = parseNumericInput(changeRaw);
+  const billAmount = Math.round(Math.max(0, total) * 100) / 100;
+  const parsedCustomerGave = parseNumericInput(customerGaveRaw);
   const changeValue =
-    isCashIncome && changeOpen && parsedChange !== null && parsedChange > 0
-      ? Math.round(parsedChange * 100) / 100
+    isCashIncome && changeOpen && parsedCustomerGave !== null
+      ? computeChangeFromReceived(billAmount, parsedCustomerGave)
       : undefined;
   const hasProfileForPersonal = effectiveHandledBy !== null;
-  const billAmount = Math.round(Math.max(0, total) * 100) / 100;
-  const shopGave = Math.round((billAmount + (changeValue ?? 0)) * 100) / 100;
   const canPersonalUpiExpense =
     !isIncome && mode === "upi" && hasProfileForPersonal;
 
@@ -572,11 +573,23 @@ function MobileEntryForm({
     });
     setHandledByOverride(undefined);
     setChangeOpen(false);
-    setChangeRaw("");
-    setChangeGivenMode("upi");
+    setCustomerGaveRaw("");
+    setChangeGivenMode("cash");
     setChangeReimburseMode("pouch");
     setPersonalUpiExpense(false);
     onOpenChange(false);
+  };
+
+  const openChangeGiven = () => {
+    setChangeOpen(true);
+    setChangeGivenMode("cash");
+  };
+
+  const closeChangeGiven = () => {
+    setChangeOpen(false);
+    setCustomerGaveRaw("");
+    setChangeGivenMode("cash");
+    setChangeReimburseMode("pouch");
   };
 
   const openUdhari = () => {
@@ -1252,107 +1265,35 @@ function MobileEntryForm({
             )}
             {isCashIncome && (
               <div className="mt-2">
-                <button
-                  type="button"
-                  aria-pressed={changeOpen}
-                  onClick={() =>
-                    setChangeOpen((prev) => {
-                      if (prev) setChangeRaw("");
-                      return !prev;
-                    })
-                  }
-                  className={cn(
-                    "inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-[13px] font-medium transition-colors",
-                    changeOpen
-                      ? "border-primary bg-primary-soft text-primary"
-                      : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
-                  )}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <ArrowLeftRight
-                      className="size-3.5 shrink-0"
-                      strokeWidth={1.6}
-                      aria-hidden="true"
-                    />
-                    <span>
-                      {changeOpen ? "Change given" : "+ Change given"}
-                    </span>
-                  </span>
-                  {changeValue !== undefined && (
-                    <span className="num-tabular text-[12px] font-semibold">
-                      {formatINR(changeValue)}
-                    </span>
-                  )}
-                </button>
-                {changeOpen && (
-                  <div className="mt-1.5 flex flex-col gap-2 rounded-xl border border-border bg-surface-warm/70 p-2.5">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                        Change given from own pocket (₹)
-                      </span>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="any"
-                        value={changeRaw}
-                        onChange={(e) => setChangeRaw(e.target.value)}
-                        placeholder="0"
-                        aria-label="Change given from own pocket in rupees"
-                        className="num-tabular h-11 w-full rounded-lg border border-input bg-card px-3 text-right text-base font-medium text-foreground outline-none focus:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
+                {changeOpen ? (
+                  <ChangeGivenCard
+                    billAmount={billAmount}
+                    customerGaveRaw={customerGaveRaw}
+                    onChangeCustomerGaveRaw={setCustomerGaveRaw}
+                    changeValue={changeValue}
+                    changeGivenMode={changeGivenMode}
+                    onChangeGivenMode={setChangeGivenMode}
+                    changeReimburseMode={changeReimburseMode}
+                    onChangeReimburseMode={setChangeReimburseMode}
+                    handledBy={effectiveHandledBy}
+                    onClose={closeChangeGiven}
+                    maxChips={2}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openChangeGiven}
+                    className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-input bg-card px-3 text-[13px] font-medium text-body-ink transition-colors hover:border-primary/40 hover:bg-surface-warm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <ArrowLeftRight
+                        className="size-3.5 shrink-0"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
                       />
-                    </label>
-                    {changeValue !== undefined && (
-                      <>
-                        <span className="num-tabular text-[12px] leading-tight font-medium text-foreground">
-                          Shop gave {formatINR(shopGave)} (Bill{" "}
-                          {formatINR(billAmount)} + Change{" "}
-                          {formatINR(changeValue)})
-                        </span>
-                        <div className="flex flex-col gap-1">
-                          <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                            Paid change by
-                          </span>
-                          <SheetSegmented
-                            value={changeGivenMode}
-                            onChange={setChangeGivenMode}
-                            ariaLabel="Paid change by"
-                            options={[
-                              { value: "cash", label: "Cash" },
-                              { value: "upi", label: "UPI" },
-                            ]}
-                          />
-                        </div>
-                        {hasProfileForPersonal ? (
-                          <div className="flex flex-col gap-1">
-                            <span className="num-tabular text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                              Get {formatINR(changeValue)} back
-                            </span>
-                            <SheetSegmented
-                              value={changeReimburseMode}
-                              onChange={setChangeReimburseMode}
-                              ariaLabel="Reimbursement mode"
-                              options={[
-                                { value: "pouch", label: "From pouch" },
-                                { value: "upi", label: "Via GPay" },
-                              ]}
-                            />
-                            <span className="num-tabular text-[11px] leading-tight text-muted-foreground">
-                              {changeReimburseMode === "pouch"
-                                ? `Drop ${formatINR(shopGave)}, take ${formatINR(changeValue)} back (Pouch +${formatINR(billAmount)})`
-                                : `Drop full ${formatINR(shopGave)} in pouch, GPay back ${formatINR(changeValue)}`}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="num-tabular text-[11px] leading-tight text-muted-foreground">
-                            {changeGivenMode === "upi"
-                              ? `Business UPI sent ${formatINR(changeValue)}: Pouch +${formatINR(shopGave)} · UPI −${formatINR(changeValue)} (no one to reimburse)`
-                              : `Cash change came from the box: Pouch +${formatINR(billAmount)} (no one to reimburse)`}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
+                      <span>+ Change given</span>
+                    </span>
+                  </button>
                 )}
               </div>
             )}
