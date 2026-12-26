@@ -534,6 +534,19 @@ export function TopBar({
                 )}
               </Button>
             </>
+          ) : activeView === "assistant" ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="hidden shrink-0 truncate text-[11px] font-medium text-muted-foreground sm:inline">
+                Rashmi Products /
+              </span>
+              <span className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
+                Assistant
+              </span>
+              <span className="marathi-cue hidden shrink-0 items-baseline gap-1 text-[11px] font-medium text-muted-foreground sm:inline-flex">
+                <span aria-hidden="true">·</span>
+                <span>सहाय्यक</span>
+              </span>
+            </div>
           ) : activeView === "preorders" ? (
             <div className="flex min-w-0 items-center gap-2">
               <span className="hidden shrink-0 truncate text-[11px] font-medium text-muted-foreground sm:inline">
@@ -827,7 +840,8 @@ export function TopBar({
         )}
 
         {/* Mobile quick sync tap target on Udhari / Pre-Orders / Statements when syncing/offline */}
-        {(activeView === "udhari" ||
+        {(activeView === "assistant" ||
+          activeView === "udhari" ||
           activeView === "preorders" ||
           activeView === "statements") &&
           pendingSyncCount > 0 && (
@@ -869,7 +883,9 @@ export function TopBar({
           className={cn(
             "h-10 shrink-0 items-center justify-center gap-1 rounded-lg bg-primary-soft px-1.5 text-xs font-semibold text-primary hover:bg-primary-soft/75 hover:text-primary",
             "sm:gap-1.5 sm:px-2.5",
-            activeView === "daily" ? "hidden" : "inline-flex"
+            activeView === "daily" || activeView === "assistant"
+              ? "hidden"
+              : "inline-flex"
           )}
         >
           {/* An inline "+" at every width. A landmark glyph alone reads as the
