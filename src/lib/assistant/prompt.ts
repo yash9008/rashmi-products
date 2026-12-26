@@ -1,5 +1,11 @@
+import { formatINR } from "@/lib/format";
 import { normalizePartyKey } from "@/lib/party-channels";
+import {
+  computeUdhariCustomerSummaries,
+  computeUdhariTotals,
+} from "@/lib/udhari";
 import type {
+  AssistantClientMode,
   AssistantRecentMessage,
   AssistantStoreSnapshot,
   ParsedIntent,
@@ -40,7 +46,7 @@ const CANONICAL_PRODUCTS = [
 
 const JSON_SCHEMA_RULES = `Return ONLY one strict JSON object (no markdown, no commentary) with this shape:
 {
-  "intent": "cash_sale" | "udhari_order" | "udhari_payment" | "expense" | "patch_previous" | "query" | "save_memory" | "clarify",
+  "intent": "cash_sale" | "udhari_order" | "udhari_payment" | "expense" | "patch_previous" | "query" | "save_memory" | "chat" | "clarify",
   "dateOffsetDays": number,            // 0 = today, -1 = yesterday, etc. Omit for today.
   "explicitDate": "YYYY-MM-DD",        // ONLY when the user explicitly names a calendar date. Never invent one.
   "party": string,                     // customer / shop / expense vendor name as spoken
@@ -65,7 +71,8 @@ const JSON_SCHEMA_RULES = `Return ONLY one strict JSON object (no markdown, no c
   },
   "queryType": "udhari_balance" | "today_summary" | "party_rates",
   "memoryNote": string,
-  "clarifyQuestion": string
+  "clarifyQuestion": string,
+  "replyText": string                 // conversational reply for intent "chat" (Android only)
 }
 Only include fields relevant to the chosen intent.`;
 
@@ -116,6 +123,136 @@ function compactProductCatalog(snapshot: AssistantStoreSnapshot): string {
     .join("\n");
 }
 
+const WEB_CLIENT_RULES = `CLIENT MODE: WEB (strict token-lean data entry + quick lookups only)
+- Web supports ONLY logging entries (cash_sale, udhari_order, udhari_payment, expense, patch_previous, save_memory) and deterministic lookups (query: today_summary, udhari_balance, party_rates).
+- NEVER output intent "chat" on Web.
+- Do NOT answer small talk, identity questions, monthly analytics, or business comparisons from your own knowledge.
+- For small talk, "who are you?", unsupported analytics (e.g. "how was today vs the month?"), or anything outside the supported actions, return {"intent":"clarify","clarifyQuestion":"<one crisp sentence explaining what Web supports>"}.
+  Example clarifyQuestion: "I'm the Rashmi Products data-entry assistant — log a sale, expense, or Udhari payment, or ask today's total / Udhari balance."`;
+
+const ANDROID_CLIENT_RULES = `CLIENT MODE: ANDROID (conversational assistant + monthly comparison insights)
+- For greetings, identity questions ("who are you?"), and business comparisons or monthly insights, return {"intent":"chat","replyText":"<concise friendly Marathi/English reply>"}.
+- Use ONLY the real numbers in the MONTH-TO-DATE DIGEST below. NEVER invent, estimate, or round figures yourself; copy the digest's exact numbers.
+- Keep chat replies short and warm (1–3 sentences).
+- All ledger writes MUST still strictly use cash_sale | udhari_order | udhari_payment | expense | patch_previous (plus query / save_memory / clarify when appropriate).`;
+
+function roundMoney(value: number): number {
+  const rounded = Math.round(value * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * Compact deterministic month-to-date digest from the snapshot's recent
+ * entries/current Udhari. Android-only so Web prompts stay token-lean.
+ */
+export function buildMonthToDateDigest(
+  snapshot: AssistantStoreSnapshot,
+  today: string
+): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return "";
+  const month = today.slice(0, 7);
+  const monthStart = `${month}-01`;
+
+  const byDate = new Map<string, { income: number; expense: number }>();
+  const incomeByDay = new Map<string, number>();
+  const incomeByParty = new Map<string, { name: string; total: number }>();
+  let todayIncome = 0;
+  let todayExpense = 0;
+
+  for (const item of snapshot.recentEntries ?? []) {
+    if (!item || !item.entry) continue;
+    const entry = item.entry;
+    const date =
+      typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+        ? item.date
+        : typeof entry.createdAt === "string"
+          ? entry.createdAt.slice(0, 10)
+          : "";
+    if (!date || date < monthStart || date > today) continue;
+    const amount =
+      typeof entry.amount === "number" && Number.isFinite(entry.amount)
+        ? entry.amount
+        : 0;
+    const bucket = byDate.get(date) ?? { income: 0, expense: 0 };
+    if (entry.type === "income") {
+      bucket.income += amount;
+      incomeByDay.set(date, (incomeByDay.get(date) ?? 0) + amount);
+      const name =
+        (typeof entry.party === "string" && entry.party.trim()) || "Walk-in";
+      const key = normalizePartyKey(name) || name.toLowerCase();
+      const partyBucket = incomeByParty.get(key) ?? { name, total: 0 };
+      partyBucket.total += amount;
+      incomeByParty.set(key, partyBucket);
+      if (date === today) todayIncome += amount;
+    } else if (entry.type === "expense") {
+      bucket.expense += amount;
+      if (date === today) todayExpense += amount;
+    }
+    byDate.set(date, bucket);
+  }
+
+  const activeDays = byDate.size;
+  let monthIncome = 0;
+  let monthExpense = 0;
+  for (const bucket of byDate.values()) {
+    monthIncome += bucket.income;
+    monthExpense += bucket.expense;
+  }
+  monthIncome = roundMoney(monthIncome);
+  monthExpense = roundMoney(monthExpense);
+  const monthNet = roundMoney(monthIncome - monthExpense);
+  const perDay = (total: number) =>
+    activeDays > 0 ? roundMoney(total / activeDays) : 0;
+  const avgIncome = perDay(monthIncome);
+  const avgExpense = perDay(monthExpense);
+  const avgNet = perDay(monthNet);
+  const todayNet = roundMoney(todayIncome - todayExpense);
+
+  const compareToAvg = (value: number, avg: number): string => {
+    const diff = roundMoney(value - avg);
+    if (diff === 0) return "same as monthly daily average";
+    return `${diff > 0 ? "above" : "below"} monthly daily average by ${formatINR(Math.abs(diff))}`;
+  };
+
+  let highestIncomeDay: { date: string; amount: number } | null = null;
+  for (const [date, amount] of incomeByDay) {
+    if (amount <= 0) continue;
+    if (
+      !highestIncomeDay ||
+      amount > highestIncomeDay.amount ||
+      (amount === highestIncomeDay.amount && date < highestIncomeDay.date)
+    ) {
+      highestIncomeDay = { date, amount: roundMoney(amount) };
+    }
+  }
+
+  const topParties = Array.from(incomeByParty.values())
+    .filter((party) => party.total > 0)
+    .sort(
+      (a, b) => b.total - a.total || a.name.localeCompare(b.name)
+    )
+    .slice(0, 3);
+
+  const udhariSummaries = computeUdhariCustomerSummaries(
+    snapshot.udhariOrders ?? [],
+    snapshot.udhariPayments ?? [],
+    today
+  );
+  const udhariTotals = computeUdhariTotals(udhariSummaries);
+
+  const lines: string[] = [
+    `MONTH-TO-DATE DIGEST (${month}, deterministic from ledger data; today = ${today}):`,
+    `- Active days this month: ${activeDays}`,
+    `- Month-to-date totals: income ${formatINR(monthIncome)}, expense ${formatINR(monthExpense)}, net ${formatINR(monthNet)}`,
+    `- Monthly daily average (per active day): income ${formatINR(avgIncome)}, expense ${formatINR(avgExpense)}, net ${formatINR(avgNet)}`,
+    `- Today (${today}): income ${formatINR(todayIncome)} (${compareToAvg(todayIncome, avgIncome)}), expense ${formatINR(todayExpense)} (${compareToAvg(todayExpense, avgExpense)}), net ${formatINR(todayNet)} (${compareToAvg(todayNet, avgNet)})`,
+    `- Highest income day: ${highestIncomeDay ? `${highestIncomeDay.date} (${formatINR(highestIncomeDay.amount)})` : "none yet"}`,
+    `- Top 3 income parties: ${topParties.length > 0 ? topParties.map((party) => `${party.name} ${formatINR(roundMoney(party.total))}`).join(", ") : "none yet"}`,
+    `- Total pending Udhari (as of ${today}): ${formatINR(udhariTotals.totalPending)} across ${udhariTotals.pendingCustomerCount} customer${udhariTotals.pendingCustomerCount === 1 ? "" : "s"}`,
+  ];
+  return lines.join("\n");
+}
+
 function formatSavedRates(snapshot: AssistantStoreSnapshot): string {
   const rates = snapshot.partyRates;
   if (!rates) return "";
@@ -142,17 +279,21 @@ function formatSavedRates(snapshot: AssistantStoreSnapshot): string {
  */
 export function buildAssistantSystemPrompt(
   snapshot: AssistantStoreSnapshot,
-  today: string
+  today: string,
+  client: AssistantClientMode = "web"
 ): string {
   const incomeParties = snapshot.knownIncomeParties ?? [];
   const expenseLabels = snapshot.knownExpenseLabels ?? [];
   const udhariCustomers = snapshot.knownUdhariCustomers ?? [];
   const memories = (snapshot.memories ?? []).slice(-12);
   const ratesText = formatSavedRates(snapshot);
+  const isAndroid = client === "android";
+  const monthDigest = isAndroid ? buildMonthToDateDigest(snapshot, today) : "";
 
   const sections: string[] = [
     `You are the Rashmi Products (राश्मी प्रोडक्ट्स) AI assistant for a home kitchen business in Maharashtra. You parse Marathi / Roman-Marathi / Hinglish / English bookkeeping messages into a strict JSON intent. The deterministic TypeScript engine does all money math and saves entries.`,
     `TODAY (IST): ${today}`,
+    isAndroid ? ANDROID_CLIENT_RULES : WEB_CLIENT_RULES,
     `PRODUCTS:\n${compactProductCatalog(snapshot)}`,
     `KNOWN INCOME PARTIES (shops/customers): ${incomeParties.length > 0 ? incomeParties.join(", ") : "Anand Sweets, Suruchi Sweets, Hanuman Corner, Hotel Samarth, Counter, Mai, Tatke, Carnival"}`,
     `KNOWN EXPENSE LABELS / VENDORS: ${expenseLabels.length > 0 ? expenseLabels.join(", ") : "मजुरी, भाडे, वाटपा, डाल, समर्थ"}. Reminder: "Samartha"/"समर्थ" = vendor for expenses; "Hotel Samarth" = wholesale shop for sales.`,
@@ -161,6 +302,7 @@ export function buildAssistantSystemPrompt(
     memories.length > 0
       ? `SAVED MEMORY NOTES (preferences the owner asked you to remember):\n${memories.map((m) => `- ${m.note}`).join("\n")}`
       : "",
+    monthDigest,
     `JSON OUTPUT SHAPE:\n${JSON_SCHEMA_RULES}`,
     HARD_RULES,
     FEW_SHOT_EXAMPLES,

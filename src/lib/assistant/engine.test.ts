@@ -13,6 +13,7 @@ import {
   DEFAULT_PRODUCTS,
 } from "@/lib/storage";
 import { normalizeParsedIntent } from "@/lib/assistant/deepseek";
+import { buildAssistantSystemPrompt } from "@/lib/assistant/prompt";
 import type {
   AssistantDraftAction,
   AssistantEntryRef,
@@ -774,4 +775,188 @@ test("normalizeParsedIntent rejects unknown intents and coerces null paymentMode
   assert.equal(parsed?.paymentMode, null);
   assert.equal(parsed?.items?.[0]?.quantity, 10);
   assert.equal(parsed?.items?.[0]?.rateOverride, 45);
+});
+
+function makeExpenseEntry(
+  id: string,
+  party: string,
+  amount: number,
+  date = TODAY
+): AssistantRecentEntry {
+  return {
+    date,
+    entry: {
+      id,
+      type: "expense",
+      party,
+      amount,
+      mode: "cash",
+      createdAt: `${date}T09:00:00.000Z`,
+    },
+  };
+}
+
+test("buildAssistantSystemPrompt: web omits monthly digest; android includes accurate deterministic month-to-date stats", () => {
+  const snapshot = makeSnapshot({
+    recentEntries: [
+      // December month-to-date (3 active days: 24, 25, 26)
+      makeIncomeEntry("m-in-1", "Anand Sweets", "cash", 1000, "2026-12-24"),
+      makeExpenseEntry("m-ex-1", "मजुरी", 200, "2026-12-24"),
+      makeIncomeEntry("m-in-2", "Suruchi Sweets", "upi", 600, "2026-12-25"),
+      makeExpenseEntry("m-ex-2", "भाडे", 100, "2026-12-25"),
+      makeIncomeEntry("m-in-3", "Anand Sweets", "cash", 900, TODAY),
+      makeIncomeEntry("m-in-4", "Hanuman Corner", "upi", 300, TODAY),
+      makeExpenseEntry("m-ex-3", "डाल", 50, TODAY),
+      // Prior-month noise must not leak into the December digest.
+      makeIncomeEntry("m-in-old", "Anand Sweets", "cash", 99999, "2026-11-30"),
+    ],
+    udhariOrders: [
+      makeUdhariOrder("m-ord-1", "Anand Sweets", 2000, "2026-12-20"),
+      makeUdhariOrder("m-ord-2", "Suruchi Sweets", 500, "2026-12-21"),
+      // Future-dated order must be ignored as of TODAY.
+      makeUdhariOrder("m-ord-future", "Hanuman Corner", 7000, "2026-12-27"),
+    ],
+    udhariPayments: [
+      {
+        id: "m-pay-1",
+        date: "2026-12-22",
+        customer: "Anand Sweets",
+        amount: 300,
+        mode: "cash",
+        ledgerEntryId: "linked-1",
+        createdAt: "2026-12-22T10:00:00.000Z",
+      },
+    ],
+  });
+
+  const webPrompt = buildAssistantSystemPrompt(snapshot, TODAY, "web");
+  const defaultPrompt = buildAssistantSystemPrompt(snapshot, TODAY);
+  const androidPrompt = buildAssistantSystemPrompt(snapshot, TODAY, "android");
+
+  // Default client is web (token-lean).
+  assert.equal(defaultPrompt, webPrompt);
+  assert.match(webPrompt, /CLIENT MODE: WEB/i);
+  assert.doesNotMatch(webPrompt, /MONTH-TO-DATE DIGEST/i);
+  assert.doesNotMatch(webPrompt, /monthly daily average/i);
+  assert.doesNotMatch(webPrompt, /Top 3 income parties/i);
+  assert.doesNotMatch(webPrompt, /933\.33/);
+  assert.doesNotMatch(webPrompt, /99,999/);
+  assert.match(webPrompt, /log a sale, expense, or Udhari payment/);
+
+  // Android includes the deterministic digest with accurate stats.
+  assert.match(androidPrompt, /CLIENT MODE: ANDROID/i);
+  assert.match(androidPrompt, /MONTH-TO-DATE DIGEST \(2026-12/);
+  assert.match(androidPrompt, /Active days this month: 3/);
+  // Month totals: income 2,800 / expense 350 / net 2,450.
+  assert.match(
+    androidPrompt,
+    /Month-to-date totals: income ₹2,800, expense ₹350, net ₹2,450/
+  );
+  // Daily averages per active day: 933.33 / 116.67 / 816.67.
+  assert.match(
+    androidPrompt,
+    /Monthly daily average \(per active day\): income ₹933\.33, expense ₹116\.67, net ₹816\.67/
+  );
+  // Today (1,200 / 50 / 1,150) vs monthly daily averages.
+  assert.match(
+    androidPrompt,
+    /Today \(2026-12-26\): income ₹1,200 \(above monthly daily average by ₹266\.67\), expense ₹50 \(below monthly daily average by ₹66\.67\), net ₹1,150 \(above monthly daily average by ₹333\.33\)/
+  );
+  // Highest income day (26 Dec, 1,200) and top 3 income parties.
+  assert.match(androidPrompt, /Highest income day: 2026-12-26 \(₹1,200\)/);
+  assert.match(
+    androidPrompt,
+    /Top 3 income parties: Anand Sweets ₹1,900, Suruchi Sweets ₹600, Hanuman Corner ₹300/
+  );
+  // Pending Udhari as of today: (2000 - 300) + 500 = 2,200; future order excluded.
+  assert.match(
+    androidPrompt,
+    /Total pending Udhari \(as of 2026-12-26\): ₹2,200 across 2 customers/
+  );
+  assert.doesNotMatch(androidPrompt, /99,999/);
+  assert.doesNotMatch(androidPrompt, /7,000/);
+});
+
+test("chat intent returns status answer with zero ops and preserves replyText", () => {
+  const parsed = normalizeParsedIntent({
+    intent: "chat",
+    replyText: " नमस्कार! I'm Rashmi Assistant — today's net is ₹1,150. ",
+  });
+  assert.ok(parsed);
+  assert.equal(parsed?.intent, "chat");
+  assert.equal(
+    parsed?.replyText,
+    "नमस्कार! I'm Rashmi Assistant — today's net is ₹1,150."
+  );
+
+  const res = evaluateParsedIntent(parsed as ParsedIntent, makeCtx());
+  assert.equal(res.status, "answer");
+  assert.deepEqual(res.ops, []);
+  assert.equal(
+    res.reply,
+    "नमस्कार! I'm Rashmi Assistant — today's net is ₹1,150."
+  );
+  assert.equal(res.card?.status, "answer");
+  assert.equal(res.card?.badge, "Chat");
+  assert.equal(res.card?.title, "Rashmi Assistant");
+  assert.equal(res.card?.subtitle, res.reply);
+  assert.deepEqual(res.card?.lines, []);
+  assert.deepEqual(res.card?.actions, []);
+  assert.equal(res.pendingDraft, undefined);
+
+  // Blank/missing replyText falls back to a non-empty conversational reply.
+  const normalizedBlank = normalizeParsedIntent({
+    intent: "chat",
+    replyText: "   ",
+  });
+  assert.ok(normalizedBlank);
+  assert.equal(normalizedBlank?.intent, "chat");
+  assert.equal(normalizedBlank?.replyText, undefined);
+
+  const fallback = evaluateParsedIntent(
+    { intent: "chat", replyText: "   " },
+    makeCtx()
+  );
+  assert.equal(fallback.status, "answer");
+  assert.deepEqual(fallback.ops, []);
+  assert.ok(fallback.reply.trim().length > 0);
+  assert.equal(fallback.card?.status, "answer");
+  assert.equal(fallback.card?.subtitle, fallback.reply);
+  assert.deepEqual(fallback.card?.lines, []);
+  assert.deepEqual(fallback.card?.actions, []);
+  assert.equal(fallback.pendingDraft, undefined);
+});
+
+test("clarify always produces a non-empty reply and card subtitle", () => {
+  const populated = evaluateParsedIntent(
+    {
+      intent: "clarify",
+      paymentMode: null,
+      clarifyQuestion: "Which shop is this sale for?",
+    },
+    makeCtx()
+  );
+  assert.equal(populated.status, "needs_confirmation");
+  assert.equal(populated.ops.length, 0);
+  assert.equal(populated.reply, "Which shop is this sale for?");
+  assert.equal(populated.card?.subtitle, "Which shop is this sale for?");
+  assert.ok((populated.card?.subtitle ?? "").trim().length > 0);
+
+  const blanks: Array<string | undefined> = [undefined, "", "   "];
+  for (const blank of blanks) {
+    const res = evaluateParsedIntent(
+      {
+        intent: "clarify",
+        paymentMode: null,
+        ...(blank !== undefined ? { clarifyQuestion: blank } : {}),
+      },
+      makeCtx()
+    );
+    assert.equal(res.status, "needs_confirmation");
+    assert.equal(res.ops.length, 0);
+    assert.ok(res.reply.trim().length > 0);
+    assert.ok((res.card?.subtitle ?? "").trim().length > 0);
+    assert.equal(res.card?.subtitle, res.reply);
+    assert.match(res.reply, /Rashmi Products data-entry assistant/);
+  }
 });

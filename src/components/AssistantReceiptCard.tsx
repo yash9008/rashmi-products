@@ -173,6 +173,10 @@ export function AssistantReceiptCard({
   const showCardBadge = Boolean(
     card.badge && card.badge !== statusMeta.label && !isUndone
   );
+  // Conversational answer cards (e.g. Android "chat") have no line items or
+  // totals — render them as a calm reply bubble without date/total chrome.
+  const isConversationalAnswer =
+    card.status === "answer" && card.lines.length === 0;
   const showTotal =
     typeof card.totalAmount === "number" &&
     Number.isFinite(card.totalAmount) &&
@@ -203,17 +207,33 @@ export function AssistantReceiptCard({
             </span>
           )}
         </div>
-        <span className="num-tabular shrink-0 pt-0.5 text-[11px] font-medium text-muted-foreground">
-          {formatCardDate(card.date)}
-        </span>
+        {!isConversationalAnswer && (
+          <span className="num-tabular shrink-0 pt-0.5 text-[11px] font-medium text-muted-foreground">
+            {formatCardDate(card.date)}
+          </span>
+        )}
       </header>
 
       <div className="flex flex-col gap-0.5">
-        <h3 className="text-[15px] leading-snug font-semibold tracking-[-0.01em] break-words text-foreground">
+        <h3
+          className={cn(
+            "leading-snug tracking-[-0.01em] break-words",
+            isConversationalAnswer
+              ? "text-[12px] font-medium text-muted-foreground"
+              : "text-[15px] font-semibold text-foreground"
+          )}
+        >
           {displayTitle}
         </h3>
         {displaySubtitle && (
-          <p className="text-[12px] leading-snug break-words text-muted-foreground">
+          <p
+            className={cn(
+              "break-words",
+              isConversationalAnswer
+                ? "text-[14px] leading-relaxed text-foreground"
+                : "text-[12px] leading-snug text-muted-foreground"
+            )}
+          >
             {displaySubtitle}
           </p>
         )}

@@ -17,6 +17,7 @@ import {
 import { evaluateParsedIntent } from "@/lib/assistant/engine";
 import { buildAssistantSystemPrompt } from "@/lib/assistant/prompt";
 import type {
+  AssistantClientMode,
   AssistantDraftAction,
   AssistantEntryRef,
   AssistantMemory,
@@ -360,7 +361,8 @@ export async function POST(request: Request) {
     memories: mergeMemories(snapshot.memories, serverMemories),
   };
 
-  const systemPrompt = buildAssistantSystemPrompt(snapshotWithMemories, today);
+  const client: AssistantClientMode = body.client === "android" ? "android" : "web";
+  const systemPrompt = buildAssistantSystemPrompt(snapshotWithMemories, today, client);
   const parsedOutcome = await parseAssistantMessage({
     message,
     systemPrompt,

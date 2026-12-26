@@ -3344,20 +3344,53 @@ function handleSaveMemory(
 
 /* -------------------------------- Clarify -------------------------------- */
 
+const CLARIFY_FALLBACK =
+  "I'm the Rashmi Products data-entry assistant — log a sale, expense, or Udhari payment, or ask today's summary / Udhari balance.";
+
+const CHAT_FALLBACK =
+  "I'm the Rashmi Products assistant — ask me about today's total, Udhari balances, or this month's business.";
+
 function handleClarify(
   parsed: ParsedIntent,
   ctx: EvaluateContext
 ): AssistantResponse {
   const question =
     (typeof parsed.clarifyQuestion === "string" && parsed.clarifyQuestion.trim()) ||
-    "Thoda aur detail batayein — kaunsa customer, kitna amount aur kaunsa product?";
+    CLARIFY_FALLBACK;
   const date = resolveEntryDate(parsed, ctx.today);
   return confirmationResponse({
     reply: question,
+    subtitle: question,
     date,
     title: "Need a bit more info",
     pendingDraft: { ...parsed, paymentMode: parsed.paymentMode ?? null },
   });
+}
+
+/* ---------------------------------- Chat ---------------------------------- */
+
+function handleChat(
+  parsed: ParsedIntent,
+  ctx: EvaluateContext
+): AssistantResponse {
+  const reply =
+    (typeof parsed.replyText === "string" && parsed.replyText.trim()) ||
+    CHAT_FALLBACK;
+  const card: AssistantCard = {
+    status: "answer",
+    title: "Rashmi Assistant",
+    subtitle: reply,
+    date: ctx.today,
+    badge: "Chat",
+    lines: [],
+    actions: [],
+  };
+  return {
+    status: "answer",
+    reply,
+    ops: [],
+    card,
+  };
 }
 
 /* ------------------------------ Entry point ------------------------------- */
@@ -3435,6 +3468,8 @@ export function evaluateParsedIntent(
       return handleQuery(parsed, { ...ctx, snapshot });
     case "save_memory":
       return handleSaveMemory(parsed, { ...ctx, snapshot });
+    case "chat":
+      return handleChat(parsed, { ...ctx, snapshot });
     case "clarify":
       return handleClarify(parsed, { ...ctx, snapshot });
     default:

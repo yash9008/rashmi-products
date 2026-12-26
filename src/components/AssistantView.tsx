@@ -354,6 +354,7 @@ export function AssistantView({
         const body: AssistantRequest = {
           message: text,
           today,
+          client: "web",
           ...(activeProfileId ? { operatorProfileId: activeProfileId } : {}),
           ...(activeProfileName ? { operatorName: activeProfileName } : {}),
           recentMessages,
@@ -496,6 +497,7 @@ export function AssistantView({
         const body: AssistantRequest = {
           message: "",
           today,
+          client: "web",
           ...(activeProfileId ? { operatorProfileId: activeProfileId } : {}),
           ...(activeProfileName ? { operatorName: activeProfileName } : {}),
           recentMessages,

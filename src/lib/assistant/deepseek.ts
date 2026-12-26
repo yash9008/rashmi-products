@@ -10,7 +10,7 @@ import type { ProductUnit } from "@/types/ledger";
 
 const DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
 const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-const DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-chat";
+const DEFAULT_OPENROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1214";
 const ALLOWED_INTENTS = new Set<ParsedIntent["intent"]>([
   "cash_sale",
   "udhari_order",
@@ -19,6 +19,7 @@ const ALLOWED_INTENTS = new Set<ParsedIntent["intent"]>([
   "patch_previous",
   "query",
   "save_memory",
+  "chat",
   "clarify",
 ]);
 const ALLOWED_PATCH_FIELDS = new Set<ParsedPatch["field"]>([
@@ -206,6 +207,9 @@ export function normalizeParsedIntent(raw: unknown): ParsedIntent | null {
 
   const clarifyQuestion = cleanString(raw.clarifyQuestion);
   if (clarifyQuestion) parsed.clarifyQuestion = clarifyQuestion;
+
+  const replyText = cleanString(raw.replyText);
+  if (replyText) parsed.replyText = replyText;
 
   return parsed;
 }

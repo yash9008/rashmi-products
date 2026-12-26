@@ -21,6 +21,8 @@ export type AssistantStatus =
 
 export type AssistantPaymentIntentMode = "cash" | "upi" | "udhari" | null;
 
+export type AssistantClientMode = "web" | "android";
+
 export interface AssistantMemory {
   id: string;
   note: string;
@@ -120,6 +122,7 @@ export interface ParsedIntent {
     | "patch_previous"
     | "query"
     | "save_memory"
+    | "chat"
     | "clarify";
   /** 0 = today, -1 = yesterday, etc. */
   dateOffsetDays?: number;
@@ -136,6 +139,8 @@ export interface ParsedIntent {
   queryType?: "udhari_balance" | "today_summary" | "party_rates";
   memoryNote?: string;
   clarifyQuestion?: string;
+  /** Conversational reply for the Android `chat` intent. */
+  replyText?: string;
 }
 
 /**
@@ -199,6 +204,8 @@ export interface AssistantRequest {
   message: string;
   /** Client's IST YYYY-MM-DD. */
   today: string;
+  /** Client surface; defaults to "web" on the server. */
+  client?: AssistantClientMode;
   operatorProfileId?: string;
   operatorName?: string;
   recentMessages?: AssistantRecentMessage[];
