@@ -1,10 +1,12 @@
 import type { PocketPersonSummary } from "@/lib/cash-profiles";
+import { formatINR } from "@/lib/format";
 
 /**
  * Presentation-only state helpers for `PouchHandoffStrip`.
  *
- * Kept pure so the date-aware title and the settled-past-day auto-collapse
- * rules can be unit-tested without mounting React.
+ * Kept pure so the date-aware title, the settled-past-day auto-collapse
+ * rules, and the per-person card view model can be unit-tested without
+ * mounting React.
  */
 
 export type PouchHandoffPerson = Pick<
@@ -121,4 +123,98 @@ export function shouldCollapsePouchHandoff({
     return false;
   }
   return isPouchHandoffSettled(people, handedOver);
+}
+
+export type PouchPersonActionKind = "put" | "take" | "gpay_only" | "even";
+
+export interface PouchPersonCardModel {
+  /**
+   * Cash actually added to the pouch after removing own change the person
+   * takes back from the pouch. `effectiveIn − cashOut === net`, so the
+   * breakdown line always adds up to the action amount.
+   */
+  effectiveIn: number;
+  actionKind: PouchPersonActionKind;
+  /** Plain-English primary action, e.g. `Put ₹7,252 in pouch`. */
+  actionLabel: string;
+  /** Unsigned rupee amount carried by `actionLabel`. */
+  actionAmount: number;
+  /** GPay reimbursement to show as a separate pill (never duplicated). */
+  gpayBack: number;
+  /** Quiet one-line cash breakdown, or `Own UPI expense` for UPI-only. */
+  mathLine: string | null;
+  /** Tooltip detail when own change was taken back from the pouch. */
+  ownChangeNote: string | null;
+}
+
+/**
+ * Builds a self-consistent, plain-English view model for one person card.
+ *
+ * When own change is taken back from the pouch, `cashIn` includes that change
+ * and `net` subtracts it. Showing raw `cashIn` next to `net` produced
+ * contradictory numbers, so the breakdown uses `effectiveIn` instead.
+ */
+export function formatPouchPersonCardModel(
+  person: PocketPersonSummary
+): PouchPersonCardModel {
+  const ownChangePouch = person.ownChangePouch ?? 0;
+  const personalUpiOut = person.personalUpiOut ?? 0;
+  const effectiveIn =
+    Math.round(Math.max(0, person.cashIn - ownChangePouch) * 100) / 100;
+  const cashOut = roundCurrency(person.cashOut);
+  const net = roundCurrency(person.net);
+
+  let actionKind: PouchPersonActionKind;
+  let actionAmount: number;
+  let actionLabel: string;
+  if (net > 0) {
+    actionKind = "put";
+    actionAmount = net;
+    actionLabel = `Put ${formatINR(net)} in pouch`;
+  } else if (net < 0) {
+    actionKind = "take";
+    actionAmount = Math.abs(net);
+    actionLabel = `Take ${formatINR(Math.abs(net))} from pouch`;
+  } else if (personalUpiOut > 0) {
+    actionKind = "gpay_only";
+    actionAmount = roundCurrency(personalUpiOut);
+    actionLabel = `GPay back ${formatINR(personalUpiOut)}`;
+  } else {
+    actionKind = "even";
+    actionAmount = 0;
+    actionLabel = "Settled · ₹0";
+  }
+
+  const gpayBack =
+    personalUpiOut > 0 && actionKind !== "gpay_only"
+      ? roundCurrency(personalUpiOut)
+      : 0;
+
+  let mathLine: string | null;
+  if (effectiveIn > 0 && cashOut > 0) {
+    mathLine = `In ${formatINR(effectiveIn)} · Out ${formatINR(cashOut)}`;
+  } else if (effectiveIn > 0) {
+    mathLine = `In ${formatINR(effectiveIn)}`;
+  } else if (cashOut > 0) {
+    mathLine = `Out ${formatINR(cashOut)}`;
+  } else if (actionKind === "gpay_only") {
+    mathLine = "Own UPI expense";
+  } else {
+    mathLine = null;
+  }
+
+  const ownChangeNote =
+    ownChangePouch > 0
+      ? `Includes ${formatINR(ownChangePouch)} own change (Collected ${formatINR(person.cashIn)})`
+      : null;
+
+  return {
+    effectiveIn,
+    actionKind,
+    actionLabel,
+    actionAmount,
+    gpayBack,
+    mathLine,
+    ownChangeNote,
+  };
 }

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { PocketPersonSummary } from "@/lib/cash-profiles";
 import {
   computePouchHandoffTotals,
+  formatPouchPersonCardModel,
   isPouchHandoffSettled,
   pouchHandoffTitle,
   shouldCollapsePouchHandoff,
@@ -228,4 +230,117 @@ test("past day with only personal UPI pending stays expanded until handed over",
     }),
     true
   );
+});
+
+function personSummary(
+  overrides: Partial<PocketPersonSummary> &
+    Pick<PocketPersonSummary, "profileId" | "name" | "net">
+): PocketPersonSummary {
+  return {
+    cashIn: 0,
+    cashOut: 0,
+    ownChangeTotal: 0,
+    ownChangeCash: 0,
+    ownChangeUpi: 0,
+    ownChangePouch: 0,
+    personalUpiOut: 0,
+    ...overrides,
+  };
+}
+
+test("card model: Rashmi's pouch-change case adds up to −₹58 without ₹212 contradiction", () => {
+  const model = formatPouchPersonCardModel(
+    personSummary({
+      profileId: "rashmi",
+      name: "Rashmi",
+      cashIn: 1654,
+      ownChangeTotal: 212,
+      ownChangePouch: 212,
+      cashOut: 1500,
+      net: -58,
+      personalUpiOut: 0,
+    })
+  );
+  assert.equal(model.effectiveIn, 1442);
+  assert.equal(model.actionKind, "take");
+  assert.equal(model.actionAmount, 58);
+  assert.equal(model.actionLabel, "Take ₹58 from pouch");
+  assert.doesNotMatch(model.actionLabel, /₹212/);
+  assert.equal(model.mathLine, "In ₹1,442 · Out ₹1,500");
+  assert.equal(model.gpayBack, 0);
+  assert.equal(
+    model.ownChangeNote,
+    "Includes ₹212 own change (Collected ₹1,654)"
+  );
+});
+
+test("card model: Yash's cash + personal UPI keeps GPay back as a separate pill", () => {
+  const model = formatPouchPersonCardModel(
+    personSummary({
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 7752,
+      cashOut: 500,
+      net: 7252,
+      personalUpiOut: 1294,
+    })
+  );
+  assert.equal(model.effectiveIn, 7752);
+  assert.equal(model.actionKind, "put");
+  assert.equal(model.actionLabel, "Put ₹7,252 in pouch");
+  assert.equal(model.gpayBack, 1294);
+  assert.equal(model.mathLine, "In ₹7,752 · Out ₹500");
+  assert.equal(model.ownChangeNote, null);
+});
+
+test("card model: personal-UPI-only person never duplicates GPay back", () => {
+  const model = formatPouchPersonCardModel(
+    personSummary({
+      profileId: "rashmi",
+      name: "Rashmi",
+      net: 0,
+      personalUpiOut: 450,
+    })
+  );
+  assert.equal(model.actionKind, "gpay_only");
+  assert.equal(model.actionLabel, "GPay back ₹450");
+  assert.equal(model.gpayBack, 0);
+  assert.equal(model.mathLine, "Own UPI expense");
+});
+
+test("card model: change reimbursed via GPay keeps effectiveIn equal to cashIn", () => {
+  const model = formatPouchPersonCardModel(
+    personSummary({
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 500,
+      ownChangeTotal: 212,
+      ownChangeUpi: 212,
+      net: 500,
+      personalUpiOut: 212,
+    })
+  );
+  assert.equal(model.effectiveIn, 500);
+  assert.equal(model.actionKind, "put");
+  assert.equal(model.actionLabel, "Put ₹500 in pouch");
+  assert.equal(model.gpayBack, 212);
+  assert.equal(model.mathLine, "In ₹500");
+  assert.equal(model.ownChangeNote, null);
+});
+
+test("card model: paise precision has no floating-point drift", () => {
+  const model = formatPouchPersonCardModel(
+    personSummary({
+      profileId: "yash",
+      name: "Yash",
+      cashIn: 500,
+      ownChangeTotal: 211.5,
+      ownChangePouch: 211.5,
+      net: 288.5,
+    })
+  );
+  assert.equal(model.effectiveIn, 288.5);
+  assert.equal(model.actionKind, "put");
+  assert.equal(model.actionAmount, 288.5);
+  assert.equal(model.mathLine, "In ₹288.5");
 });
