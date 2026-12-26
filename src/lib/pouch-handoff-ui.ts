@@ -12,6 +12,16 @@ export type PouchHandoffPerson = Pick<
   "profileId" | "net"
 > & { personalUpiOut?: number };
 
+export interface PouchHandoffTotals {
+  totalNet: number;
+  pendingNet: number;
+  cashPeopleCount: number;
+  hasAnyCashHandedOver: boolean;
+  allCashSettled: boolean;
+  totalPersonalUpi: number;
+  pendingPersonalUpi: number;
+}
+
 export interface PouchHandoffCollapseInput {
   isToday: boolean;
   people: ReadonlyArray<PouchHandoffPerson>;
@@ -19,6 +29,51 @@ export interface PouchHandoffCollapseInput {
   activePersonFilter?: string | null;
   /** True when the owner explicitly expanded a collapsed past-day strip. */
   manuallyExpanded?: boolean;
+}
+
+function roundCurrency(value: number): number {
+  return Math.round(value * 100) / 100 || 0;
+}
+
+/**
+ * Aggregates per-person cash handoff and personal-UPI figures for the strip
+ * header total pill and the collapsed past-day summary.
+ */
+export function computePouchHandoffTotals(
+  people: ReadonlyArray<PouchHandoffPerson>,
+  handedOver: Readonly<Record<string, boolean>> = {}
+): PouchHandoffTotals {
+  let totalNet = 0;
+  let pendingNet = 0;
+  let cashPeopleCount = 0;
+  let settledCashCount = 0;
+  let totalPersonalUpi = 0;
+  let pendingPersonalUpi = 0;
+
+  for (const person of people) {
+    const isHandedOver = handedOver[person.profileId] === true;
+    const personalUpi = person.personalUpiOut ?? 0;
+    totalNet += person.net;
+    totalPersonalUpi += personalUpi;
+    if (!isHandedOver) {
+      pendingNet += person.net;
+      pendingPersonalUpi += personalUpi;
+    }
+    if (person.net !== 0) {
+      cashPeopleCount += 1;
+      if (isHandedOver) settledCashCount += 1;
+    }
+  }
+
+  return {
+    totalNet: roundCurrency(totalNet),
+    pendingNet: roundCurrency(pendingNet),
+    cashPeopleCount,
+    hasAnyCashHandedOver: settledCashCount > 0,
+    allCashSettled: cashPeopleCount > 0 && settledCashCount === cashPeopleCount,
+    totalPersonalUpi: roundCurrency(totalPersonalUpi),
+    pendingPersonalUpi: roundCurrency(pendingPersonalUpi),
+  };
 }
 
 export function pouchHandoffTitle(isToday: boolean): string {
