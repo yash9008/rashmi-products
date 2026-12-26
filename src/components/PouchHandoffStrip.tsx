@@ -254,7 +254,7 @@ export function PouchHandoffStrip({
                 onSelectPerson(person.profileId);
               }}
               className={cn(
-                "flex w-full min-w-0 flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2.5 transition-colors motion-reduce:transition-none sm:w-auto sm:flex-nowrap sm:gap-2 sm:rounded-lg sm:px-2 sm:py-1.5",
+                "flex w-full min-w-0 flex-col gap-2.5 rounded-xl border px-3.5 py-3 transition-colors motion-reduce:transition-none sm:w-auto sm:flex-row sm:flex-nowrap sm:items-center sm:gap-2 sm:rounded-lg sm:px-2 sm:py-1.5",
                 isActive
                   ? "border-primary bg-primary-soft"
                   : "border-border bg-card hover:border-primary/40"
@@ -265,12 +265,12 @@ export function PouchHandoffStrip({
                 aria-pressed={isActive}
                 aria-label={`Filter entries by ${person.name}`}
                 onClick={() => onSelectPerson(person.profileId)}
-                className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none sm:flex-initial"
+                className="flex w-full min-w-0 items-start gap-2.5 text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none sm:w-auto sm:flex-initial sm:items-center sm:gap-1.5"
               >
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
+                    "mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold sm:mt-0 sm:size-5 sm:text-[10px]",
                     isActive
                       ? "bg-primary text-primary-foreground dark:bg-primary/20 dark:text-primary"
                       : "bg-muted text-muted-foreground"
@@ -278,14 +278,30 @@ export function PouchHandoffStrip({
                 >
                   {profileInitial(person.name)}
                 </span>
-                <span className="flex min-w-0 flex-col leading-tight">
-                  <span className="truncate text-xs font-medium text-foreground">
-                    {person.name}
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight sm:gap-0">
+                  <span className="flex min-w-0 items-baseline justify-between gap-2">
+                    <span className="truncate text-sm font-medium text-foreground sm:text-xs">
+                      {person.name}
+                    </span>
+                    {(isPositive || isNegative || hasCashMove) && (
+                      <CurrencyAmount
+                        value={person.net}
+                        signed
+                        className={cn(
+                          "shrink-0 text-sm font-semibold sm:hidden",
+                          isPositive
+                            ? "text-income"
+                            : isNegative
+                              ? "text-expense"
+                              : "text-muted-foreground"
+                        )}
+                      />
+                    )}
                   </span>
                   {ownChangePouch > 0 ? (
                     <>
                       <span
-                        className="num-tabular break-words leading-snug text-[10px] text-muted-foreground sm:truncate sm:leading-tight"
+                        className="num-tabular break-words text-xs leading-snug text-muted-foreground sm:truncate sm:text-[10px] sm:leading-tight"
                         title={`Cash in ${formatPlain(person.cashIn)} · Own change from pouch ${formatPlain(ownChangePouch)} · Cash out ${formatPlain(person.cashOut)}`}
                       >
                         Collected {formatPlain(person.cashIn)} · Own change{" "}
@@ -295,7 +311,7 @@ export function PouchHandoffStrip({
                           ? ` · Out ${formatPlain(person.cashOut)}`
                           : ""}
                       </span>
-                      <span className="num-tabular break-words leading-snug text-[10px] font-medium text-primary sm:truncate sm:leading-tight">
+                      <span className="num-tabular break-words text-xs leading-snug font-medium text-primary sm:truncate sm:text-[10px] sm:leading-tight">
                         {person.cashOut === 0
                           ? `Drop ${formatPlain(person.cashIn)}, take ${formatPlain(ownChangePouch)} back`
                           : `Take ${formatPlain(ownChangePouch)} change from pouch`}
@@ -303,7 +319,7 @@ export function PouchHandoffStrip({
                     </>
                   ) : hasCashMove ? (
                     <span
-                      className="num-tabular break-words leading-snug text-[10px] text-muted-foreground sm:truncate sm:leading-tight"
+                      className="num-tabular break-words text-xs leading-snug text-muted-foreground sm:truncate sm:text-[10px] sm:leading-tight"
                       title={`Cash in ${formatPlain(person.cashIn)} · Cash out ${formatPlain(person.cashOut)}`}
                     >
                       In {formatPlain(person.cashIn)} · Out{" "}
@@ -311,7 +327,7 @@ export function PouchHandoffStrip({
                     </span>
                   ) : hasPersonalUpi ? (
                     <span
-                      className="num-tabular break-words leading-snug text-[10px] text-muted-foreground sm:truncate sm:leading-tight"
+                      className="num-tabular break-words text-xs leading-snug text-muted-foreground sm:truncate sm:text-[10px] sm:leading-tight"
                       title={`Own UPI expense ${formatPlain(personalUpiOut)} paid by ${person.name} — GPay back`}
                     >
                       Own UPI expense {formatPlain(personalUpiOut)}
@@ -319,7 +335,7 @@ export function PouchHandoffStrip({
                   ) : null}
                   {hasPersonalUpi && hasCashMove && (
                     <span
-                      className="num-tabular break-words leading-snug text-[10px] font-medium text-udhari sm:truncate sm:leading-tight"
+                      className="num-tabular break-words text-xs leading-snug font-medium text-udhari sm:truncate sm:text-[10px] sm:leading-tight"
                       title={`GPay back ${formatPlain(personalUpiOut)} to ${person.name}`}
                     >
                       Own change / UPI {formatPlain(personalUpiOut)} · GPay back
@@ -328,14 +344,14 @@ export function PouchHandoffStrip({
                 </span>
               </button>
 
-              <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 sm:ml-0 sm:flex-nowrap sm:gap-1.5">
-                <span className="flex shrink-0 items-center gap-1.5">
+              <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 sm:ml-0 sm:w-auto sm:shrink-0 sm:flex-nowrap sm:justify-end sm:gap-1.5 sm:border-t-0 sm:pt-0">
+                <span className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:flex-nowrap">
                   {(isPositive || isNegative || hasCashMove) && (
                     <CurrencyAmount
                       value={person.net}
                       signed
                       className={cn(
-                        "text-xs font-semibold",
+                        "hidden text-xs font-semibold sm:inline",
                         isPositive
                           ? "text-income"
                           : isNegative
@@ -345,13 +361,13 @@ export function PouchHandoffStrip({
                     />
                   )}
                   {isNegative && (
-                    <span className="text-[10px] leading-none whitespace-nowrap text-expense">
+                    <span className="text-xs leading-none whitespace-nowrap text-expense sm:text-[10px]">
                       Take from pouch
                     </span>
                   )}
                   {hasPersonalUpi && (
                     <span
-                      className="num-tabular inline-flex items-center rounded-full border border-udhari/40 bg-udhari-soft px-2 py-0.5 text-[11px] leading-tight font-semibold whitespace-nowrap text-udhari"
+                      className="num-tabular inline-flex items-center rounded-full border border-udhari/40 bg-udhari-soft px-2.5 py-1 text-xs leading-tight font-semibold whitespace-nowrap text-udhari sm:px-2 sm:py-0.5 sm:text-[11px]"
                       title={`GPay back ${formatPlain(personalUpiOut)} to ${person.name}`}
                     >
                       GPay back {formatPlain(personalUpiOut)}
@@ -359,7 +375,7 @@ export function PouchHandoffStrip({
                   )}
                 </span>
 
-                <div className="flex shrink-0 items-center">
+                <div className="ml-auto flex shrink-0 items-center sm:ml-0">
                   {isPositive || isNegative || hasPersonalUpi || hasCashMove ? (
                     <button
                       type="button"
@@ -367,7 +383,7 @@ export function PouchHandoffStrip({
                       aria-label={`${toggleLabel} — ${person.name}`}
                       onClick={() => onToggleHandedOver(person.profileId)}
                       className={cn(
-                        "inline-flex h-10 min-h-[44px] shrink-0 items-center justify-center rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors motion-reduce:transition-none sm:h-6 sm:min-h-0 sm:px-2 sm:text-[11px] min-[360px]:px-3 min-[360px]:text-[13px]",
+                        "inline-flex h-10 min-h-[44px] shrink-0 items-center justify-center rounded-full border px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors motion-reduce:transition-none sm:h-6 sm:min-h-0 sm:px-2 sm:text-[11px]",
                         handedOver
                           ? "border-income/30 bg-income-soft text-income"
                           : "border-border bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
@@ -376,7 +392,7 @@ export function PouchHandoffStrip({
                       {toggleLabel}
                     </button>
                   ) : (
-                    <span className="text-[11px] whitespace-nowrap text-muted-foreground">
+                    <span className="text-xs whitespace-nowrap text-muted-foreground sm:text-[11px]">
                       Net ₹0
                     </span>
                   )}

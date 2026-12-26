@@ -2,10 +2,9 @@
 
 **Purpose:** Keep current product & engineering state visible across sessions and weekly cross-project reviews.
 
-## Done This Session (26 Dec) — Pouch Handoff Total & Mobile Subline Fix (`feature/pouch-handoff-total` → `main`)
-- **Combined Pouch Handoff Total (`PouchHandoffStrip` + `src/lib/pouch-handoff-ui.ts`):** Added `computePouchHandoffTotals` and a live header total pill (`To pouch +₹X` / `From pouch −₹X` / `Pouch net ₹0` → `Left +₹Y / +₹X` as rows get ticked → `✓ In pouch +₹X` / `✓ Settled` when complete) whenever 2+ people have cash movement, plus `· Total +₹X` in the collapsed past-day strip.
-- **Mobile Subline Unwrapping:** Replaced `truncate` with `break-words leading-snug sm:truncate` on per-person sublines in `PouchHandoffStrip.tsx` so `Collected ₹X · Own change ₹Y (Cash)` wraps cleanly on phone widths instead of clipping to `Own ch...`.
-- **Verification:** `npx tsc --noEmit`, `npm run lint`, `npm test` (`211/211`, +4 adversarial totals tests), and `npm run build` (`14/14` routes) all green; zero schema/sync/accounting changes.
+## Done This Session (26 Dec) — Pouch Handoff Mobile Card Fix (`main`)
+- **Two-Row Mobile Person Cards (`PouchHandoffStrip.tsx`):** Fixed phone-width squishing where `flex-wrap` with a `shrink-0` right cluster (`+₹1,222`, `GPay back ₹1,294`, `○ Settle from pouch`) crushed the left identity/subline column to ~30px (`R...`, `Ou/t`). Mobile (`<sm`) now stacks into a 2-row card: avatar + full name + right-aligned net amount above full-width breakdown sublines, followed by a hairline-divided action row (`GPay back` pill / `Take from pouch` left, `44px` toggle button right). Desktop (`sm:`+) keeps the compact single-row pill layout unchanged.
+- **Verification:** `npx tsc --noEmit`, `npm run lint`, `npm test` (`211/211`), and `npm run build` (`14/14` routes) all green; zero schema/sync/accounting changes.
 
 ## Current State & Bugs
 - **Live (`main` on Web; Android `v1.8`):** Pouch Handoff Combined Total + Mobile Unwrap (Web), Delivery Person Settlement Model (Web + Supabase), Direct-from-Pouch `By` option (Web), Slice Flow mobile PWA redesign, unified `pkt | pc | kg` + quick weight chips + Shop Rates inline Add Item, CA-safe Verify Pouch cutoff & guardrail, Warm Paper & Obsidian theme + 4-page visual elevation, Public `/landing` showcase, Pre-Orders Command Center, Unified Shop Names, and Daily Packet Dispatch Matrix.
