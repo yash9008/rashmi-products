@@ -5,6 +5,7 @@ import type {
   ParsedIntent,
   ParsedIntentItem,
   ParsedPatch,
+  ParsedUdhariPaymentItem,
 } from "@/lib/assistant/types";
 import type { ProductUnit } from "@/types/ledger";
 
@@ -120,6 +121,38 @@ function normalizeExpenseParts(raw: unknown): ParsedExpensePart[] {
   return parts;
 }
 
+function normalizeUdhariPayments(raw: unknown): ParsedUdhariPaymentItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: ParsedUdhariPaymentItem[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const party = cleanString(entry.party);
+    if (!party) continue;
+    const totalAmount = finiteNumber(entry.totalAmount);
+    const product =
+      cleanString(entry.product) ?? cleanString(entry.udhariProduct);
+    const quantity =
+      finiteNumber(entry.quantity) ?? finiteNumber(entry.udhariQuantity);
+    const orderId = cleanString(entry.orderId);
+    const paymentMode =
+      entry.paymentMode === "cash" || entry.paymentMode === "upi"
+        ? entry.paymentMode
+        : null;
+    items.push({
+      party,
+      ...(totalAmount !== undefined && totalAmount > 0
+        ? { totalAmount: Math.round(totalAmount * 100) / 100 }
+        : {}),
+      ...(entry.settleFull === true ? { settleFull: true } : {}),
+      ...(product ? { product } : {}),
+      ...(quantity !== undefined && quantity > 0 ? { quantity } : {}),
+      paymentMode,
+      ...(orderId ? { orderId } : {}),
+    });
+  }
+  return items;
+}
+
 function normalizePatch(raw: unknown): ParsedPatch | undefined {
   if (!isRecord(raw)) return undefined;
   const field = raw.field;
@@ -188,6 +221,16 @@ export function normalizeParsedIntent(raw: unknown): ParsedIntent | null {
   if (totalAmount !== undefined && totalAmount > 0) {
     parsed.totalAmount = Math.round(totalAmount * 100) / 100;
   }
+
+  if (raw.settleFull === true) parsed.settleFull = true;
+  const udhariProduct = cleanString(raw.udhariProduct);
+  if (udhariProduct) parsed.udhariProduct = udhariProduct;
+  const udhariQuantity = finiteNumber(raw.udhariQuantity);
+  if (udhariQuantity !== undefined && udhariQuantity > 0) {
+    parsed.udhariQuantity = udhariQuantity;
+  }
+  const udhariPayments = normalizeUdhariPayments(raw.udhariPayments);
+  if (udhariPayments.length > 0) parsed.udhariPayments = udhariPayments;
 
   const expenseParts = normalizeExpenseParts(raw.expenseParts);
   if (expenseParts.length > 0) parsed.expenseParts = expenseParts;

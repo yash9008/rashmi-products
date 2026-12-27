@@ -27,6 +27,7 @@ import type {
   AssistantStoreSnapshot,
   ParsedExpensePart,
   ParsedIntent,
+  ParsedUdhariPaymentItem,
 } from "@/lib/assistant/types";
 import type {
   DayRecord,
@@ -1290,6 +1291,105 @@ function saveUdhariSale(args: {
 
 /* -------------------------- Udhari payment handler ------------------------ */
 
+interface OpenUdhariOrder {
+  order: UdhariOrder;
+  remaining: number;
+}
+
+function getOpenUdhariOrders(
+  customer: string,
+  snapshot: AssistantStoreSnapshot,
+  asOfDate?: string
+): {
+  summary: ReturnType<typeof getCustomerUdhariSummary>;
+  openOrders: OpenUdhariOrder[];
+} {
+  const summary = getCustomerUdhariSummary(customer, snapshot, asOfDate);
+  const openOrders: OpenUdhariOrder[] = [];
+  if (summary) {
+    for (const item of summary.timeline) {
+      if (item.kind !== "order") continue;
+      if (!(item.remaining > 0)) continue;
+      openOrders.push({
+        order: item.order,
+        remaining: roundMoney(item.remaining),
+      });
+    }
+  }
+  return { summary, openOrders };
+}
+
+function describeOpenUdhariOrder(order: UdhariOrder): string {
+  return `${formatOrderQtyLabel(order)} ${order.productName}`;
+}
+
+function orderMatchesUdhariProduct(
+  order: UdhariOrder,
+  rawProduct: string,
+  products: ProductItem[]
+): boolean {
+  const target = resolveProduct(rawProduct, products);
+  if (target) {
+    return productMatchesLine(order.productId, order.productName, target, products);
+  }
+  // Snapshot may omit the catalog — fall back to canonical alias matching.
+  const rawCompact = compactText(rawProduct);
+  if (!rawCompact) return false;
+  for (const [key, aliases] of Object.entries(PRODUCT_ALIASES)) {
+    const keyCompact = compactText(key);
+    const matchesRaw =
+      rawCompact === keyCompact ||
+      aliases.some((alias) => {
+        const aliasCompact = compactText(alias);
+        if (!aliasCompact) return false;
+        if (aliasCompact === rawCompact) return true;
+        return (
+          aliasCompact.length >= 3 &&
+          rawCompact.length >= 3 &&
+          (aliasCompact.includes(rawCompact) || rawCompact.includes(aliasCompact))
+        );
+      });
+    if (!matchesRaw) continue;
+    if (compactText(order.productId ?? "") === keyCompact) return true;
+    const orderNameCompact = compactText(order.productName);
+    if (orderNameCompact === keyCompact) return true;
+    if (
+      aliases.some((alias) => {
+        const aliasCompact = compactText(alias);
+        return (
+          aliasCompact === orderNameCompact ||
+          (aliasCompact.length >= 3 && orderNameCompact.includes(aliasCompact))
+        );
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function orderMatchesUdhariQuantity(order: UdhariOrder, quantity: number): boolean {
+  if (!Number.isFinite(quantity) || quantity <= 0) return true;
+  if (Math.abs(order.quantity - quantity) < 1e-9) return true;
+  if (
+    order.unit === "pkt" &&
+    typeof order.piecesPerPacket === "number" &&
+    order.piecesPerPacket > 0 &&
+    Math.abs(order.quantity * order.piecesPerPacket - quantity) < 1e-9
+  ) {
+    return true;
+  }
+  return false;
+}
+
+interface UdhariPaymentAllocation {
+  party: string;
+  amount: number;
+  mode: "cash" | "upi" | null;
+  orderId?: string;
+  detail?: string;
+}
+
 function handleUdhariPayment(
   parsed: ParsedIntent,
   ctx: EvaluateContext,
@@ -1297,9 +1397,20 @@ function handleUdhariPayment(
 ): AssistantResponse {
   const snapshot = ctx.snapshot;
   const date = existingDate ?? resolveEntryDate(parsed, ctx.today);
+  const products = productsOf(snapshot);
+
+  const entriesList = Array.isArray(parsed.udhariPayments)
+    ? parsed.udhariPayments.filter(
+        (entry): entry is ParsedUdhariPaymentItem =>
+          Boolean(entry) &&
+          typeof entry.party === "string" &&
+          entry.party.trim().length > 0
+      )
+    : [];
+  const hasEntriesList = entriesList.length > 0;
 
   const rawParty = parsed.party?.trim();
-  if (!rawParty) {
+  if (!hasEntriesList && !rawParty) {
     return confirmationResponse({
       reply: "Kis customer ne payment diya?",
       date,
@@ -1307,119 +1418,451 @@ function handleUdhariPayment(
       pendingDraft: { ...parsed, paymentMode: parsed.paymentMode ?? null },
     });
   }
-  const party = resolveParty(rawParty, snapshot) ?? rawParty;
 
-  const amount =
-    typeof parsed.totalAmount === "number" &&
-    Number.isFinite(parsed.totalAmount) &&
-    parsed.totalAmount > 0
-      ? roundMoney(parsed.totalAmount)
-      : undefined;
-  if (!amount) {
+  const topMode: "cash" | "upi" | null =
+    parsed.paymentMode === "cash" || parsed.paymentMode === "upi"
+      ? parsed.paymentMode
+      : null;
+  const topProduct =
+    parsed.udhariProduct?.trim() || parsed.items?.[0]?.product?.trim() || undefined;
+  const topQuantity =
+    typeof parsed.udhariQuantity === "number" &&
+    Number.isFinite(parsed.udhariQuantity) &&
+    parsed.udhariQuantity > 0
+      ? parsed.udhariQuantity
+      : parsed.items?.[0]?.quantity !== undefined &&
+          Number.isFinite(parsed.items[0].quantity) &&
+          parsed.items[0].quantity > 0
+        ? parsed.items[0].quantity
+        : undefined;
+
+  const rawEntries: ParsedUdhariPaymentItem[] = hasEntriesList
+    ? entriesList
+    : [
+        {
+          party: rawParty!,
+          ...(typeof parsed.totalAmount === "number"
+            ? { totalAmount: parsed.totalAmount }
+            : {}),
+          ...(parsed.settleFull === true ? { settleFull: true } : {}),
+          ...(topProduct ? { product: topProduct } : {}),
+          ...(topQuantity !== undefined ? { quantity: topQuantity } : {}),
+          paymentMode: topMode,
+        },
+      ];
+
+  const allocations: UdhariPaymentAllocation[] = [];
+  const zeroParties: string[] = [];
+  let anyDerived = false;
+
+  for (const entry of rawEntries) {
+    const party = resolveParty(entry.party, snapshot) ?? entry.party.trim();
+    const productRaw =
+      typeof entry.product === "string" ? entry.product.trim() : "";
+    const quantityRaw =
+      typeof entry.quantity === "number" &&
+      Number.isFinite(entry.quantity) &&
+      entry.quantity > 0
+        ? entry.quantity
+        : undefined;
+    const hasProductFilter = Boolean(productRaw) || quantityRaw !== undefined;
+    const entryMode: "cash" | "upi" | null =
+      entry.paymentMode === "cash" || entry.paymentMode === "upi"
+        ? entry.paymentMode
+        : topMode;
+    const explicitAmount =
+      typeof entry.totalAmount === "number" &&
+      Number.isFinite(entry.totalAmount) &&
+      entry.totalAmount > 0 &&
+      entry.settleFull !== true &&
+      !hasProductFilter
+        ? roundMoney(entry.totalAmount)
+        : undefined;
+
+    if (explicitAmount !== undefined) {
+      allocations.push({
+        party,
+        amount: explicitAmount,
+        mode: entryMode,
+        ...(entry.orderId ? { orderId: entry.orderId } : {}),
+      });
+      continue;
+    }
+
+    const { summary, openOrders } = getOpenUdhariOrders(party, snapshot, date);
+
+    if (entry.settleFull === true) {
+      const balance = summary?.balance ?? 0;
+      if (balance <= 0) {
+        zeroParties.push(party);
+        continue;
+      }
+      anyDerived = true;
+      const openSummary = openOrders
+        .map((item) => describeOpenUdhariOrder(item.order))
+        .join(", ");
+      allocations.push({
+        party,
+        amount: roundMoney(balance),
+        mode: entryMode,
+        ...(openSummary ? { detail: openSummary } : {}),
+      });
+      continue;
+    }
+
+    if (hasProductFilter) {
+      let candidates = openOrders.filter((item) =>
+        productRaw
+          ? orderMatchesUdhariProduct(item.order, productRaw, products)
+          : true
+      );
+      if (quantityRaw !== undefined) {
+        candidates = candidates.filter((item) =>
+          orderMatchesUdhariQuantity(item.order, quantityRaw)
+        );
+      }
+      if (candidates.length === 0) {
+        const filterLabel = [
+          productRaw,
+          quantityRaw !== undefined ? `${quantityRaw} qty` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const openLines: AssistantCardLine[] = openOrders.map((item) => ({
+          label: describeOpenUdhariOrder(item.order),
+          detail: `${formatINR(item.remaining)} remaining`,
+          amount: item.remaining,
+          tone: "udhari" as const,
+        }));
+        if (openLines.length === 0) {
+          openLines.push({
+            label: "No open Udhari orders",
+            detail: `${party} has no pending Udhari`,
+            amount: 0,
+            tone: "neutral",
+          });
+        }
+        const openText = openOrders
+          .map(
+            (item) =>
+              `${describeOpenUdhariOrder(item.order)} (${formatINR(item.remaining)} remaining)`
+          )
+          .join(", ");
+        const reply =
+          openOrders.length > 0
+            ? `No pending ${filterLabel || "matching"} Udhari for ${party}. Open orders: ${openText}.`
+            : `${party} has no open Udhari orders matching ${filterLabel || "that request"} (₹0).`;
+        return confirmationResponse({
+          reply,
+          subtitle: party,
+          date,
+          title: "No matching Udhari order",
+          party,
+          badge: "Udhari",
+          lines: openLines,
+          warning: "No matching open Udhari order — nothing was saved.",
+          actions: [],
+          pendingDraft: {
+            ...parsed,
+            ...(hasEntriesList ? {} : { party }),
+            paymentMode: parsed.paymentMode ?? null,
+          },
+        });
+      }
+      anyDerived = true;
+      for (const candidate of candidates) {
+        allocations.push({
+          party,
+          amount: roundMoney(candidate.remaining),
+          mode: entryMode,
+          orderId: candidate.order.id,
+          detail: describeOpenUdhariOrder(candidate.order),
+        });
+      }
+      continue;
+    }
+
     return confirmationResponse({
       reply: `${party} ne kitna amount diya?`,
       date,
       title: "Amount needed",
       party,
-      pendingDraft: { ...parsed, party, paymentMode: parsed.paymentMode ?? null },
+      pendingDraft: {
+        ...parsed,
+        ...(hasEntriesList ? {} : { party }),
+        paymentMode: parsed.paymentMode ?? null,
+      },
     });
   }
 
-  const mode: PaymentMode = parsed.paymentMode === "upi" ? "upi" : "cash";
-  const summary = getCustomerUdhariSummary(party, snapshot, date);
-  const previousBalance = summary?.balance ?? 0;
-  const newBalance = roundMoney(previousBalance - amount);
+  if (allocations.length === 0) {
+    if (zeroParties.length > 0) {
+      const reply =
+        zeroParties.length === 1
+          ? `${zeroParties[0]} has no pending Udhari (₹0).`
+          : `${zeroParties.join(", ")} have no pending Udhari (₹0).`;
+      const lines: AssistantCardLine[] = zeroParties.map((party) => ({
+        label: party,
+        detail: "No pending Udhari",
+        amount: 0,
+        tone: "neutral" as const,
+      }));
+      return {
+        status: "answer",
+        reply,
+        ops: [],
+        card: {
+          status: "answer",
+          title: "No pending Udhari",
+          subtitle: zeroParties.join(", "),
+          date,
+          ...(zeroParties.length === 1 ? { party: zeroParties[0] } : {}),
+          badge: "Udhari",
+          lines,
+          totalAmount: 0,
+          totalTone: "udhari",
+          actions: [],
+        },
+      };
+    }
+    return confirmationResponse({
+      reply: "Kis customer ne kitna amount diya?",
+      date,
+      title: "Amount needed",
+      pendingDraft: { ...parsed, paymentMode: parsed.paymentMode ?? null },
+    });
+  }
 
-  const paymentId = nextId("upay", ctx);
-  const ledgerEntryId = nextId("entry", ctx);
+  const totalAmount = sumAmounts(allocations.map((item) => item.amount));
+  const distinctParties = new Set(
+    allocations.map((item) => normalizePartyKey(item.party))
+  );
+
+  if (anyDerived) {
+    const resolvedItems: ParsedUdhariPaymentItem[] = allocations.map(
+      (item) => ({
+        party: item.party,
+        totalAmount: item.amount,
+        ...(item.orderId ? { orderId: item.orderId } : {}),
+        paymentMode: null,
+      })
+    );
+    const pendingDraft: ParsedIntent = {
+      intent: "udhari_payment",
+      ...(typeof parsed.dateOffsetDays === "number"
+        ? { dateOffsetDays: parsed.dateOffsetDays }
+        : {}),
+      ...(parsed.explicitDate ? { explicitDate: parsed.explicitDate } : {}),
+      ...(parsed.note ? { note: parsed.note } : {}),
+      paymentMode: null,
+      ...(allocations.length === 1
+        ? {
+            party: allocations[0].party,
+            totalAmount: allocations[0].amount,
+          }
+        : {}),
+      udhariPayments: resolvedItems,
+    };
+    const lines: AssistantCardLine[] = allocations.map((item) => ({
+      label: item.party,
+      ...(item.detail ? { detail: item.detail } : {}),
+      amount: item.amount,
+      tone: "udhari" as const,
+    }));
+    for (const party of zeroParties) {
+      lines.push({
+        label: party,
+        detail: "No pending Udhari (₹0)",
+        amount: 0,
+        tone: "neutral",
+      });
+    }
+    const isSingleParty = distinctParties.size === 1;
+    const title = isSingleParty
+      ? "Confirm Udhari settlement"
+      : "Confirm Udhari settlements";
+    const reply = isSingleParty
+      ? `${allocations[0].party} pending Udhari ${formatINR(totalAmount)} — confirm Cash or UPI to save.`
+      : `${distinctParties.size} customers' Udhari total ${formatINR(totalAmount)} — confirm Cash or UPI to save.`;
+    return confirmationResponse({
+      reply,
+      date,
+      title,
+      subtitle: `${isSingleParty ? allocations[0].party : `${distinctParties.size} customers`} · ${formatINR(totalAmount)}`,
+      ...(isSingleParty ? { party: allocations[0].party } : {}),
+      badge: "Udhari settlement",
+      lines,
+      totalAmount,
+      totalTone: "udhari",
+      actions: [
+        {
+          kind: "confirm_cash",
+          label: `Save ${formatINR(totalAmount)} Cash`,
+          payload: { paymentMode: "cash" },
+        },
+        {
+          kind: "confirm_upi",
+          label: `Save ${formatINR(totalAmount)} UPI`,
+          payload: { paymentMode: "upi" },
+        },
+      ],
+      pendingDraft,
+    });
+  }
+
   const createdAt = nowIso(ctx);
   const handledBy = defaultOperatorId(ctx);
   const note = parsed.note?.trim() || undefined;
+  const defaultMode: PaymentMode =
+    parsed.paymentMode === "upi" ? "upi" : "cash";
+  const ops: SyncOperation[] = [];
+  const entryRefs: AssistantEntryRef[] = [];
+  const savedModes: PaymentMode[] = [];
 
-  const payment: UdhariPayment = {
-    id: paymentId,
-    date,
-    customer: party,
-    amount,
-    mode,
-    ...(note ? { note } : {}),
-    ledgerEntryId,
-    createdAt,
-  };
+  for (const allocation of allocations) {
+    const mode: PaymentMode =
+      allocation.mode === "upi"
+        ? "upi"
+        : allocation.mode === "cash"
+          ? "cash"
+          : defaultMode;
+    savedModes.push(mode);
+    const paymentId = nextId("upay", ctx);
+    const ledgerEntryId = nextId("entry", ctx);
 
-  const linkedEntry: LedgerEntry = {
-    id: ledgerEntryId,
-    type: "income",
-    party,
-    note: note ? `Udhari · ${note}` : "Udhari payment",
-    amount,
-    mode,
-    udhariPaymentId: paymentId,
-    ...(handledBy ? { handledBy } : {}),
-    createdAt,
-  };
+    const payment: UdhariPayment = {
+      id: paymentId,
+      date,
+      customer: allocation.party,
+      amount: allocation.amount,
+      mode,
+      ...(note ? { note } : {}),
+      ...(allocation.orderId ? { orderId: allocation.orderId } : {}),
+      ledgerEntryId,
+      createdAt,
+    };
 
-  const ops: SyncOperation[] = [
-    {
+    const linkedEntry: LedgerEntry = {
+      id: ledgerEntryId,
+      type: "income",
+      party: allocation.party,
+      note: note ? `Udhari · ${note}` : "Udhari payment",
+      amount: allocation.amount,
+      mode,
+      udhariPaymentId: paymentId,
+      ...(handledBy ? { handledBy } : {}),
+      createdAt,
+    };
+
+    ops.push({
       kind: "upsert_udhari_payment",
       ...opBase(ctx),
       payment,
       linkedEntry,
-    },
-  ];
-  const entryRefs: AssistantEntryRef[] = [
-    {
+    });
+    entryRefs.push({
       kind: "udhari_payment",
       id: paymentId,
       date,
-      party,
-      amount,
+      party: allocation.party,
+      amount: allocation.amount,
       mode,
       linkedEntryId: ledgerEntryId,
-    },
-  ];
+    });
+  }
 
-  const lines: AssistantCardLine[] = [
-    {
-      label: `${party} se payment`,
-      detail: mode === "upi" ? "UPI" : "Cash",
-      amount,
-      tone: "income",
-    },
-    {
-      label: "Previous Udhari",
-      amount: previousBalance,
+  if (allocations.length === 1) {
+    const allocation = allocations[0];
+    const mode = savedModes[0];
+    const summary = getCustomerUdhariSummary(allocation.party, snapshot, date);
+    const previousBalance = summary?.balance ?? 0;
+    const newBalance = roundMoney(previousBalance - allocation.amount);
+
+    const lines: AssistantCardLine[] = [
+      {
+        label: `${allocation.party} se payment`,
+        detail: mode === "upi" ? "UPI" : "Cash",
+        amount: allocation.amount,
+        tone: "income",
+      },
+      {
+        label: "Previous Udhari",
+        amount: previousBalance,
+        tone: "neutral",
+      },
+      {
+        label:
+          newBalance > 0
+            ? "Remaining Udhari"
+            : newBalance < 0
+              ? "Advance"
+              : "Udhari settled",
+        amount: Math.abs(newBalance),
+        tone: "udhari",
+      },
+    ];
+
+    const card: AssistantCard = {
+      status: "saved",
+      title: "Udhari payment recorded",
+      subtitle: `${allocation.party} · ${formatINR(allocation.amount)} · ${mode === "upi" ? "UPI" : "Cash"}`,
+      date,
+      party: allocation.party,
+      badge: "Udhari payment",
+      lines,
+      totalAmount: Math.max(newBalance, 0),
+      totalTone: "udhari",
+      actions: [{ kind: "undo", label: "Undo" }],
+    };
+
+    const reply =
+      newBalance < 0
+        ? `Recorded ${formatINR(allocation.amount)} ${mode === "upi" ? "UPI" : "Cash"} from ${allocation.party}. Advance now ${formatINR(Math.abs(newBalance))}.`
+        : `Recorded ${formatINR(allocation.amount)} ${mode === "upi" ? "UPI" : "Cash"} from ${allocation.party}. Remaining Udhari: ${formatINR(Math.max(newBalance, 0))}.`;
+
+    return finalizeMutation({
+      response: {
+        status: "saved",
+        reply,
+        ops,
+        card,
+        entryRefs,
+      },
+      parsed,
+      date,
+      ctx,
+    });
+  }
+
+  const combinedLines: AssistantCardLine[] = allocations.map(
+    (allocation, index) => ({
+      label: allocation.party,
+      detail: `${savedModes[index] === "upi" ? "UPI" : "Cash"}${allocation.detail ? ` · ${allocation.detail}` : ""}`,
+      amount: allocation.amount,
+      tone: "income" as const,
+    })
+  );
+  for (const party of zeroParties) {
+    combinedLines.push({
+      label: party,
+      detail: "No pending Udhari (₹0)",
+      amount: 0,
       tone: "neutral",
-    },
-    {
-      label:
-        newBalance > 0
-          ? "Remaining Udhari"
-          : newBalance < 0
-            ? "Advance"
-            : "Udhari settled",
-      amount: Math.abs(newBalance),
-      tone: "udhari",
-    },
-  ];
+    });
+  }
 
   const card: AssistantCard = {
     status: "saved",
-    title: "Udhari payment recorded",
-    subtitle: `${party} · ${formatINR(amount)} · ${mode === "upi" ? "UPI" : "Cash"}`,
+    title: "Udhari payments recorded",
+    subtitle: `${distinctParties.size} customers · ${formatINR(totalAmount)}`,
     date,
-    party,
-    badge: "Udhari payment",
-    lines,
-    totalAmount: Math.max(newBalance, 0),
-    totalTone: "udhari",
+    badge: `Udhari · ${allocations.length}`,
+    lines: combinedLines,
+    totalAmount,
+    totalTone: "income",
     actions: [{ kind: "undo", label: "Undo" }],
   };
-
-  const reply =
-    newBalance < 0
-      ? `Recorded ${formatINR(amount)} ${mode === "upi" ? "UPI" : "Cash"} from ${party}. Advance now ${formatINR(Math.abs(newBalance))}.`
-      : `Recorded ${formatINR(amount)} ${mode === "upi" ? "UPI" : "Cash"} from ${party}. Remaining Udhari: ${formatINR(Math.max(newBalance, 0))}.`;
+  const reply = `Recorded ${formatINR(totalAmount)} Udhari payments from ${distinctParties.size} customers.`;
 
   return finalizeMutation({
     response: {

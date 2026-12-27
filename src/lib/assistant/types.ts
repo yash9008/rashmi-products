@@ -113,6 +113,21 @@ export interface ParsedPatch {
   partIndex?: number;
 }
 
+/** One customer's Udhari settlement inside a multi-party message. */
+export interface ParsedUdhariPaymentItem {
+  party: string;
+  totalAmount?: number;
+  /** Settle the customer's entire pending Udhari balance. */
+  settleFull?: boolean;
+  /** Product named for a product-wise settlement (e.g. "Ukdiche Modak"). */
+  product?: string;
+  /** Quantity named for a product-wise settlement (a count, never rupees). */
+  quantity?: number;
+  paymentMode?: "cash" | "upi" | null;
+  /** Resolved open order this payment targets (set by the engine on confirm). */
+  orderId?: string;
+}
+
 export interface ParsedIntent {
   intent:
     | "cash_sale"
@@ -133,6 +148,14 @@ export interface ParsedIntent {
   items?: ParsedIntentItem[];
   deliveryCharge?: number;
   totalAmount?: number;
+  /** Udhari payment: settle the customer's entire pending balance. */
+  settleFull?: boolean;
+  /** Udhari payment: product named in a product-wise settlement. */
+  udhariProduct?: string;
+  /** Udhari payment: product quantity (a count, never rupees). */
+  udhariQuantity?: number;
+  /** Udhari payment: 2+ customers settling in one message (one per party). */
+  udhariPayments?: ParsedUdhariPaymentItem[];
   expenseParts?: ParsedExpensePart[];
   note?: string;
   patch?: ParsedPatch;
