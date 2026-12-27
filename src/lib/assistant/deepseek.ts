@@ -282,7 +282,7 @@ export async function parseAssistantMessage(
     model,
     response_format: { type: "json_object" },
     temperature: 0.1,
-    max_tokens: 380,
+    max_tokens: 600,
     messages: [
       { role: "system", content: input.systemPrompt },
       ...chatMessages,
@@ -290,6 +290,7 @@ export async function parseAssistantMessage(
   };
   if (useOpenRouter) {
     payload.provider = { sort: "latency" };
+    payload.reasoning = { effort: "none" };
   }
 
   let response: Response;
