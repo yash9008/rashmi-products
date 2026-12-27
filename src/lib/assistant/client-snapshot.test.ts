@@ -249,4 +249,40 @@ test("passes store settings, memories and keeps empty stores safe", () => {
   });
   assert.deepEqual(broken.recentEntries, []);
   assert.deepEqual(broken.reconciliations, []);
+  assert.equal(broken.todayOpeningCash, undefined);
+});
+
+test("includes exact todayOpeningCash carried forward from prior days' entries", () => {
+  const store = makeStore({
+    "2026-12-25": makeDay("2026-12-25", [
+      makeEntry({
+        id: "prior-in",
+        date: "2026-12-25",
+        party: "Anand Sweets",
+        amount: 2000.25,
+        mode: "cash",
+      }),
+      makeEntry({
+        id: "prior-out",
+        date: "2026-12-25",
+        party: "समर्थ",
+        amount: 300.1,
+        type: "expense",
+        mode: "cash",
+      }),
+    ]),
+    [TODAY]: makeDay(TODAY, [
+      makeEntry({
+        id: "today-upi",
+        date: TODAY,
+        party: "Anand Sweets",
+        amount: 100,
+        mode: "upi",
+      }),
+    ]),
+  });
+
+  const snapshot = buildAssistantStoreSnapshot(store, { today: TODAY });
+  // 2000.25 - 300.10 = 1700.15 carried into today's opening pouch.
+  assert.equal(snapshot.todayOpeningCash, 1700.15);
 });

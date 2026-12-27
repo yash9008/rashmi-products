@@ -37,6 +37,9 @@ const ALLOWED_QUERY_TYPES = new Set<NonNullable<ParsedIntent["queryType"]>>([
   "udhari_balance",
   "today_summary",
   "party_rates",
+  "party_summary",
+  "product_sales",
+  "expense_summary",
 ]);
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -248,6 +251,15 @@ export function normalizeParsedIntent(raw: unknown): ParsedIntent | null {
   if (typeof raw.queryType === "string" && ALLOWED_QUERY_TYPES.has(raw.queryType as NonNullable<ParsedIntent["queryType"]>)) {
     parsed.queryType = raw.queryType as ParsedIntent["queryType"];
   }
+  if (
+    raw.queryPeriod === "day" ||
+    raw.queryPeriod === "week" ||
+    raw.queryPeriod === "month"
+  ) {
+    parsed.queryPeriod = raw.queryPeriod;
+  }
+  const queryProduct = cleanString(raw.queryProduct);
+  if (queryProduct) parsed.queryProduct = queryProduct;
 
   const memoryNote = cleanString(raw.memoryNote);
   if (memoryNote) parsed.memoryNote = memoryNote;
@@ -329,7 +341,7 @@ export async function parseAssistantMessage(
     model,
     response_format: { type: "json_object" },
     temperature: 0.1,
-    max_tokens: 600,
+    max_tokens: 1500,
     messages: [
       { role: "system", content: input.systemPrompt },
       ...chatMessages,
@@ -337,7 +349,7 @@ export async function parseAssistantMessage(
   };
   if (useOpenRouter) {
     payload.provider = { sort: "latency" };
-    payload.reasoning = { effort: "none" };
+    payload.reasoning = { effort: "low" };
   }
 
   let response: Response;
@@ -345,7 +357,7 @@ export async function parseAssistantMessage(
     response = await fetch(endpoint, {
       method: "POST",
       headers,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(15000),
       body: JSON.stringify(payload),
     });
   } catch (err) {

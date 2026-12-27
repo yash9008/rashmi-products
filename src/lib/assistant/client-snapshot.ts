@@ -1,3 +1,4 @@
+import { computeDaySummary } from "@/lib/accounting";
 import { normalizeProfiles } from "@/lib/cash-profiles";
 import { shiftDate } from "@/lib/format";
 import { normalizePartyKey } from "@/lib/party-channels";
@@ -228,6 +229,9 @@ export function buildAssistantStoreSnapshot(
   const reconciliations = today
     ? collectReconciliations(safeStore, today)
     : [];
+  const todayOpeningCash = today
+    ? computeDaySummary(today, safeStore).openingCash
+    : undefined;
 
   return {
     products: Array.isArray(safeStore.products) ? safeStore.products : [],
@@ -251,6 +255,9 @@ export function buildAssistantStoreSnapshot(
       ? safeStore.udhariPayments
       : [],
     reconciliations,
+    ...(typeof todayOpeningCash === "number" && Number.isFinite(todayOpeningCash)
+      ? { todayOpeningCash }
+      : {}),
     cashBoxMode: safeStore.cashBoxMode ?? "continuous",
     memories: options?.memories ?? [],
   };
