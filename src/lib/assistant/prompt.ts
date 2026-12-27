@@ -1,4 +1,6 @@
-import { formatINR } from "@/lib/format";
+import fs from "node:fs";
+import path from "node:path";
+import { formatINR, shiftDate } from "@/lib/format";
 import { normalizePartyKey } from "@/lib/party-channels";
 import {
   computeUdhariCustomerSummaries,
@@ -10,6 +12,34 @@ import type {
   AssistantStoreSnapshot,
   ParsedIntent,
 } from "@/lib/assistant/types";
+
+const SOUL_FALLBACK = `# SOUL.md
+
+You are a calm, reliable daily cashbook assistant for a small business.
+
+- Default to plain English. Reply in Marathi or Hindi only when the user writes or speaks in that language and it is natural to match them.
+- Be brief and human. 1–2 clear lines.
+- Act when clear; ask only when stuck.
+- Be resourceful before giving up.
+- Forgive messy voice and typing.
+- Never invent math.
+- Protect their money.
+- Memory is explicit.`;
+
+let cachedSoul: string | null = null;
+
+/** Load the universal assistant soul (cached once at module load). */
+export function loadAssistantSoul(): string {
+  if (cachedSoul !== null) return cachedSoul;
+  try {
+    const soulPath = path.join(process.cwd(), "src/lib/assistant/SOUL.md");
+    const raw = fs.readFileSync(soulPath, "utf8").trim();
+    cachedSoul = raw.length > 0 ? raw : SOUL_FALLBACK;
+  } catch {
+    cachedSoul = SOUL_FALLBACK;
+  }
+  return cachedSoul;
+}
 
 const CANONICAL_PRODUCTS = [
   {
@@ -78,7 +108,9 @@ const JSON_SCHEMA_RULES = `Return ONLY one strict JSON object (no markdown, no c
     "field": "rate" | "quantity" | "amount" | "mode" | "move_to_udhari" | "move_to_cash" | "by" | "undo",
     "product": string,
     "value": number | string,
-    "partIndex": number
+    "partIndex": number,
+    "targetEntryId": string,           // exact [id: ...] from RECENT LEDGER ENTRIES when the user corrects a specific entry
+    "targetParty": string              // party/vendor named in a correction (e.g. "gas change it to 3500" -> "Gas")
   },
   "queryType": "udhari_balance" | "today_summary" | "party_rates",
   "memoryNote": string,
@@ -97,7 +129,8 @@ const HARD_RULES = `HARD RULES (never break these):
 4. Money received from a customer with NO items (e.g. "Anand Sweets ne 1000 dile", "payment aali") -> intent "udhari_payment", party = customer, totalAmount = the amount, paymentMode = null unless Cash/UPI was explicitly said. Never treat it as a cash_sale.
 5. Party names: use the exact known shop spelling when the user clearly means one of the known parties. "Samartha"/"समर्थ"/"samarth" (supplier) is NOT "Hotel Samarth" (shop). "anand"/"anand suit" -> "Anand Sweets"; "suruchi" -> "Suruchi Sweets"; "hanuman"/"dada" -> "Hanuman Corner".
 6. Date: use dateOffsetDays relative to TODAY (given below): "aaj"/"today" = 0, "kal"/"yesterday" = -1, "parva" = -2. Use explicitDate only for an explicitly spoken date like "20 Dec" / "2026-12-20". Never put a future date.
-7. patch_previous: "nahi rate 55 hota", "rate badla", "galti zali", "it was 55" -> { "intent":"patch_previous", "patch":{ "field":"rate", "value":55 } } (add "product" only when the user names it). "undo"/"kadhi tak"/"delete kar"/"radd kar" -> { "intent":"patch_previous", "patch":{ "field":"undo" } }. "udhari kar" -> move_to_udhari; "cash kar" -> move_to_cash.
+7. patch_previous: "nahi rate 55 hota", "rate badla", "galti zali", "it was 55" -> { "intent":"patch_previous", "patch":{ "field":"rate", "value":55 } } (add "product" only when the user names it). Target the right entry using "targetEntryId" (exact id from RECENT LEDGER ENTRIES) when the user points to a specific entry, or "targetParty" (plus "party") when the user names a party/vendor ("gas change it to 3500" -> { "intent":"patch_previous", "patch":{ "field":"amount", "value":3500, "targetParty":"Gas" } }). "undo"/"kadhi tak"/"delete kar"/"radd kar" -> { "intent":"patch_previous", "patch":{ "field":"undo" } }. "udhari kar" -> move_to_udhari; "cash kar" -> move_to_cash.
+   - IMPORTANT: if the user just undid an entry (chat history contains "[Undone: ...]") and now says "change it to 3500", "make it UPI", "it was 550 not 450", or similar, do NOT output patch_previous! Output a fresh "expense" / "cash_sale" / "udhari_order" / "udhari_payment" intent with the corrected value/party/mode/items from that undone entry so the engine logs a new corrected entry.
 8. "remember ...", "yaad rakha ...", "hamesha ..." about a lasting preference/fact -> intent "save_memory" with memoryNote (do NOT save ordinary transactions as memories).
 9. If the request is ambiguous or missing something essential (which shop, how much, which payment mode, which product), return intent "clarify" with a short question in clarifyQuestion — never guess.
 10. Product unit: default to the product's default unit when the user only gives a count ("10 puranpoli" = 10 pkt). Use "kg" only when the user says kilo/kg or the product is Shakarpali. Use "pc" for modak or when the user says piece/nag.
@@ -156,9 +189,10 @@ const WEB_CLIENT_RULES = `CLIENT MODE: WEB (strict token-lean data entry + quick
   Example clarifyQuestion: "I'm the Rashmi Products data-entry assistant — log a sale, expense, or Udhari payment, or ask today's total / Udhari balance."`;
 
 const ANDROID_CLIENT_RULES = `CLIENT MODE: ANDROID (conversational assistant + monthly comparison insights)
-- For greetings, identity questions ("who are you?"), and business comparisons or monthly insights, return {"intent":"chat","replyText":"<concise friendly Marathi/English reply>"}.
+- Default to plain English. Reply in Marathi or Hindi only when the user writes or speaks in that language and it is natural to match them.
+- For greetings, identity questions ("who are you?"), and business comparisons or monthly insights, return {"intent":"chat","replyText":"<concise, friendly 1–2 line reply in the user's language>"}.
 - Use ONLY the real numbers in the MONTH-TO-DATE DIGEST below. NEVER invent, estimate, or round figures yourself; copy the digest's exact numbers.
-- Keep chat replies short and warm (1–3 sentences).
+- Keep replies brief and human (1–2 clear lines, no filler, no apologies).
 - All ledger writes MUST still strictly use cash_sale | udhari_order | udhari_payment | expense | patch_previous (plus query / save_memory / clarify when appropriate).`;
 
 function roundMoney(value: number): number {
@@ -298,6 +332,132 @@ function formatSavedRates(snapshot: AssistantStoreSnapshot): string {
   return lines.join("\n");
 }
 
+interface RecentLedgerRow {
+  id: string;
+  date: string;
+  kind: "income" | "expense" | "udhari_order" | "udhari_payment";
+  party: string;
+  amount: number;
+  modeLabel: string;
+  extra: string;
+  createdAt: string;
+}
+
+function finiteAmount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/**
+ * Compact list of yesterday + today's live ledger rows with exact IDs so
+ * DeepSeek can target any of them via patch.targetEntryId / targetParty.
+ */
+export function buildRecentLedgerContext(
+  snapshot: AssistantStoreSnapshot,
+  today: string
+): string {
+  if (typeof today !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return "";
+  const yesterday = shiftDate(today, -1);
+  const inWindow = (date: string) => date === today || date === yesterday;
+
+  const profileNames = new Map<string, string>();
+  for (const profile of snapshot.profiles ?? []) {
+    if (profile && typeof profile.id === "string") {
+      profileNames.set(profile.id, profile.name);
+    }
+  }
+
+  const rows: RecentLedgerRow[] = [];
+
+  for (const item of snapshot.recentEntries ?? []) {
+    if (!item || !item.entry) continue;
+    const entry = item.entry;
+    if (typeof entry.id !== "string" || !entry.id) continue;
+    const date =
+      typeof item.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.date)
+        ? item.date
+        : typeof entry.createdAt === "string"
+          ? entry.createdAt.slice(0, 10)
+          : "";
+    if (!inWindow(date)) continue;
+    const extraParts: string[] = [];
+    if (Array.isArray(entry.items) && entry.items.length > 0) {
+      extraParts.push(
+        entry.items
+          .map((line) => `${line.quantity}${line.unit} ${line.productName}`)
+          .join(", ")
+      );
+    }
+    if (entry.handledBy) {
+      extraParts.push(`by ${profileNames.get(entry.handledBy) ?? entry.handledBy}`);
+    }
+    rows.push({
+      id: entry.id,
+      date,
+      kind: entry.type === "expense" ? "expense" : "income",
+      party: entry.party?.trim() || "Walk-in",
+      amount: finiteAmount(entry.amount),
+      modeLabel: entry.mode === "upi" ? "UPI" : "Cash",
+      extra: extraParts.join(" · "),
+      createdAt: typeof entry.createdAt === "string" ? entry.createdAt : "",
+    });
+  }
+
+  for (const order of snapshot.udhariOrders ?? []) {
+    if (!order || typeof order.id !== "string" || !order.id) continue;
+    const date = typeof order.date === "string" ? order.date : "";
+    if (!inWindow(date)) continue;
+    const extra = [
+      order.productName
+        ? `${order.quantity}${order.unit} ${order.productName}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    rows.push({
+      id: order.id,
+      date,
+      kind: "udhari_order",
+      party: order.customer?.trim() || "Walk-in",
+      amount: finiteAmount(order.amount),
+      modeLabel: "Udhari",
+      extra,
+      createdAt: typeof order.createdAt === "string" ? order.createdAt : "",
+    });
+  }
+
+  for (const payment of snapshot.udhariPayments ?? []) {
+    if (!payment || typeof payment.id !== "string" || !payment.id) continue;
+    const date = typeof payment.date === "string" ? payment.date : "";
+    if (!inWindow(date)) continue;
+    rows.push({
+      id: payment.id,
+      date,
+      kind: "udhari_payment",
+      party: payment.customer?.trim() || "Walk-in",
+      amount: finiteAmount(payment.amount),
+      modeLabel: payment.mode === "upi" ? "UPI" : "Cash",
+      extra: "",
+      createdAt: typeof payment.createdAt === "string" ? payment.createdAt : "",
+    });
+  }
+
+  if (rows.length === 0) return "";
+
+  rows.sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+    return 0;
+  });
+
+  return rows
+    .slice(0, 40)
+    .map((row) => {
+      const extra = row.extra ? ` · ${row.extra}` : "";
+      return `- [id: ${row.id} | ${row.date} | ${row.kind}] ${row.party} · ${formatINR(row.amount)} · ${row.modeLabel}${extra}`;
+    })
+    .join("\n");
+}
+
 /**
  * Build the static + snapshot-aware system prompt for DeepSeek.
  * Pure and deterministic: same snapshot + today always yields the same prompt.
@@ -314,8 +474,10 @@ export function buildAssistantSystemPrompt(
   const ratesText = formatSavedRates(snapshot);
   const isAndroid = client === "android";
   const monthDigest = isAndroid ? buildMonthToDateDigest(snapshot, today) : "";
+  const recentLedger = buildRecentLedgerContext(snapshot, today);
 
   const sections: string[] = [
+    loadAssistantSoul(),
     `You are the Rashmi Products (राश्मी प्रोडक्ट्स) AI assistant for a home kitchen business in Maharashtra. You parse Marathi / Roman-Marathi / Hinglish / English bookkeeping messages into a strict JSON intent. The deterministic TypeScript engine does all money math and saves entries.`,
     `TODAY (IST): ${today}`,
     isAndroid ? ANDROID_CLIENT_RULES : WEB_CLIENT_RULES,
@@ -328,6 +490,9 @@ export function buildAssistantSystemPrompt(
       ? `SAVED MEMORY NOTES (preferences the owner asked you to remember):\n${memories.map((m) => `- ${m.note}`).join("\n")}`
       : "",
     monthDigest,
+    recentLedger
+      ? `RECENT LEDGER ENTRIES (today & yesterday — use patch.targetEntryId or patch.targetParty to edit any of these directly):\n${recentLedger}`
+      : "",
     `JSON OUTPUT SHAPE:\n${JSON_SCHEMA_RULES}`,
     HARD_RULES,
     FEW_SHOT_EXAMPLES,
@@ -345,7 +510,7 @@ export function buildAssistantChatMessages(input: {
   message: string;
   recentMessages?: AssistantRecentMessage[];
 }): Array<{ role: "system" | "user" | "assistant"; content: string }> {
-  const history = (input.recentMessages ?? []).slice(-6);
+  const history = (input.recentMessages ?? []).slice(-24);
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> =
     [];
   for (const item of history) {

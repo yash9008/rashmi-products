@@ -160,6 +160,8 @@ function normalizePatch(raw: unknown): ParsedPatch | undefined {
     return undefined;
   }
   const product = cleanString(raw.product);
+  const targetEntryId = cleanString(raw.targetEntryId);
+  const targetParty = cleanString(raw.targetParty);
   const partIndex = finiteNumber(raw.partIndex);
   let value: number | string | undefined;
   if (typeof raw.value === "number" && Number.isFinite(raw.value)) {
@@ -170,6 +172,8 @@ function normalizePatch(raw: unknown): ParsedPatch | undefined {
   return {
     field: field as ParsedPatch["field"],
     ...(product ? { product } : {}),
+    ...(targetEntryId ? { targetEntryId } : {}),
+    ...(targetParty ? { targetParty } : {}),
     ...(value !== undefined ? { value } : {}),
     ...(partIndex !== undefined && Number.isFinite(partIndex)
       ? { partIndex: Math.trunc(partIndex) }

@@ -2301,6 +2301,162 @@ function findLinkedEntryForPayment(
   };
 }
 
+function entryRefFromOrder(order: UdhariOrder): AssistantEntryRef {
+  return {
+    kind: "udhari_order",
+    id: order.id,
+    date: order.date,
+    party: order.customer,
+    amount: order.amount,
+  };
+}
+
+function entryRefFromPayment(
+  snapshot: AssistantStoreSnapshot,
+  payment: UdhariPayment
+): AssistantEntryRef {
+  const linkedEntry = findLinkedEntryForPayment(snapshot, payment);
+  return {
+    kind: "udhari_payment",
+    id: payment.id,
+    date: payment.date,
+    party: payment.customer,
+    amount: payment.amount,
+    mode: payment.mode,
+    linkedEntryId: linkedEntry.id,
+  };
+}
+
+function findEntryRefById(
+  snapshot: AssistantStoreSnapshot,
+  id: string
+): AssistantEntryRef | null {
+  for (const item of recentEntriesOf(snapshot)) {
+    if (!item?.entry || item.entry.id !== id) continue;
+    const date = isValidIsoDate(item.date)
+      ? item.date
+      : typeof item.entry.createdAt === "string"
+        ? item.entry.createdAt.slice(0, 10)
+        : "";
+    return {
+      kind: "ledger_entry",
+      id: item.entry.id,
+      date,
+      party: item.entry.party,
+      amount: item.entry.amount,
+      mode: item.entry.mode,
+    };
+  }
+  const order = findOrderInSnapshot(snapshot, id);
+  if (order) return entryRefFromOrder(order);
+  const payment = findPaymentInSnapshot(snapshot, id);
+  if (payment) return entryRefFromPayment(snapshot, payment);
+  return null;
+}
+
+interface DatedEntryRef {
+  ref: AssistantEntryRef;
+  createdAt: string;
+}
+
+/** Collects entries, Udhari orders and Udhari payments from today + yesterday. */
+function recentWindowEntryRefs(
+  snapshot: AssistantStoreSnapshot,
+  today: string
+): DatedEntryRef[] {
+  const yesterday = shiftDate(today, -1);
+  const inWindow = (date: string) => date === today || date === yesterday;
+  const items: DatedEntryRef[] = [];
+
+  for (const item of recentEntriesOf(snapshot)) {
+    if (!item?.entry) continue;
+    const date = isValidIsoDate(item.date)
+      ? item.date
+      : typeof item.entry.createdAt === "string"
+        ? item.entry.createdAt.slice(0, 10)
+        : "";
+    if (!inWindow(date)) continue;
+    items.push({
+      ref: {
+        kind: "ledger_entry",
+        id: item.entry.id,
+        date,
+        party: item.entry.party,
+        amount: item.entry.amount,
+        mode: item.entry.mode,
+      },
+      createdAt:
+        typeof item.entry.createdAt === "string" ? item.entry.createdAt : "",
+    });
+  }
+
+  for (const order of ordersOf(snapshot)) {
+    if (!order || !inWindow(order.date)) continue;
+    items.push({
+      ref: entryRefFromOrder(order),
+      createdAt: typeof order.createdAt === "string" ? order.createdAt : "",
+    });
+  }
+
+  for (const payment of paymentsOf(snapshot)) {
+    if (!payment || !inWindow(payment.date)) continue;
+    items.push({
+      ref: entryRefFromPayment(snapshot, payment),
+      createdAt: typeof payment.createdAt === "string" ? payment.createdAt : "",
+    });
+  }
+
+  items.sort((a, b) => {
+    if (a.ref.date !== b.ref.date) return a.ref.date < b.ref.date ? 1 : -1;
+    if (a.createdAt !== b.createdAt)
+      return a.createdAt < b.createdAt ? 1 : -1;
+    return 0;
+  });
+
+  return items;
+}
+
+function findRecentEntryRefsByParty(
+  snapshot: AssistantStoreSnapshot,
+  recentMessages: AssistantRecentMessage[] | undefined,
+  rawParty: string,
+  today: string
+): AssistantEntryRef[] {
+  const targetKey = normalizePartyKey(rawParty);
+  if (!targetKey) return [];
+  const targetKeys = new Set<string>([targetKey]);
+  const resolvedParty = resolveParty(rawParty, snapshot);
+  if (resolvedParty) targetKeys.add(normalizePartyKey(resolvedParty));
+
+  // 1. Conversation refs win when one of them matches this party.
+  const messageRefs = findLastEntryRefs(recentMessages);
+  const matchingMessageRefs = messageRefs.filter((ref) =>
+    targetKeys.has(normalizePartyKey(ref.party))
+  );
+  if (matchingMessageRefs.length > 0) return matchingMessageRefs;
+
+  // 2. Search today + yesterday's live ledger snapshot (most recent first).
+  const windowItems = recentWindowEntryRefs(snapshot, today);
+
+  const exact = windowItems.find((item) =>
+    targetKeys.has(normalizePartyKey(item.ref.party))
+  );
+  if (exact) return [exact.ref];
+
+  // 3. Case-insensitive substring fallback only when unambiguous.
+  const substringMatches = windowItems.filter((item) => {
+    const key = normalizePartyKey(item.ref.party);
+    if (!key) return false;
+    return key.includes(targetKey) || targetKey.includes(key);
+  });
+  if (substringMatches.length === 0) return [];
+  const distinctKeys = new Set(
+    substringMatches.map((item) => normalizePartyKey(item.ref.party))
+  );
+  if (distinctKeys.size > 1) return [];
+  return [substringMatches[0].ref];
+}
+
 function productMatchesLine(
   productId: string | undefined,
   productName: string,
@@ -3379,13 +3535,42 @@ function handlePatch(
   if (!patch) {
     return errorResponse("Kya change karna hai?", ctx.today, "Patch missing");
   }
-  const allRefs = findLastEntryRefs(ctx.recentMessages);
-  if (allRefs.length === 0) {
-    return errorResponse(
-      "Koi recent entry nahi mili jise update kar saken.",
-      ctx.today,
-      "Nothing to update"
+  const targetEntryId = patch.targetEntryId?.trim() ?? "";
+  const partyTarget = patch.targetParty?.trim() || parsed.party?.trim() || "";
+
+  let allRefs: AssistantEntryRef[] = [];
+  if (targetEntryId) {
+    const byId = findEntryRefById(ctx.snapshot, targetEntryId);
+    if (byId) allRefs = [byId];
+  }
+  if (allRefs.length === 0 && partyTarget) {
+    allRefs = findRecentEntryRefsByParty(
+      ctx.snapshot,
+      ctx.recentMessages,
+      partyTarget,
+      ctx.today
     );
+  }
+  if (allRefs.length === 0 && !targetEntryId && !partyTarget) {
+    allRefs = findLastEntryRefs(ctx.recentMessages);
+  }
+
+  if (allRefs.length === 0) {
+    const reply =
+      "Couldn't find a recent entry to update. Tell me the party and amount and I'll log or update it.";
+    return {
+      status: "answer",
+      reply,
+      ops: [],
+      card: {
+        status: "answer",
+        title: "Nothing to update",
+        subtitle: reply,
+        date: ctx.today,
+        lines: [],
+        actions: [],
+      },
+    };
   }
   if (patch.field === "undo") {
     return executeUndo(allRefs, ctx);

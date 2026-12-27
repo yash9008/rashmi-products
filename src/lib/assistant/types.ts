@@ -111,6 +111,10 @@ export interface ParsedPatch {
   product?: string;
   value?: number | string;
   partIndex?: number;
+  /** Exact ID of an entry/order/payment from today or yesterday's live ledger. */
+  targetEntryId?: string;
+  /** Party/vendor name when the user names it in a correction. */
+  targetParty?: string;
 }
 
 /** One customer's Udhari settlement inside a multi-party message. */

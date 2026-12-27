@@ -154,7 +154,7 @@ function sanitizeSnapshot(raw: unknown): AssistantStoreSnapshot {
 function sanitizeRecentMessages(raw: unknown): AssistantRecentMessage[] {
   if (!Array.isArray(raw)) return [];
   const messages: AssistantRecentMessage[] = [];
-  for (const item of raw.slice(-10)) {
+  for (const item of raw.slice(-30)) {
     if (!isRecord(item)) continue;
     const role = item.role === "assistant" ? "assistant" : item.role === "user" ? "user" : null;
     if (!role) continue;
