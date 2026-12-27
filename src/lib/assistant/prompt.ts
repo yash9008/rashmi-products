@@ -53,7 +53,18 @@ const JSON_SCHEMA_RULES = `Return ONLY one strict JSON object (no markdown, no c
   "paymentMode": "cash" | "upi" | "udhari" | null,
   "items": [{ "product": string, "quantity": number, "unit": "pkt" | "pc" | "kg", "rateOverride": number }],
   "deliveryCharge": number,
-  "totalAmount": number,               // bill total for expense splits or udhari_payment; omit for itemised sales
+  "totalAmount": number,               // bill total for expense splits, or an EXPLICIT rupee amount for udhari_payment; omit when not explicitly spoken in rupees
+  "settleFull": boolean,               // udhari_payment: true when customer settled ALL their Udhari ("sagli udhari bharli", "paid all their udhari")
+  "udhariProduct": string,             // udhari_payment: product for a product-wise settlement ("360 modakanchi udhari bharli" -> "Ukdiche Modak")
+  "udhariQuantity": number,            // udhari_payment: product count for a product-wise settlement (360 = 360 modaks, NEVER rupees)
+  "udhariPayments": [{                 // ONLY when 2+ customers settle Udhari in one message
+    "party": string,
+    "totalAmount": number,             // explicit rupees if spoken
+    "settleFull": boolean,             // true if that customer settled all
+    "product": string,                 // product named for that customer
+    "quantity": number,                // product count (never rupees)
+    "paymentMode": "cash" | "upi" | null
+  }],
   "expenseParts": [{
     "amount": number | "remainder",    // use the literal string "remainder" for "baki"/remaining part
     "mode": "cash" | "upi",
@@ -90,7 +101,12 @@ const HARD_RULES = `HARD RULES (never break these):
 8. "remember ...", "yaad rakha ...", "hamesha ..." about a lasting preference/fact -> intent "save_memory" with memoryNote (do NOT save ordinary transactions as memories).
 9. If the request is ambiguous or missing something essential (which shop, how much, which payment mode, which product), return intent "clarify" with a short question in clarifyQuestion — never guess.
 10. Product unit: default to the product's default unit when the user only gives a count ("10 puranpoli" = 10 pkt). Use "kg" only when the user says kilo/kg or the product is Shakarpali. Use "pc" for modak or when the user says piece/nag.
-11. Query: pending Udhari / "kitni baki" -> intent "query", queryType "udhari_balance" (party if named). Today's cash/UPI/summary -> "today_summary". Rates -> "party_rates".`;
+11. Query: pending Udhari / "kitni baki" -> intent "query", queryType "udhari_balance" (party if named). Today's cash/UPI/summary -> "today_summary". Rates -> "party_rates".
+12. Udhari settlements (intent "udhari_payment"):
+   - Explicit rupees spoken ("Anand Sweets ne 1000 dile", "1000 udhari bharli") -> totalAmount = the rupee amount.
+   - Full settlement ("sagli udhari bharli", "purn udhari bharli", "paid all their udhari", "full udhari settled", "baki sagla dila") -> intent "udhari_payment", settleFull: true. Do NOT invent, calculate, or include totalAmount — the deterministic engine looks up the exact pending balance and asks to confirm.
+   - Product named with or without a count ("360 modakanchi udhari bharli", "modak chi udhari bharli") -> the number is a PRODUCT COUNT (modak pieces), NOT rupees! Do NOT put 360 in totalAmount. Set udhariProduct = the product (e.g. "Ukdiche Modak") and udhariQuantity = the count when spoken (omit if not spoken), leave totalAmount undefined. The engine resolves the exact pending rupee amount from open Udhari orders and asks to confirm.
+   - 2+ customers settling in one message ("Anand and Vivek paid their modak udhari", "Anand ne 1000 aani Vivek ne 4800 udhari bharli") -> populate udhariPayments[] with one entry per customer (each with party + its own totalAmount OR settleFull OR product/quantity, plus paymentMode only if explicitly said). Never merge multiple customers into one totalAmount.`;
 
 const FEW_SHOT_EXAMPLES = `EXAMPLES:
 User: "Anand Sweets ko 10 pkt puranpoli 50 rate aur 5 pkt telpoli 40, cash diya"
@@ -101,6 +117,15 @@ User: "Samartha ko 3294 diye — 1500 Rashmi cash, 500 Yash cash, baki Yash ne a
 
 User: "Anand Sweets ne 1000 dile"
 {"intent":"udhari_payment","dateOffsetDays":0,"party":"Anand Sweets","totalAmount":1000,"paymentMode":null}
+
+User: "Anand sweet ne 360 modakanchi udhari bharli"
+{"intent":"udhari_payment","dateOffsetDays":0,"party":"Anand Sweets","udhariProduct":"Ukdiche Modak","udhariQuantity":360,"paymentMode":null}
+
+User: "Anand sweets ne sagli udhari bharli"
+{"intent":"udhari_payment","dateOffsetDays":0,"party":"Anand Sweets","settleFull":true,"paymentMode":null}
+
+User: "Anand and vivek paid their modak udhari"
+{"intent":"udhari_payment","dateOffsetDays":0,"paymentMode":null,"udhariPayments":[{"party":"Anand Sweets","product":"Ukdiche Modak","paymentMode":null},{"party":"Vivek Hotel","product":"Ukdiche Modak","paymentMode":null}]}
 
 User: "nahi rate 55 hota"
 {"intent":"patch_previous","patch":{"field":"rate","value":55}}`;

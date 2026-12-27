@@ -112,13 +112,18 @@ function formatCardDate(date: string): string {
  * stays available via `title` (e.g. it carries the exact rate amount).
  */
 function actionLabel(action: AssistantCardAction): string {
+  const engineLabel = action.label?.trim();
   switch (action.kind) {
     case "confirm_cash":
-      return "Save as Cash";
     case "confirm_upi":
-      return "Save as UPI";
     case "confirm_udhari":
-      return "Save as Udhari";
+      // Udhari settlement confirmations carry the exact rupee total.
+      if (engineLabel && engineLabel.includes("₹")) return engineLabel;
+      return action.kind === "confirm_cash"
+        ? "Save as Cash"
+        : action.kind === "confirm_upi"
+          ? "Save as UPI"
+          : "Save as Udhari";
     case "confirm_backdate":
       return "Confirm backdate";
     case "move_to_udhari":

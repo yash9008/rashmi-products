@@ -177,3 +177,102 @@ test("rateOfferFromAction validates payloads", () => {
   );
   assert.equal(rateOfferFromAction({ kind: "update_default_rate", label: "x" }), null);
 });
+
+test("udhari settlement confirm drafts keep resolved amount/orderId and never bypass backdate guard", () => {
+  const pendingDraft: ParsedIntent = {
+    intent: "udhari_payment",
+    paymentMode: null,
+    party: "Anand Sweets",
+    totalAmount: 4320,
+    udhariPayments: [
+      {
+        party: "Anand Sweets",
+        totalAmount: 4320,
+        orderId: "ord-anand-modak",
+        paymentMode: null,
+      },
+    ],
+  };
+  const cash = buildConfirmDraftForAction(
+    { kind: "confirm_cash", label: "Save ₹4,320 Cash" },
+    pendingDraft
+  );
+  assert.equal(cash?.paymentMode, "cash");
+  assert.equal(cash?.confirmedBackdate, undefined);
+  assert.equal(cash?.confirmed, undefined);
+  assert.equal(cash?.udhariPayments?.[0]?.totalAmount, 4320);
+  assert.equal(cash?.udhariPayments?.[0]?.orderId, "ord-anand-modak");
+
+  const normalized = normalizeParsedIntent(cash);
+  assert.equal(normalized?.intent, "udhari_payment");
+  assert.equal(normalized?.paymentMode, "cash");
+  assert.equal(normalized?.udhariPayments?.length, 1);
+  assert.equal(normalized?.udhariPayments?.[0]?.totalAmount, 4320);
+  assert.equal(normalized?.udhariPayments?.[0]?.orderId, "ord-anand-modak");
+
+  const upi = buildConfirmDraftForAction(
+    { kind: "confirm_upi", label: "Save ₹9,120 UPI" },
+    {
+      intent: "udhari_payment",
+      paymentMode: null,
+      udhariPayments: [
+        { party: "Anand Sweets", totalAmount: 4320, paymentMode: null },
+        { party: "Vivek Hotel", totalAmount: 4800, paymentMode: null },
+      ],
+    }
+  );
+  assert.equal(upi?.paymentMode, "upi");
+  assert.equal(upi?.confirmedBackdate, undefined);
+  assert.equal(upi?.udhariPayments?.length, 2);
+
+  const backdate = buildConfirmDraftForAction(
+    { kind: "confirm_backdate", label: "Save anyway" },
+    cash as ParsedIntent
+  );
+  assert.equal(backdate?.confirmedBackdate, true);
+  assert.equal(backdate?.confirmed, true);
+  assert.equal(backdate?.paymentMode, "cash");
+  assert.equal(normalizeParsedIntent(backdate)?.udhariPayments?.length, 1);
+});
+
+test("undo builds delete ops for every multi-party udhari payment ref", () => {
+  const refs: AssistantEntryRef[] = [
+    {
+      kind: "udhari_payment",
+      id: "upay-a",
+      date: "2026-12-26",
+      party: "Anand Sweets",
+      amount: 4320,
+      mode: "cash",
+      linkedEntryId: "entry-a",
+    },
+    {
+      kind: "udhari_payment",
+      id: "upay-b",
+      date: "2026-12-26",
+      party: "Vivek Hotel",
+      amount: 4800,
+      mode: "cash",
+      linkedEntryId: "entry-b",
+    },
+  ];
+  const ops = buildUndoOpsForEntryRefs(refs);
+  assert.equal(ops.length, 2);
+  assert.ok(ops.every((op) => op.kind === "delete_udhari_payment"));
+  assert.equal(
+    ops[0].kind === "delete_udhari_payment" ? ops[0].paymentId : "",
+    "upay-a"
+  );
+  assert.deepEqual(
+    ops[0].kind === "delete_udhari_payment" ? ops[0].ledgerEntryIds : [],
+    ["entry-a"]
+  );
+  assert.equal(
+    ops[1].kind === "delete_udhari_payment" ? ops[1].paymentId : "",
+    "upay-b"
+  );
+  assert.deepEqual(
+    ops[1].kind === "delete_udhari_payment" ? ops[1].ledgerEntryIds : [],
+    ["entry-b"]
+  );
+});

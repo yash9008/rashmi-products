@@ -14,6 +14,10 @@ import {
 } from "@/lib/storage";
 import { normalizeParsedIntent } from "@/lib/assistant/deepseek";
 import { buildAssistantSystemPrompt } from "@/lib/assistant/prompt";
+import {
+  buildConfirmDraftForAction,
+  buildUndoOpsForEntryRefs,
+} from "@/lib/assistant/client-ops";
 import type {
   AssistantDraftAction,
   AssistantEntryRef,
@@ -959,4 +963,572 @@ test("clarify always produces a non-empty reply and card subtitle", () => {
     assert.equal(res.card?.subtitle, res.reply);
     assert.match(res.reply, /Rashmi Products data-entry assistant/);
   }
+});
+
+/* ------------------- 27 Dec Marathi Udhari testing fixes ------------------ */
+
+function makeModakOrder(
+  id: string,
+  customer: string,
+  quantity: number,
+  unitRate: number,
+  date = "2026-12-20"
+): UdhariOrder {
+  return {
+    id,
+    date,
+    customer,
+    productId: "ukdiche-modak",
+    productName: "Ukdiche Modak",
+    quantity,
+    unit: "pc",
+    unitRate,
+    amount: quantity * unitRate,
+    createdAt: `${date}T10:00:00.000Z`,
+  };
+}
+
+test("27 Dec A: 'Anand sweets ne sagli udhari bharli' confirms exact ₹4,320 before saving", () => {
+  const snapshot = makeSnapshot({
+    udhariOrders: [
+      makeModakOrder("ord-anand-modak", "Anand Sweets", 360, 12, "2026-12-20"),
+    ],
+  });
+  const parsed: ParsedIntent = {
+    intent: "udhari_payment",
+    dateOffsetDays: 0,
+    party: "Anand Sweets",
+    settleFull: true,
+    paymentMode: null,
+  };
+
+  const first = evaluateParsedIntent(parsed, makeCtx(snapshot));
+  assert.equal(first.status, "needs_confirmation");
+  assert.equal(first.ops.length, 0);
+  assert.equal(first.card?.totalAmount, 4320);
+  assert.deepEqual(
+    first.card?.actions.map((action) => action.kind),
+    ["confirm_cash", "confirm_upi"]
+  );
+  assert.equal(first.card?.actions[0]?.label, "Save ₹4,320 Cash");
+  assert.equal(first.card?.actions[1]?.label, "Save ₹4,320 UPI");
+  assert.ok(
+    first.card?.lines.some(
+      (line) =>
+        /Ukdiche Modak/.test(line.detail ?? "") && /360/.test(line.detail ?? "")
+    )
+  );
+  assert.ok(first.pendingDraft);
+
+  const cashDraft = buildConfirmDraftForAction(
+    first.card!.actions[0],
+    first.pendingDraft
+  );
+  assert.ok(cashDraft);
+  assert.equal(cashDraft?.paymentMode, "cash");
+  assert.equal(cashDraft?.confirmedBackdate, undefined);
+  assert.equal(cashDraft?.confirmed, undefined);
+
+  const saved = evaluateParsedIntent(cashDraft!, makeCtx(snapshot));
+  assert.equal(saved.status, "saved");
+  assert.equal(saved.ops.length, 1);
+  const op = saved.ops[0];
+  assert.equal(op.kind, "upsert_udhari_payment");
+  if (op.kind === "upsert_udhari_payment") {
+    assert.equal(op.payment.amount, 4320);
+    assert.equal(op.payment.mode, "cash");
+    assert.equal(op.payment.customer, "Anand Sweets");
+    assert.equal(op.linkedEntry.type, "income");
+    assert.equal(op.linkedEntry.amount, 4320);
+    assert.equal(op.linkedEntry.mode, "cash");
+    assert.equal(op.linkedEntry.udhariPaymentId, op.payment.id);
+  }
+  assert.equal(saved.entryRefs?.length, 1);
+  assert.equal(saved.entryRefs?.[0]?.kind, "udhari_payment");
+  assert.equal(saved.entryRefs?.[0]?.amount, 4320);
+
+  // Respects prior partial payment: ₹4,320 billed − ₹1,000 already paid = ₹3,320.
+  const partialSnapshot = makeSnapshot({
+    udhariOrders: [
+      makeModakOrder("ord-anand-modak", "Anand Sweets", 360, 12, "2026-12-20"),
+    ],
+    udhariPayments: [
+      {
+        id: "pay-prior",
+        date: "2026-12-22",
+        customer: "Anand Sweets",
+        amount: 1000,
+        mode: "cash",
+        ledgerEntryId: "entry-prior",
+        createdAt: "2026-12-22T11:00:00.000Z",
+      },
+    ],
+  });
+  const partial = evaluateParsedIntent(parsed, makeCtx(partialSnapshot));
+  assert.equal(partial.status, "needs_confirmation");
+  assert.equal(partial.ops.length, 0);
+  assert.equal(partial.card?.totalAmount, 3320);
+  assert.equal(partial.card?.actions[0]?.label, "Save ₹3,320 Cash");
+  const partialSaved = evaluateParsedIntent(
+    { ...(partial.pendingDraft as ParsedIntent), paymentMode: "cash" },
+    makeCtx(partialSnapshot)
+  );
+  assert.equal(partialSaved.status, "saved");
+  assert.equal(partialSaved.ops.length, 1);
+  const pOp = partialSaved.ops[0];
+  assert.equal(pOp?.kind, "upsert_udhari_payment");
+  if (pOp?.kind === "upsert_udhari_payment") {
+    assert.equal(pOp.payment.amount, 3320);
+  }
+
+  // ₹0 pending -> answer with zero ops.
+  const settledSnapshot = makeSnapshot({
+    udhariOrders: [
+      makeModakOrder("ord-anand-modak", "Anand Sweets", 360, 12, "2026-12-20"),
+    ],
+    udhariPayments: [
+      {
+        id: "pay-full",
+        date: "2026-12-22",
+        customer: "Anand Sweets",
+        amount: 4320,
+        mode: "cash",
+        ledgerEntryId: "entry-full",
+        createdAt: "2026-12-22T11:00:00.000Z",
+      },
+    ],
+  });
+  const settled = evaluateParsedIntent(parsed, makeCtx(settledSnapshot));
+  assert.equal(settled.status, "answer");
+  assert.equal(settled.ops.length, 0);
+  assert.match(settled.reply, /Anand Sweets has no pending Udhari \(₹0\)/);
+  assert.equal(settled.pendingDraft, undefined);
+});
+
+test("27 Dec B: 'Anand sweet ne 360 modakanchi udhari bharli' settles 360 pc Modak at ₹4,320 not ₹360", () => {
+  const snapshot = makeSnapshot({
+    udhariOrders: [
+      makeModakOrder("ord-anand-modak", "Anand Sweets", 360, 12, "2026-12-20"),
+    ],
+  });
+  const parsed: ParsedIntent = {
+    intent: "udhari_payment",
+    dateOffsetDays: 0,
+    party: "Anand sweet",
+    udhariProduct: "Ukdiche Modak",
+    udhariQuantity: 360,
+    paymentMode: null,
+  };
+
+  const first = evaluateParsedIntent(parsed, makeCtx(snapshot));
+  assert.equal(first.status, "needs_confirmation");
+  assert.equal(first.ops.length, 0);
+  assert.equal(first.card?.totalAmount, 4320);
+  assert.notEqual(first.card?.totalAmount, 360);
+  assert.match(first.reply, /₹4,320/);
+  assert.doesNotMatch(first.reply, /₹360/);
+  assert.ok(
+    first.card?.lines.some(
+      (line) =>
+        /Ukdiche Modak/.test(line.detail ?? "") && /360/.test(line.detail ?? "")
+    )
+  );
+  const cashAction = first.card?.actions.find(
+    (action) => action.kind === "confirm_cash"
+  );
+  assert.equal(cashAction?.label, "Save ₹4,320 Cash");
+  assert.ok(cashAction);
+  const draft = buildConfirmDraftForAction(cashAction, first.pendingDraft);
+  assert.equal(draft?.udhariPayments?.[0]?.totalAmount, 4320);
+  assert.equal(draft?.udhariPayments?.[0]?.orderId, "ord-anand-modak");
+
+  const saved = evaluateParsedIntent(draft!, makeCtx(snapshot));
+  assert.equal(saved.status, "saved");
+  assert.equal(saved.ops.length, 1);
+  const op = saved.ops[0];
+  assert.equal(op.kind, "upsert_udhari_payment");
+  if (op.kind === "upsert_udhari_payment") {
+    assert.equal(op.payment.amount, 4320);
+    assert.equal(op.payment.orderId, "ord-anand-modak");
+    assert.equal(op.linkedEntry.amount, 4320);
+  }
+
+  // items[] alias resolves the same open order.
+  const viaItems: ParsedIntent = {
+    intent: "udhari_payment",
+    dateOffsetDays: 0,
+    party: "Anand Sweets",
+    items: [{ product: "Ukdiche Modak", quantity: 360, unit: "pc" }],
+    paymentMode: null,
+  };
+  const itemsFirst = evaluateParsedIntent(viaItems, makeCtx(snapshot));
+  assert.equal(itemsFirst.status, "needs_confirmation");
+  assert.equal(itemsFirst.card?.totalAmount, 4320);
+
+  // A misparsed model that also puts the count into totalAmount still resolves
+  // from the open order (never books ₹360).
+  const misparsedAmount: ParsedIntent = {
+    ...parsed,
+    totalAmount: 360,
+  };
+  const misparsed = evaluateParsedIntent(misparsedAmount, makeCtx(snapshot));
+  assert.equal(misparsed.status, "needs_confirmation");
+  assert.equal(misparsed.ops.length, 0);
+  assert.equal(misparsed.card?.totalAmount, 4320);
+
+  // Partially paid order: ₹4,320 billed − ₹1,000 paid = ₹3,320 remaining.
+  const partialSnapshot = makeSnapshot({
+    udhariOrders: [
+      makeModakOrder("ord-anand-modak", "Anand Sweets", 360, 12, "2026-12-20"),
+    ],
+    udhariPayments: [
+      {
+        id: "pay-prior",
+        date: "2026-12-22",
+        customer: "Anand Sweets",
+        amount: 1000,
+        mode: "cash",
+        ledgerEntryId: "entry-prior",
+        createdAt: "2026-12-22T11:00:00.000Z",
+      },
+    ],
+  });
+  const partial = evaluateParsedIntent(parsed, makeCtx(partialSnapshot));
+  assert.equal(partial.status, "needs_confirmation");
+  assert.equal(partial.card?.totalAmount, 3320);
+  const partialAction = partial.card?.actions.find(
+    (action) => action.kind === "confirm_cash"
+  );
+  assert.ok(partialAction);
+  const partialDraft = buildConfirmDraftForAction(
+    partialAction,
+    partial.pendingDraft
+  );
+  const partialSaved = evaluateParsedIntent(partialDraft!, makeCtx(partialSnapshot));
+  assert.equal(partialSaved.status, "saved");
+  assert.equal(partialSaved.ops.length, 1);
+  const pOp = partialSaved.ops[0];
+  assert.equal(pOp?.kind, "upsert_udhari_payment");
+  if (pOp?.kind === "upsert_udhari_payment") {
+    assert.equal(pOp.payment.amount, 3320);
+    assert.equal(pOp.payment.orderId, "ord-anand-modak");
+  }
+
+  // Unmatched product lists actual open orders and never guesses.
+  const unmatched = evaluateParsedIntent(
+    {
+      intent: "udhari_payment",
+      dateOffsetDays: 0,
+      party: "Anand Sweets",
+      udhariProduct: "Ladu",
+      paymentMode: null,
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(unmatched.status, "needs_confirmation");
+  assert.equal(unmatched.ops.length, 0);
+  assert.equal(unmatched.card?.actions.length, 0);
+  assert.match(unmatched.reply, /Open orders/i);
+  assert.match(unmatched.reply, /Ukdiche Modak/);
+  assert.match(unmatched.reply, /₹4,320/);
+  assert.doesNotMatch(unmatched.reply, /₹360/);
+  assert.ok(unmatched.card?.lines.some((line) => /Ukdiche Modak/.test(line.label)));
+
+  // Quantity mismatch also refuses to guess.
+  const wrongQty = evaluateParsedIntent(
+    {
+      intent: "udhari_payment",
+      dateOffsetDays: 0,
+      party: "Anand Sweets",
+      udhariProduct: "Ukdiche Modak",
+      udhariQuantity: 500,
+      paymentMode: null,
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(wrongQty.status, "needs_confirmation");
+  assert.equal(wrongQty.ops.length, 0);
+  assert.match(wrongQty.reply, /Open orders/i);
+  assert.ok(wrongQty.card?.lines.some((line) => /Ukdiche Modak/.test(line.label)));
+
+  // Multiple open orders of the product without quantity: sum exact remaining
+  // and target each open order once confirmed.
+  const multiOrderSnapshot = makeSnapshot({
+    udhariOrders: [
+      makeModakOrder("ord-anand-1", "Anand Sweets", 360, 12, "2026-12-20"),
+      makeModakOrder("ord-anand-2", "Anand Sweets", 100, 12, "2026-12-21"),
+    ],
+  });
+  const multiOrder = evaluateParsedIntent(
+    {
+      intent: "udhari_payment",
+      dateOffsetDays: 0,
+      party: "Anand Sweets",
+      udhariProduct: "Ukdiche Modak",
+      paymentMode: null,
+    },
+    makeCtx(multiOrderSnapshot)
+  );
+  assert.equal(multiOrder.status, "needs_confirmation");
+  assert.equal(multiOrder.card?.totalAmount, 4320 + 1200);
+  const upiAction = multiOrder.card?.actions.find(
+    (action) => action.kind === "confirm_upi"
+  );
+  assert.ok(upiAction);
+  const multiOrderDraft = buildConfirmDraftForAction(
+    upiAction,
+    multiOrder.pendingDraft
+  );
+  const multiOrderSaved = evaluateParsedIntent(
+    multiOrderDraft!,
+    makeCtx(multiOrderSnapshot)
+  );
+  assert.equal(multiOrderSaved.status, "saved");
+  assert.equal(multiOrderSaved.ops.length, 2);
+  const orderIds: Array<string | undefined> = [];
+  const amounts: number[] = [];
+  for (const savedOp of multiOrderSaved.ops) {
+    assert.equal(savedOp.kind, "upsert_udhari_payment");
+    if (savedOp.kind !== "upsert_udhari_payment") continue;
+    assert.equal(savedOp.payment.mode, "upi");
+    orderIds.push(savedOp.payment.orderId);
+    amounts.push(savedOp.payment.amount);
+  }
+  assert.deepEqual(orderIds, ["ord-anand-1", "ord-anand-2"]);
+  assert.deepEqual(amounts, [4320, 1200]);
+});
+
+test("27 Dec C: 'Anand and vivek paid their modak udhari' confirms ₹9,120 then saves 2 payments & undo works", () => {
+  const snapshot = makeSnapshot({
+    knownIncomeParties: [...DEFAULT_INCOME_PARTIES, "Vivek Hotel"],
+    udhariOrders: [
+      makeModakOrder("ord-anand-modak", "Anand Sweets", 360, 12, "2026-12-20"),
+      makeModakOrder("ord-vivek-modak", "Vivek Hotel", 400, 12, "2026-12-20"),
+    ],
+  });
+  const parsed: ParsedIntent = {
+    intent: "udhari_payment",
+    dateOffsetDays: 0,
+    paymentMode: null,
+    udhariPayments: [
+      { party: "Anand Sweets", product: "Ukdiche Modak", paymentMode: null },
+      { party: "vivek", product: "Ukdiche Modak", paymentMode: null },
+    ],
+  };
+
+  const first = evaluateParsedIntent(parsed, makeCtx(snapshot));
+  assert.equal(first.status, "needs_confirmation");
+  assert.equal(first.ops.length, 0);
+  assert.equal(first.card?.totalAmount, 9120);
+  assert.equal(first.card?.lines.length, 2);
+  assert.deepEqual(
+    first.card?.lines.map((line) => line.amount),
+    [4320, 4800]
+  );
+  assert.ok(
+    first.card?.lines.some(
+      (line) =>
+        line.label === "Anand Sweets" && /Ukdiche Modak/.test(line.detail ?? "")
+    )
+  );
+  assert.ok(
+    first.card?.lines.some(
+      (line) =>
+        line.label === "Vivek Hotel" && /Ukdiche Modak/.test(line.detail ?? "")
+    )
+  );
+  assert.equal(first.card?.actions[0]?.label, "Save ₹9,120 Cash");
+  assert.equal(first.card?.actions[1]?.label, "Save ₹9,120 UPI");
+  assert.equal(first.pendingDraft?.udhariPayments?.length, 2);
+
+  const cashAction = first.card?.actions.find(
+    (action) => action.kind === "confirm_cash"
+  );
+  assert.ok(cashAction);
+  const cashDraft = buildConfirmDraftForAction(cashAction, first.pendingDraft);
+  assert.equal(cashDraft?.paymentMode, "cash");
+  assert.equal(cashDraft?.confirmedBackdate, undefined);
+  assert.equal(cashDraft?.confirmed, undefined);
+
+  const saved = evaluateParsedIntent(cashDraft!, makeCtx(snapshot));
+  assert.equal(saved.status, "saved");
+  assert.equal(saved.ops.length, 2);
+  assert.equal(saved.entryRefs?.length, 2);
+  const customers: string[] = [];
+  const amounts: number[] = [];
+  const orderIds: Array<string | undefined> = [];
+  for (const op of saved.ops) {
+    assert.equal(op.kind, "upsert_udhari_payment");
+    if (op.kind !== "upsert_udhari_payment") continue;
+    assert.equal(op.payment.mode, "cash");
+    assert.equal(op.linkedEntry.type, "income");
+    assert.equal(op.linkedEntry.amount, op.payment.amount);
+    assert.equal(op.linkedEntry.mode, "cash");
+    assert.equal(op.linkedEntry.udhariPaymentId, op.payment.id);
+    customers.push(op.payment.customer);
+    amounts.push(op.payment.amount);
+    orderIds.push(op.payment.orderId);
+  }
+  assert.deepEqual(customers, ["Anand Sweets", "Vivek Hotel"]);
+  assert.deepEqual(amounts, [4320, 4800]);
+  assert.deepEqual(orderIds, ["ord-anand-modak", "ord-vivek-modak"]);
+
+  const savedRefs = saved.entryRefs ?? [];
+  assert.deepEqual(
+    savedRefs.map((ref) => ref.kind),
+    ["udhari_payment", "udhari_payment"]
+  );
+  assert.deepEqual(
+    savedRefs.map((ref) => ref.amount),
+    [4320, 4800]
+  );
+  const undoOps = buildUndoOpsForEntryRefs(savedRefs);
+  assert.equal(undoOps.length, 2);
+  assert.ok(undoOps.every((op) => op.kind === "delete_udhari_payment"));
+  assert.deepEqual(
+    undoOps.map((op) => (op.kind === "delete_udhari_payment" ? op.paymentId : "")),
+    savedRefs.map((ref) => ref.id)
+  );
+  assert.deepEqual(
+    undoOps.map((op) =>
+      op.kind === "delete_udhari_payment" ? op.ledgerEntryIds : []
+    ),
+    savedRefs.map((ref) => [ref.linkedEntryId])
+  );
+
+  // Explicit rupee multi-party settlements save directly in one response.
+  const explicit = evaluateParsedIntent(
+    {
+      intent: "udhari_payment",
+      dateOffsetDays: 0,
+      paymentMode: null,
+      udhariPayments: [
+        { party: "Anand Sweets", totalAmount: 1000, paymentMode: "cash" },
+        { party: "Vivek Hotel", totalAmount: 4800, paymentMode: "upi" },
+      ],
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(explicit.status, "saved");
+  assert.equal(explicit.ops.length, 2);
+  assert.equal(explicit.entryRefs?.length, 2);
+  const explicitModes: string[] = [];
+  for (const op of explicit.ops) {
+    if (op.kind === "upsert_udhari_payment") explicitModes.push(op.payment.mode);
+  }
+  assert.deepEqual(explicitModes, ["cash", "upi"]);
+
+  // Backdated multi-party settlement still requires confirm_backdate after
+  // picking Cash/UPI — mode pick must not bypass the verified pouch guard.
+  const backdateSnapshot = makeSnapshot({
+    knownIncomeParties: [...DEFAULT_INCOME_PARTIES, "Vivek Hotel"],
+    reconciliations: [{ date: "2026-12-20", actualCashCount: 50000 }],
+    udhariOrders: [
+      makeModakOrder("ord-anand-modak", "Anand Sweets", 360, 12, "2026-12-15"),
+      makeModakOrder("ord-vivek-modak", "Vivek Hotel", 400, 12, "2026-12-15"),
+    ],
+  });
+  const backdatedParsed: ParsedIntent = {
+    intent: "udhari_payment",
+    dateOffsetDays: -6, // 2026-12-20 — exactly on the verified pouch cutoff
+    paymentMode: null,
+    udhariPayments: [
+      { party: "Anand Sweets", product: "Ukdiche Modak", paymentMode: null },
+      { party: "Vivek Hotel", product: "Ukdiche Modak", paymentMode: null },
+    ],
+  };
+  const backdatedFirst = evaluateParsedIntent(
+    backdatedParsed,
+    makeCtx(backdateSnapshot)
+  );
+  assert.equal(backdatedFirst.status, "needs_confirmation");
+  assert.equal(backdatedFirst.card?.totalAmount, 9120);
+  const pickCashAction = backdatedFirst.card?.actions.find(
+    (action) => action.kind === "confirm_cash"
+  );
+  assert.ok(pickCashAction);
+  const pickCash = buildConfirmDraftForAction(
+    pickCashAction,
+    backdatedFirst.pendingDraft
+  );
+  assert.equal(pickCash?.paymentMode, "cash");
+  assert.equal(pickCash?.confirmedBackdate, undefined);
+
+  const blocked = evaluateParsedIntent(pickCash!, makeCtx(backdateSnapshot));
+  assert.equal(blocked.status, "needs_confirmation");
+  assert.equal(blocked.ops.length, 0);
+  assert.match(blocked.reply, /verified pouch/i);
+  assert.ok(
+    blocked.card?.actions.some((action) => action.kind === "confirm_backdate")
+  );
+  assert.equal(blocked.pendingDraft?.paymentMode, "cash");
+
+  const confirmBackdateAction = blocked.card?.actions.find(
+    (action) => action.kind === "confirm_backdate"
+  );
+  assert.ok(confirmBackdateAction);
+  const confirmBackdate = buildConfirmDraftForAction(
+    confirmBackdateAction,
+    blocked.pendingDraft
+  );
+  assert.equal(confirmBackdate?.confirmedBackdate, true);
+  const backdateSaved = evaluateParsedIntent(
+    confirmBackdate!,
+    makeCtx(backdateSnapshot)
+  );
+  assert.equal(backdateSaved.status, "saved");
+  assert.equal(backdateSaved.ops.length, 2);
+  assert.equal(backdateSaved.entryRefs?.length, 2);
+});
+
+test("normalizeParsedIntent + prompt cover settleFull, product filters and multi-party udhariPayments", () => {
+  const full = normalizeParsedIntent({
+    intent: "udhari_payment",
+    party: "Anand Sweets",
+    settleFull: true,
+    totalAmount: "not-a-number",
+    paymentMode: null,
+  });
+  assert.equal(full?.settleFull, true);
+  assert.equal(full?.totalAmount, undefined);
+
+  const product = normalizeParsedIntent({
+    intent: "udhari_payment",
+    party: "Anand Sweets",
+    udhariProduct: "Ukdiche Modak",
+    udhariQuantity: "360",
+    paymentMode: null,
+  });
+  assert.equal(product?.udhariProduct, "Ukdiche Modak");
+  assert.equal(product?.udhariQuantity, 360);
+  assert.equal(product?.totalAmount, undefined);
+
+  const multi = normalizeParsedIntent({
+    intent: "udhari_payment",
+    paymentMode: null,
+    udhariPayments: [
+      { party: "Anand Sweets", product: "Ukdiche Modak", paymentMode: null },
+      {
+        party: "Vivek Hotel",
+        totalAmount: "4800",
+        paymentMode: "upi",
+        orderId: "ord-v",
+      },
+      { party: "", totalAmount: 500 },
+      { party: "No Amount", settleFull: true },
+    ],
+  });
+  assert.equal(multi?.udhariPayments?.length, 3);
+  assert.equal(multi?.udhariPayments?.[0]?.product, "Ukdiche Modak");
+  assert.equal(multi?.udhariPayments?.[1]?.totalAmount, 4800);
+  assert.equal(multi?.udhariPayments?.[1]?.paymentMode, "upi");
+  assert.equal(multi?.udhariPayments?.[1]?.orderId, "ord-v");
+  assert.equal(multi?.udhariPayments?.[2]?.settleFull, true);
+
+  const prompt = buildAssistantSystemPrompt(makeSnapshot(), TODAY, "web");
+  assert.match(prompt, /360 modakanchi udhari bharli/);
+  assert.match(prompt, /sagli udhari bharli/);
+  assert.match(prompt, /udhariPayments/);
+  assert.match(prompt, /settleFull/);
+  assert.match(prompt, /paid all their udhari/i);
 });
