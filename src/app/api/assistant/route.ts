@@ -144,6 +144,10 @@ function sanitizeSnapshot(raw: unknown): AssistantStoreSnapshot {
     reconciliations: Array.isArray(raw.reconciliations)
       ? (raw.reconciliations as AssistantStoreSnapshot["reconciliations"])
       : [],
+    ...(typeof raw.todayOpeningCash === "number" &&
+    Number.isFinite(raw.todayOpeningCash)
+      ? { todayOpeningCash: raw.todayOpeningCash }
+      : {}),
     ...(cashBoxMode ? { cashBoxMode } : {}),
     memories: Array.isArray(raw.memories)
       ? (raw.memories as AssistantMemory[])

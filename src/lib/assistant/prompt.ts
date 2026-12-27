@@ -112,7 +112,9 @@ const JSON_SCHEMA_RULES = `Return ONLY one strict JSON object (no markdown, no c
     "targetEntryId": string,           // exact [id: ...] from RECENT LEDGER ENTRIES when the user corrects a specific entry
     "targetParty": string              // party/vendor named in a correction (e.g. "gas change it to 3500" -> "Gas")
   },
-  "queryType": "udhari_balance" | "today_summary" | "party_rates",
+  "queryType": "udhari_balance" | "today_summary" | "party_rates" | "party_summary" | "product_sales" | "expense_summary",
+  "queryPeriod": "day" | "week" | "month", // query window; default "day"
+  "queryProduct": string,              // product_sales: product name as spoken
   "memoryNote": string,
   "clarifyQuestion": string,
   "replyText": string                 // conversational reply for intent "chat" (Android only)
@@ -134,12 +136,20 @@ const HARD_RULES = `HARD RULES (never break these):
 8. "remember ...", "yaad rakha ...", "hamesha ..." about a lasting preference/fact -> intent "save_memory" with memoryNote (do NOT save ordinary transactions as memories).
 9. If the request is ambiguous or missing something essential (which shop, how much, which payment mode, which product), return intent "clarify" with a short question in clarifyQuestion — never guess.
 10. Product unit: default to the product's default unit when the user only gives a count ("10 puranpoli" = 10 pkt). Use "kg" only when the user says kilo/kg or the product is Shakarpali. Use "pc" for modak or when the user says piece/nag.
-11. Query: pending Udhari / "kitni baki" -> intent "query", queryType "udhari_balance" (party if named). Today's cash/UPI/summary -> "today_summary". Rates -> "party_rates".
+11. Query:
+   - Use "udhari_balance" ONLY when asking about pending/baki/udhari balance ("kitni baki", "pending udhari") — party if named.
+   - Use "party_summary" when asking how much a customer/shop/vendor did, bought, paid, or had today/yesterday/this week/this month (e.g. "Ajj tatke che kiti zalet?" -> { "intent":"query", "queryType":"party_summary", "party":"Tatke", "dateOffsetDays":0, "queryPeriod":"day" }).
+   - Use "product_sales" when asking how many/how much of a product sold ("aaj kitne modak gaye?") with queryProduct = the product name.
+   - Use "expense_summary" when asking about expenses/spending ("is mahine gas pe kitna kharch hua?") with party = vendor/label when named.
+   - Use "today_summary" for whole-shop today's cash/UPI/summary (no party).
+   - Use "party_rates" for saved/default rates.
+   - Set "queryPeriod" to "day" (default), "week" (last 7 days including the date), or "month" (month to date).
 12. Udhari settlements (intent "udhari_payment"):
    - Explicit rupees spoken ("Anand Sweets ne 1000 dile", "1000 udhari bharli") -> totalAmount = the rupee amount.
    - Full settlement ("sagli udhari bharli", "purn udhari bharli", "paid all their udhari", "full udhari settled", "baki sagla dila") -> intent "udhari_payment", settleFull: true. Do NOT invent, calculate, or include totalAmount — the deterministic engine looks up the exact pending balance and asks to confirm.
    - Product named with or without a count ("360 modakanchi udhari bharli", "modak chi udhari bharli") -> the number is a PRODUCT COUNT (modak pieces), NOT rupees! Do NOT put 360 in totalAmount. Set udhariProduct = the product (e.g. "Ukdiche Modak") and udhariQuantity = the count when spoken (omit if not spoken), leave totalAmount undefined. The engine resolves the exact pending rupee amount from open Udhari orders and asks to confirm.
-   - 2+ customers settling in one message ("Anand and Vivek paid their modak udhari", "Anand ne 1000 aani Vivek ne 4800 udhari bharli") -> populate udhariPayments[] with one entry per customer (each with party + its own totalAmount OR settleFull OR product/quantity, plus paymentMode only if explicitly said). Never merge multiple customers into one totalAmount.`;
+   - 2+ customers settling in one message ("Anand and Vivek paid their modak udhari", "Anand ne 1000 aani Vivek ne 4800 udhari bharli") -> populate udhariPayments[] with one entry per customer (each with party + its own totalAmount OR settleFull OR product/quantity, plus paymentMode only if explicitly said). Never merge multiple customers into one totalAmount.
+13. PRODUCT NAMES — NEVER substitute an unknown product name with a different catalog product. Only map a spoken word to a catalog product when it is a genuine spelling, Marathi, or phonetic variant of that product (e.g. "purampuli" -> "Puranpoli", "modak" -> "Ukdiche Modak"). If the user names a different food/item not in PRODUCTS (e.g. "ghavne", "chakli", "karanji"), output the spoken name verbatim (e.g. "Ghavne") so the deterministic engine can ask the user instead of logging the wrong product.`;
 
 const FEW_SHOT_EXAMPLES = `EXAMPLES:
 User: "Anand Sweets ko 10 pkt puranpoli 50 rate aur 5 pkt telpoli 40, cash diya"
@@ -161,7 +171,16 @@ User: "Anand and vivek paid their modak udhari"
 {"intent":"udhari_payment","dateOffsetDays":0,"paymentMode":null,"udhariPayments":[{"party":"Anand Sweets","product":"Ukdiche Modak","paymentMode":null},{"party":"Vivek Hotel","product":"Ukdiche Modak","paymentMode":null}]}
 
 User: "nahi rate 55 hota"
-{"intent":"patch_previous","patch":{"field":"rate","value":55}}`;
+{"intent":"patch_previous","patch":{"field":"rate","value":55}}
+
+User: "Ajj tatke che kiti zalet?"
+{"intent":"query","queryType":"party_summary","party":"Tatke","dateOffsetDays":0,"queryPeriod":"day"}
+
+User: "Aaj kitne modak gaye?"
+{"intent":"query","queryType":"product_sales","queryProduct":"Ukdiche Modak","dateOffsetDays":0,"queryPeriod":"day"}
+
+User: "Is mahine gas pe kitna kharch hua?"
+{"intent":"query","queryType":"expense_summary","party":"Gas","queryPeriod":"month"}`;
 
 function compactProductCatalog(snapshot: AssistantStoreSnapshot): string {
   const products = snapshot.products ?? [];
@@ -182,7 +201,7 @@ function compactProductCatalog(snapshot: AssistantStoreSnapshot): string {
 }
 
 const WEB_CLIENT_RULES = `CLIENT MODE: WEB (strict token-lean data entry + quick lookups only)
-- Web supports ONLY logging entries (cash_sale, udhari_order, udhari_payment, expense, patch_previous, save_memory) and deterministic lookups (query: today_summary, udhari_balance, party_rates).
+- Web supports ONLY logging entries (cash_sale, udhari_order, udhari_payment, expense, patch_previous, save_memory) and deterministic lookups (query: today_summary, udhari_balance, party_rates, party_summary, product_sales, expense_summary).
 - NEVER output intent "chat" on Web.
 - Do NOT answer small talk, identity questions, monthly analytics, or business comparisons from your own knowledge.
 - For small talk, "who are you?", unsupported analytics (e.g. "how was today vs the month?"), or anything outside the supported actions, return {"intent":"clarify","clarifyQuestion":"<one crisp sentence explaining what Web supports>"}.

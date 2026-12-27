@@ -22,6 +22,7 @@ import type {
   AssistantEntryRef,
   AssistantMemory,
   AssistantRateUpdateOffer,
+  AssistantRecentEntry,
   AssistantRecentMessage,
   AssistantResponse,
   AssistantStoreSnapshot,
@@ -3616,12 +3617,607 @@ function handlePatch(
 
 /* ------------------------------- Queries --------------------------------- */
 
+type QueryPeriod = "day" | "week" | "month";
+
+interface QueryDateRange {
+  start: string;
+  end: string;
+  period: QueryPeriod;
+}
+
+function resolveQueryDateRange(
+  parsed: ParsedIntent,
+  today: string
+): QueryDateRange {
+  const end = resolveEntryDate(parsed, today);
+  const period: QueryPeriod = parsed.queryPeriod ?? "day";
+  if (period === "week") {
+    return { start: shiftDate(end, -6), end, period };
+  }
+  if (period === "month") {
+    return { start: `${end.slice(0, 7)}-01`, end, period };
+  }
+  return { start: end, end, period };
+}
+
+function entryDateOf(item: AssistantRecentEntry): string {
+  if (isValidIsoDate(item.date)) return item.date;
+  const createdAt = item.entry?.createdAt;
+  return typeof createdAt === "string" ? createdAt.slice(0, 10) : "";
+}
+
+function isDateInRange(date: string, range: QueryDateRange): boolean {
+  return Boolean(date) && date >= range.start && date <= range.end;
+}
+
+function queryPeriodLabel(range: QueryDateRange, today: string): string {
+  if (range.period === "week") {
+    return range.end === today
+      ? "This week"
+      : `Week ending ${formatShortDate(range.end)}`;
+  }
+  if (range.period === "month") {
+    return range.end.slice(0, 7) === today.slice(0, 7)
+      ? "This month"
+      : range.end.slice(0, 7);
+  }
+  return range.end === today ? "Today" : formatShortDate(range.end);
+}
+
+function saleEntryDetail(entry: LedgerEntry): string | undefined {
+  const parts: string[] = [];
+  if (Array.isArray(entry.items)) {
+    for (const line of entry.items) {
+      if (!line || typeof line.productName !== "string") continue;
+      parts.push(`${line.quantity}${line.unit} ${line.productName}`);
+    }
+  }
+  if (typeof entry.note === "string" && entry.note.trim()) {
+    parts.push(entry.note.trim());
+  }
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+function handlePartySummaryQuery(
+  parsed: ParsedIntent,
+  ctx: EvaluateContext,
+  range: QueryDateRange
+): AssistantResponse {
+  const snapshot = ctx.snapshot;
+  const rawParty = parsed.party?.trim() ?? "";
+  const party = resolveParty(rawParty, snapshot) ?? rawParty;
+  const key = normalizePartyKey(party);
+  const label = queryPeriodLabel(range, ctx.today);
+  const title = `${party} · ${label}`;
+
+  const lines: AssistantCardLine[] = [];
+  const cashSalesAmounts: number[] = [];
+  const upiSalesAmounts: number[] = [];
+  const orderAmounts: number[] = [];
+  const paymentAmounts: number[] = [];
+  const expenseAmounts: number[] = [];
+
+  for (const item of recentEntriesOf(snapshot)) {
+    if (!item?.entry) continue;
+    const entry = item.entry;
+    const entryDate = entryDateOf(item);
+    if (!isDateInRange(entryDate, range)) continue;
+    if (normalizePartyKey(entry.party) !== key) continue;
+    const amount = Number.isFinite(entry.amount) ? entry.amount : 0;
+    if (entry.type === "income") {
+      // Linked Udhari payment rows are reported from udhariPayments below so
+      // they are never double-counted as sales.
+      if (entry.udhariPaymentId) continue;
+      const detail = saleEntryDetail(entry);
+      if (entry.mode === "upi") {
+        upiSalesAmounts.push(amount);
+        lines.push({
+          label: "UPI sale",
+          ...(detail ? { detail } : {}),
+          amount: roundMoney(amount),
+          tone: "income",
+        });
+      } else {
+        cashSalesAmounts.push(amount);
+        lines.push({
+          label: "Cash sale",
+          ...(detail ? { detail } : {}),
+          amount: roundMoney(amount),
+          tone: "income",
+        });
+      }
+    } else if (entry.type === "expense") {
+      expenseAmounts.push(amount);
+      lines.push({
+        label: entry.note?.trim() || `${party} expense`,
+        detail: entry.mode === "upi" ? "Expense · UPI" : "Expense · Cash",
+        amount: roundMoney(amount),
+        tone: "expense",
+      });
+    }
+  }
+
+  for (const order of ordersOf(snapshot)) {
+    if (!order) continue;
+    if (!isDateInRange(order.date, range)) continue;
+    if (normalizePartyKey(order.customer) !== key) continue;
+    const amount = Number.isFinite(order.amount) ? order.amount : 0;
+    orderAmounts.push(amount);
+    lines.push({
+      label: `${formatOrderQtyLabel(order)} ${order.productName}`,
+      detail: "Udhari order",
+      amount: roundMoney(amount),
+      tone: "udhari",
+    });
+  }
+
+  for (const payment of paymentsOf(snapshot)) {
+    if (!payment) continue;
+    if (!isDateInRange(payment.date, range)) continue;
+    if (normalizePartyKey(payment.customer) !== key) continue;
+    const amount = Number.isFinite(payment.amount) ? payment.amount : 0;
+    paymentAmounts.push(amount);
+    lines.push({
+      label: "Udhari payment received",
+      detail: payment.mode === "upi" ? "UPI" : "Cash",
+      amount: roundMoney(amount),
+      tone: "income",
+    });
+  }
+
+  if (lines.length === 0) {
+    const summary = getCustomerUdhariSummary(party, snapshot, ctx.today);
+    const balance = summary?.balance ?? 0;
+    const emptyLines: AssistantCardLine[] = [
+      {
+        label: "No entries",
+        detail: `${party} · ${label}`,
+        amount: 0,
+        tone: "neutral",
+      },
+    ];
+    let reply =
+      range.period === "day"
+        ? `No entries for ${party} on ${formatShortDate(range.end)} (₹0).`
+        : `No entries for ${party} in ${label.toLowerCase()} (₹0).`;
+    if (balance > 0) {
+      emptyLines.push({
+        label: "Current pending Udhari",
+        amount: roundMoney(balance),
+        tone: "udhari",
+      });
+      reply += ` Current pending Udhari: ${formatINR(balance)}.`;
+    } else if (balance < 0) {
+      emptyLines.push({
+        label: "Current Udhari advance",
+        amount: roundMoney(Math.abs(balance)),
+        tone: "udhari",
+      });
+      reply += ` Current Udhari advance: ${formatINR(Math.abs(balance))}.`;
+    }
+    return {
+      status: "answer",
+      reply,
+      ops: [],
+      card: {
+        status: "answer",
+        title,
+        subtitle: formatShortDate(range.end),
+        date: range.end,
+        party,
+        badge: "Summary",
+        lines: emptyLines,
+        totalAmount: 0,
+        totalTone: "neutral",
+        actions: [],
+      },
+    };
+  }
+
+  const cashSalesTotal = sumAmounts(cashSalesAmounts);
+  const upiSalesTotal = sumAmounts(upiSalesAmounts);
+  const udhariOrdersTotal = sumAmounts(orderAmounts);
+  const udhariPaymentsTotal = sumAmounts(paymentAmounts);
+  const expensesTotal = sumAmounts(expenseAmounts);
+  const salesTotal = sumAmounts([
+    cashSalesTotal,
+    upiSalesTotal,
+    udhariOrdersTotal,
+  ]);
+  const totalAmount =
+    salesTotal > 0
+      ? salesTotal
+      : expensesTotal > 0
+        ? expensesTotal
+        : udhariPaymentsTotal > 0
+          ? udhariPaymentsTotal
+          : 0;
+
+  const parts: string[] = [];
+  if (cashSalesTotal > 0) parts.push(`Cash sales ${formatINR(cashSalesTotal)}`);
+  if (upiSalesTotal > 0) parts.push(`UPI sales ${formatINR(upiSalesTotal)}`);
+  if (udhariOrdersTotal > 0) {
+    parts.push(`Udhari orders ${formatINR(udhariOrdersTotal)}`);
+  }
+  if (udhariPaymentsTotal > 0) {
+    parts.push(`Udhari payments received ${formatINR(udhariPaymentsTotal)}`);
+  }
+  if (expensesTotal > 0) parts.push(`Expenses ${formatINR(expensesTotal)}`);
+
+  let reply: string;
+  if (salesTotal > 0) {
+    reply = `${party} · ${label}: ${formatINR(totalAmount)} total${parts.length > 0 ? ` (${parts.join(", ")})` : ""}.`;
+  } else if (expensesTotal > 0) {
+    reply = `${party} · ${label}: ${formatINR(expensesTotal)} expenses.`;
+  } else {
+    reply = `${party} · ${label}: ${formatINR(udhariPaymentsTotal)} Udhari payment received.`;
+  }
+
+  return {
+    status: "answer",
+    reply,
+    ops: [],
+    card: {
+      status: "answer",
+      title,
+      subtitle: formatShortDate(range.end),
+      date: range.end,
+      party,
+      badge: "Summary",
+      lines,
+      totalAmount,
+      totalTone:
+        salesTotal > 0 || udhariPaymentsTotal > 0
+          ? "income"
+          : expensesTotal > 0
+            ? "expense"
+            : "neutral",
+      actions: [],
+    },
+  };
+}
+
+function handleProductSalesQuery(
+  parsed: ParsedIntent,
+  ctx: EvaluateContext,
+  range: QueryDateRange
+): AssistantResponse {
+  const snapshot = ctx.snapshot;
+  const products = productsOf(snapshot);
+  const rawProduct = parsed.queryProduct?.trim();
+  const target = rawProduct ? resolveProduct(rawProduct, products) : null;
+  const label = queryPeriodLabel(range, ctx.today);
+
+  if (rawProduct && !target) {
+    const reply = `"${rawProduct}" is not in your product catalog (₹0).`;
+    return {
+      status: "answer",
+      reply,
+      ops: [],
+      card: {
+        status: "answer",
+        title: "Product sales",
+        subtitle: rawProduct,
+        date: range.end,
+        badge: "Summary",
+        lines: [
+          {
+            label: rawProduct,
+            detail: "Not in product catalog",
+            amount: 0,
+            tone: "neutral",
+          },
+        ],
+        totalAmount: 0,
+        totalTone: "neutral",
+        actions: [],
+      },
+    };
+  }
+
+  interface ProductSalesBucket {
+    name: string;
+    unit: ProductUnit;
+    quantity: number;
+    amountPaise: number;
+    piecesPerPacket?: number;
+  }
+  const buckets = new Map<string, ProductSalesBucket>();
+
+  const matchesTarget = (
+    productId: string | undefined,
+    productName: string
+  ): boolean => {
+    if (!target) return true;
+    return productMatchesLine(productId, productName, target, products);
+  };
+
+  const addSale = (args: {
+    productId?: string;
+    productName: string;
+    unit: ProductUnit;
+    quantity: number;
+    amount: number;
+    piecesPerPacket?: number;
+  }) => {
+    if (typeof args.productName !== "string" || !args.productName.trim()) {
+      return;
+    }
+    if (!isValidUnit(args.unit)) return;
+    const quantity =
+      typeof args.quantity === "number" && Number.isFinite(args.quantity)
+        ? args.quantity
+        : 0;
+    const amount =
+      typeof args.amount === "number" && Number.isFinite(args.amount)
+        ? args.amount
+        : 0;
+    const known =
+      (args.productId
+        ? products.find((product) => product.id === args.productId)
+        : null) ?? resolveProduct(args.productName, products);
+    const displayName = known?.name ?? args.productName.trim();
+    const key = `${compactText(displayName)}::${args.unit}`;
+    const piecesPerPacket =
+      typeof args.piecesPerPacket === "number" && args.piecesPerPacket > 0
+        ? args.piecesPerPacket
+        : known?.piecesPerPacket;
+    const bucket = buckets.get(key) ?? {
+      name: displayName,
+      unit: args.unit,
+      quantity: 0,
+      amountPaise: 0,
+      ...(piecesPerPacket ? { piecesPerPacket } : {}),
+    };
+    bucket.quantity += quantity;
+    bucket.amountPaise += Math.round(amount * 100);
+    buckets.set(key, bucket);
+  };
+
+  for (const item of recentEntriesOf(snapshot)) {
+    if (!item?.entry) continue;
+    const entryDate = entryDateOf(item);
+    if (!isDateInRange(entryDate, range)) continue;
+    const entry = item.entry;
+    if (entry.type !== "income") continue;
+    if (entry.udhariPaymentId) continue;
+    if (!Array.isArray(entry.items)) continue;
+    for (const line of entry.items) {
+      if (!line || typeof line.productName !== "string") continue;
+      if (!matchesTarget(line.productId, line.productName)) continue;
+      addSale({
+        productId: line.productId,
+        productName: line.productName,
+        unit: line.unit,
+        quantity: line.quantity,
+        amount: line.amount,
+        piecesPerPacket: line.piecesPerPacket,
+      });
+    }
+  }
+
+  for (const order of ordersOf(snapshot)) {
+    if (!order) continue;
+    if (!isDateInRange(order.date, range)) continue;
+    if (!matchesTarget(order.productId, order.productName)) continue;
+    const delivery = normalizeDeliveryCharge(order.deliveryCharge) ?? 0;
+    const productAmount = roundMoney(
+      Math.max(0, (Number.isFinite(order.amount) ? order.amount : 0) - delivery)
+    );
+    addSale({
+      productId: order.productId,
+      productName: order.productName,
+      unit: order.unit,
+      quantity: order.quantity,
+      amount: productAmount,
+      piecesPerPacket: order.piecesPerPacket,
+    });
+  }
+
+  const sorted = Array.from(buckets.values()).sort(
+    (a, b) => b.amountPaise - a.amountPaise || a.name.localeCompare(b.name)
+  );
+  const totalPaise = sorted.reduce((sum, bucket) => sum + bucket.amountPaise, 0);
+  const totalAmount = totalPaise / 100;
+
+  const bucketQtyLabel = (bucket: ProductSalesBucket) => {
+    const quantity = roundQuantityForUnit(bucket.quantity, bucket.unit);
+    return formatOrderQtyLabel({
+      quantity,
+      unit: bucket.unit,
+      ...(bucket.piecesPerPacket
+        ? { piecesPerPacket: bucket.piecesPerPacket }
+        : {}),
+    });
+  };
+
+  const lines: AssistantCardLine[] = [];
+  const shown = sorted.length > 10 ? sorted.slice(0, 10) : sorted;
+  for (const bucket of shown) {
+    lines.push({
+      label: bucket.name,
+      detail: bucketQtyLabel(bucket),
+      amount: bucket.amountPaise / 100,
+      tone: "income",
+    });
+  }
+  if (sorted.length > 10) {
+    const rest = sorted.slice(10);
+    const otherPaise = rest.reduce((sum, bucket) => sum + bucket.amountPaise, 0);
+    lines.push({
+      label: "Other",
+      detail: `${rest.length} products`,
+      amount: otherPaise / 100,
+      tone: "neutral",
+    });
+  }
+  if (lines.length === 0) {
+    lines.push({
+      label: "No product sales",
+      amount: 0,
+      tone: "neutral",
+    });
+  }
+
+  const title = target ? `${target.name} · ${label}` : `Product sales · ${label}`;
+  let reply: string;
+  if (sorted.length === 0) {
+    if (target) {
+      reply =
+        range.period === "day"
+          ? `No sales of ${target.name} on ${formatShortDate(range.end)} (₹0).`
+          : `No sales of ${target.name} in ${label.toLowerCase()} (₹0).`;
+    } else {
+      reply =
+        range.period === "day"
+          ? `No product sales on ${formatShortDate(range.end)} (₹0).`
+          : `No product sales in ${label.toLowerCase()} (₹0).`;
+    }
+  } else if (target) {
+    const qtyText = sorted.map((bucket) => bucketQtyLabel(bucket)).join(", ");
+    reply = `${target.name} · ${label}: ${qtyText} · ${formatINR(totalAmount)}.`;
+  } else {
+    const top = sorted[0];
+    reply = `Product sales · ${label}: ${formatINR(totalAmount)} across ${sorted.length} product${sorted.length === 1 ? "" : "s"} (top: ${top.name} ${formatINR(top.amountPaise / 100)}).`;
+  }
+
+  return {
+    status: "answer",
+    reply,
+    ops: [],
+    card: {
+      status: "answer",
+      title,
+      subtitle: formatShortDate(range.end),
+      date: range.end,
+      badge: "Summary",
+      lines,
+      totalAmount,
+      totalTone: totalAmount > 0 ? "income" : "neutral",
+      actions: [],
+    },
+  };
+}
+
+function handleExpenseSummaryQuery(
+  parsed: ParsedIntent,
+  ctx: EvaluateContext,
+  range: QueryDateRange
+): AssistantResponse {
+  const snapshot = ctx.snapshot;
+  const rawParty = parsed.party?.trim();
+  const filterParty = rawParty
+    ? resolveParty(rawParty, snapshot) ?? rawParty
+    : null;
+  const filterKey = filterParty ? normalizePartyKey(filterParty) : null;
+
+  const groups = new Map<
+    string,
+    { name: string; amountPaise: number; count: number }
+  >();
+  let totalPaise = 0;
+  let entryCount = 0;
+
+  for (const item of recentEntriesOf(snapshot)) {
+    if (!item?.entry) continue;
+    const entryDate = entryDateOf(item);
+    if (!isDateInRange(entryDate, range)) continue;
+    const entry = item.entry;
+    if (entry.type !== "expense") continue;
+    if (filterKey && normalizePartyKey(entry.party) !== filterKey) continue;
+    const name = entry.party?.trim() || "Other";
+    const key = normalizePartyKey(name) || name.toLowerCase();
+    const amountPaise = Math.round(
+      (Number.isFinite(entry.amount) ? entry.amount : 0) * 100
+    );
+    const group = groups.get(key) ?? { name, amountPaise: 0, count: 0 };
+    group.amountPaise += amountPaise;
+    group.count += 1;
+    groups.set(key, group);
+    totalPaise += amountPaise;
+    entryCount += 1;
+  }
+
+  const sorted = Array.from(groups.values()).sort(
+    (a, b) => b.amountPaise - a.amountPaise || a.name.localeCompare(b.name)
+  );
+  const label = queryPeriodLabel(range, ctx.today);
+  const lines: AssistantCardLine[] = [];
+  const shown = sorted.length > 10 ? sorted.slice(0, 10) : sorted;
+  for (const group of shown) {
+    lines.push({
+      label: group.name,
+      detail: `${group.count} ${group.count === 1 ? "entry" : "entries"}`,
+      amount: group.amountPaise / 100,
+      tone: "expense",
+    });
+  }
+  if (sorted.length > 10) {
+    const rest = sorted.slice(10);
+    const otherPaise = rest.reduce((sum, group) => sum + group.amountPaise, 0);
+    const otherCount = rest.reduce((sum, group) => sum + group.count, 0);
+    lines.push({
+      label: "Other",
+      detail: `${otherCount} ${otherCount === 1 ? "entry" : "entries"}`,
+      amount: otherPaise / 100,
+      tone: "neutral",
+    });
+  }
+  if (lines.length === 0) {
+    lines.push({ label: "No expenses", amount: 0, tone: "neutral" });
+  }
+
+  const totalAmount = totalPaise / 100;
+  const title = filterParty
+    ? `${filterParty} · ${label}`
+    : `Expenses · ${label}`;
+  let reply: string;
+  if (entryCount === 0) {
+    const scope = filterParty ? `for ${filterParty} ` : "";
+    reply =
+      range.period === "day"
+        ? `No expenses ${scope}on ${formatShortDate(range.end)} (₹0).`
+        : `No expenses ${scope}in ${label.toLowerCase()} (₹0).`;
+  } else if (filterParty) {
+    reply = `${filterParty} · ${label}: ${formatINR(totalAmount)} in expenses (${entryCount} ${entryCount === 1 ? "entry" : "entries"}).`;
+  } else {
+    const top = sorted[0];
+    reply = `${label} expenses: ${formatINR(totalAmount)} across ${sorted.length} label${sorted.length === 1 ? "" : "s"}${top ? ` (top: ${top.name} ${formatINR(top.amountPaise / 100)})` : ""}.`;
+  }
+
+  return {
+    status: "answer",
+    reply,
+    ops: [],
+    card: {
+      status: "answer",
+      title,
+      subtitle: formatShortDate(range.end),
+      date: range.end,
+      ...(filterParty ? { party: filterParty } : {}),
+      badge: "Summary",
+      lines,
+      totalAmount,
+      totalTone: "expense",
+      actions: [],
+    },
+  };
+}
+
 function handleQuery(parsed: ParsedIntent, ctx: EvaluateContext): AssistantResponse {
   const snapshot = ctx.snapshot;
-  const queryType =
+  let queryType: NonNullable<ParsedIntent["queryType"]> =
     parsed.queryType ??
     (parsed.party ? "udhari_balance" : "today_summary");
+  // Defense-in-depth: a party-scoped "today_summary" is a party summary.
+  if (queryType === "today_summary" && parsed.party && parsed.party.trim()) {
+    queryType = "party_summary";
+  }
+  if (queryType === "party_summary" && !(parsed.party && parsed.party.trim())) {
+    queryType = "today_summary";
+  }
   const date = resolveEntryDate(parsed, ctx.today);
+  const range = resolveQueryDateRange(parsed, ctx.today);
 
   if (queryType === "udhari_balance") {
     const summaries = computeUdhariCustomerSummaries(
@@ -3838,6 +4434,18 @@ function handleQuery(parsed: ParsedIntent, ctx: EvaluateContext): AssistantRespo
     };
   }
 
+  if (queryType === "party_summary") {
+    return handlePartySummaryQuery(parsed, ctx, range);
+  }
+
+  if (queryType === "product_sales") {
+    return handleProductSalesQuery(parsed, ctx, range);
+  }
+
+  if (queryType === "expense_summary") {
+    return handleExpenseSummaryQuery(parsed, ctx, range);
+  }
+
   // today_summary
   const dayEntries = recentEntriesOf(snapshot)
     .filter((item) => item.date === date && item.entry)
@@ -3871,10 +4479,18 @@ function handleQuery(parsed: ParsedIntent, ctx: EvaluateContext): AssistantRespo
   const reconciliation = (snapshot.reconciliations ?? []).find(
     (item) => item.date === date
   );
-  const opening =
+  const isToday = date === ctx.today;
+  const hasExplicitOpening =
     typeof reconciliation?.openingCashOverride === "number" &&
-    Number.isFinite(reconciliation.openingCashOverride)
-      ? reconciliation.openingCashOverride
+    Number.isFinite(reconciliation.openingCashOverride);
+  const hasSnapshotOpening =
+    isToday &&
+    typeof snapshot.todayOpeningCash === "number" &&
+    Number.isFinite(snapshot.todayOpeningCash);
+  const opening = hasExplicitOpening
+    ? (reconciliation!.openingCashOverride as number)
+    : hasSnapshotOpening
+      ? (snapshot.todayOpeningCash as number)
       : 0;
   const cashAdded =
     typeof reconciliation?.cashAdded === "number" &&
@@ -3895,8 +4511,17 @@ function handleQuery(parsed: ParsedIntent, ctx: EvaluateContext): AssistantRespo
     actual !== null
       ? actual
       : roundMoney(opening + cashAdded - cashDeposited + cashNet);
+  const hasTrueOpening =
+    actual !== null || hasExplicitOpening || hasSnapshotOpening;
+  const closingLabel =
+    actual !== null
+      ? "Pouch closing (verified)"
+      : hasTrueOpening
+        ? "Pouch closing cash"
+        : isToday
+          ? "Today's cash net"
+          : "Day cash net";
 
-  const isToday = date === ctx.today;
   const lines: AssistantCardLine[] = [
     { label: "Cash in", amount: cashIn, tone: "income" },
     { label: "Cash out", amount: cashOut, tone: "expense" },
@@ -3906,14 +4531,14 @@ function handleQuery(parsed: ParsedIntent, ctx: EvaluateContext): AssistantRespo
       tone: upiNet < 0 ? "expense" : "income",
     },
     {
-      label: actual !== null ? "Pouch closing (verified)" : "Pouch closing cash",
+      label: closingLabel,
       amount: closingCash,
       tone: "neutral",
     },
   ];
   return {
     status: "answer",
-    reply: `${isToday ? "Today" : formatShortDate(date)}: Cash in ${formatINR(cashIn)}, Cash out ${formatINR(cashOut)}, UPI net ${formatINR(upiNet)}, Pouch closing ${formatINR(closingCash)}.`,
+    reply: `${isToday ? "Today" : formatShortDate(date)}: Cash in ${formatINR(cashIn)}, Cash out ${formatINR(cashOut)}, UPI net ${formatINR(upiNet)}, ${closingLabel} ${formatINR(closingCash)}.`,
     ops: [],
     card: {
       status: "answer",

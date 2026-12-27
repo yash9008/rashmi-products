@@ -1532,3 +1532,472 @@ test("normalizeParsedIntent + prompt cover settleFull, product filters and multi
   assert.match(prompt, /settleFull/);
   assert.match(prompt, /paid all their udhari/i);
 });
+
+test("party_summary: Tatke today aggregates sales, Udhari orders & payments once with exact paise", () => {
+  const snapshot = makeSnapshot({
+    knownIncomeParties: [...DEFAULT_INCOME_PARTIES, "Tatke"],
+    recentEntries: [
+      {
+        date: TODAY,
+        entry: {
+          id: "sale-cash-1",
+          type: "income",
+          party: "Tatke",
+          amount: 600.25,
+          mode: "cash",
+          items: [
+            {
+              productId: "ukdiche-modak",
+              productName: "Ukdiche Modak",
+              quantity: 20,
+              unit: "pc",
+              unitRate: 30.0125,
+              amount: 600.25,
+            },
+          ],
+          createdAt: `${TODAY}T09:00:00.000Z`,
+        },
+      },
+      {
+        date: TODAY,
+        entry: {
+          id: "sale-upi-1",
+          type: "income",
+          party: "Tatke",
+          amount: 250.1,
+          mode: "upi",
+          items: [
+            {
+              productId: "puranpoli",
+              productName: "Puranpoli",
+              quantity: 5,
+              unit: "pkt",
+              unitRate: 50.02,
+              amount: 250.1,
+            },
+          ],
+          createdAt: `${TODAY}T09:30:00.000Z`,
+        },
+      },
+      // Linked Udhari payment Cashbook row: must NOT be counted as a Cash sale.
+      {
+        date: TODAY,
+        entry: {
+          id: "entry-upay-1",
+          type: "income",
+          party: "Tatke",
+          amount: 300,
+          mode: "cash",
+          udhariPaymentId: "upay-1",
+          createdAt: `${TODAY}T11:00:00.000Z`,
+        },
+      },
+      // Another shop's sale today must never leak into Tatke's summary.
+      makeIncomeEntry("other-shop", "Anand Sweets", "cash", 5000, TODAY),
+    ],
+    udhariOrders: [
+      {
+        id: "uord-tatke-1",
+        date: TODAY,
+        customer: "Tatke",
+        productId: "puranpoli",
+        productName: "Puranpoli",
+        quantity: 5,
+        unit: "pkt",
+        unitRate: 99.95,
+        amount: 499.75,
+        createdAt: `${TODAY}T10:00:00.000Z`,
+      },
+    ],
+    udhariPayments: [
+      {
+        id: "upay-1",
+        date: TODAY,
+        customer: "Tatke",
+        amount: 300,
+        mode: "cash",
+        ledgerEntryId: "entry-upay-1",
+        createdAt: `${TODAY}T11:00:00.000Z`,
+      },
+    ],
+  });
+
+  const res = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "party_summary",
+      party: "Tatke",
+      dateOffsetDays: 0,
+      queryPeriod: "day",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(res.status, "answer");
+  assert.equal(res.ops.length, 0);
+  assert.equal(res.card?.title, "Tatke · Today");
+  assert.equal(res.card?.badge, "Summary");
+  assert.equal(res.card?.party, "Tatke");
+  // 600.25 cash sale + 250.10 UPI sale + 499.75 Udhari order = 1350.10.
+  // The linked 300 Cashbook row is excluded (reported as payment received).
+  assert.equal(res.card?.totalAmount, 1350.1);
+  assert.ok(
+    res.card?.lines.some(
+      (line) => line.label === "Cash sale" && line.amount === 600.25
+    )
+  );
+  assert.ok(
+    res.card?.lines.some(
+      (line) => line.label === "UPI sale" && line.amount === 250.1
+    )
+  );
+  assert.ok(
+    res.card?.lines.some(
+      (line) => line.detail === "Udhari order" && line.amount === 499.75
+    )
+  );
+  assert.ok(
+    res.card?.lines.some(
+      (line) =>
+        line.label === "Udhari payment received" && line.amount === 300
+    )
+  );
+  assert.ok(
+    !res.card?.lines.some(
+      (line) => line.label === "Cash sale" && line.amount === 300
+    )
+  );
+  assert.match(res.reply, /₹1,350\.1/);
+  assert.match(res.reply, /Udhari payments received ₹300/);
+
+  // Defense-in-depth: today_summary with a party must route to party_summary.
+  const defense = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "today_summary",
+      party: "Tatke",
+      dateOffsetDays: 0,
+      queryPeriod: "day",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(defense.status, "answer");
+  assert.equal(defense.card?.title, "Tatke · Today");
+  assert.equal(defense.card?.totalAmount, 1350.1);
+  assert.ok(!defense.reply.includes("5,000"));
+});
+
+test("party_summary: zero entries today returns ₹0 and mentions pending Udhari cleanly", () => {
+  const snapshot = makeSnapshot({
+    knownUdhariCustomers: ["Tatke"],
+    recentEntries: [makeIncomeEntry("other", "Anand Sweets", "cash", 5000, TODAY)],
+    udhariOrders: [makeUdhariOrder("uord-tatke-old", "Tatke", 2000, "2026-12-20")],
+  });
+  const res = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "party_summary",
+      party: "Tatke",
+      dateOffsetDays: 0,
+      queryPeriod: "day",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(res.status, "answer");
+  assert.equal(res.ops.length, 0);
+  assert.equal(res.card?.totalAmount, 0);
+  assert.match(res.reply, /No entries for Tatke on 26 Dec \(₹0\)\./);
+  assert.match(res.reply, /Current pending Udhari: ₹2,000\./);
+  assert.ok(!res.reply.includes("5,000"));
+  assert.ok(
+    res.card?.lines.some(
+      (line) => line.label === "Current pending Udhari" && line.amount === 2000
+    )
+  );
+});
+
+test("today_summary: uses todayOpeningCash for exact pouch closing and labels a 1-day net honestly", () => {
+  const entries: AssistantRecentEntry[] = [
+    makeIncomeEntry("cash-in-1", "Anand Sweets", "cash", 15787, TODAY),
+    {
+      date: TODAY,
+      entry: {
+        id: "cash-out-1",
+        type: "expense",
+        party: "समर्थ",
+        amount: 4000,
+        mode: "cash",
+        createdAt: `${TODAY}T10:00:00.000Z`,
+      },
+    },
+  ];
+
+  const withOpening = evaluateParsedIntent(
+    { intent: "query", queryType: "today_summary" },
+    makeCtx(makeSnapshot({ todayOpeningCash: 145131, recentEntries: entries }))
+  );
+  assert.equal(withOpening.status, "answer");
+  assert.equal(withOpening.card?.totalAmount, 156918);
+  assert.ok(
+    withOpening.card?.lines.some(
+      (line) => line.label === "Pouch closing cash" && line.amount === 156918
+    )
+  );
+  assert.match(withOpening.reply, /Pouch closing cash ₹1,56,918/);
+  assert.ok(
+    !withOpening.card?.lines.some((line) => line.label === "Today's cash net")
+  );
+
+  const withoutOpening = evaluateParsedIntent(
+    { intent: "query", queryType: "today_summary" },
+    makeCtx(makeSnapshot({ recentEntries: entries }))
+  );
+  assert.equal(withoutOpening.card?.totalAmount, 11787);
+  assert.ok(
+    withoutOpening.card?.lines.some(
+      (line) => line.label === "Today's cash net" && line.amount === 11787
+    )
+  );
+  assert.ok(
+    !withoutOpening.card?.lines.some(
+      (line) => line.label === "Pouch closing cash"
+    )
+  );
+  assert.ok(!withoutOpening.reply.includes("Pouch closing"));
+});
+
+test("product_sales aggregates Cashbook items + Udhari orders once and handles unknown products honestly", () => {
+  const snapshot = makeSnapshot({
+    recentEntries: [
+      {
+        date: TODAY,
+        entry: {
+          id: "sale-multi",
+          type: "income",
+          party: "Anand Sweets",
+          amount: 350,
+          mode: "cash",
+          items: [
+            {
+              productId: "ukdiche-modak",
+              productName: "Ukdiche Modak",
+              quantity: 10,
+              unit: "pc",
+              unitRate: 25,
+              amount: 250,
+            },
+            {
+              productId: "puranpoli",
+              productName: "Puranpoli",
+              quantity: 2,
+              unit: "pkt",
+              unitRate: 50,
+              amount: 100,
+            },
+          ],
+          createdAt: `${TODAY}T09:00:00.000Z`,
+        },
+      },
+      // Udhari payment row with items must be excluded from product sales.
+      {
+        date: TODAY,
+        entry: {
+          id: "sale-upay-linked",
+          type: "income",
+          party: "Anand Sweets",
+          amount: 125,
+          mode: "cash",
+          udhariPaymentId: "upay-linked",
+          items: [
+            {
+              productId: "ukdiche-modak",
+              productName: "Ukdiche Modak",
+              quantity: 5,
+              unit: "pc",
+              unitRate: 25,
+              amount: 125,
+            },
+          ],
+          createdAt: `${TODAY}T10:00:00.000Z`,
+        },
+      },
+    ],
+    udhariOrders: [
+      {
+        id: "uord-modak",
+        date: TODAY,
+        customer: "Anand Sweets",
+        productId: "ukdiche-modak",
+        productName: "Ukdiche Modak",
+        quantity: 6,
+        unit: "pc",
+        unitRate: 25,
+        amount: 150,
+        createdAt: `${TODAY}T11:00:00.000Z`,
+      },
+      makeUdhariOrder("uord-puran", "Anand Sweets", 200, TODAY),
+    ],
+  });
+
+  const modak = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "product_sales",
+      queryProduct: "Ukdiche Modak",
+      dateOffsetDays: 0,
+      queryPeriod: "day",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(modak.status, "answer");
+  assert.equal(modak.ops.length, 0);
+  assert.equal(modak.card?.totalAmount, 400);
+  assert.equal(modak.card?.lines[0]?.label, "Ukdiche Modak");
+  assert.equal(modak.card?.lines[0]?.detail, "16 pcs");
+  assert.match(modak.reply, /16 pcs/);
+  assert.match(modak.reply, /₹400/);
+
+  const all = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "product_sales",
+      dateOffsetDays: 0,
+      queryPeriod: "day",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(all.card?.totalAmount, 700);
+  assert.ok(
+    all.card?.lines.some(
+      (line) => line.label === "Ukdiche Modak" && line.amount === 400
+    )
+  );
+  assert.ok(
+    all.card?.lines.some(
+      (line) => line.label === "Puranpoli" && line.amount === 300
+    )
+  );
+
+  const unknown = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "product_sales",
+      queryProduct: "Ghavne",
+      dateOffsetDays: 0,
+      queryPeriod: "day",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(unknown.status, "answer");
+  assert.equal(unknown.ops.length, 0);
+  assert.equal(unknown.card?.totalAmount, 0);
+  assert.match(unknown.reply, /"Ghavne" is not in your product catalog/);
+
+  const unknownOrder = evaluateParsedIntent(
+    {
+      intent: "udhari_order",
+      dateOffsetDays: 0,
+      party: "Anand Sweets",
+      items: [{ product: "Ghavne", quantity: 10, unit: "pc" }],
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(unknownOrder.status, "needs_confirmation");
+  assert.equal(unknownOrder.ops.length, 0);
+  assert.equal(unknownOrder.card?.title, "Unknown product");
+  assert.match(unknownOrder.card?.warning ?? "", /Unknown product: Ghavne/);
+  assert.equal(unknownOrder.pendingDraft?.items?.[0]?.product, "Ghavne");
+});
+
+test("expense_summary filters by vendor and month period with paise-safe grouping", () => {
+  const makeExpense = (
+    id: string,
+    party: string,
+    amount: number,
+    date: string
+  ): AssistantRecentEntry => ({
+    date,
+    entry: {
+      id,
+      type: "expense",
+      party,
+      amount,
+      mode: "cash",
+      createdAt: `${date}T09:00:00.000Z`,
+    },
+  });
+  const snapshot = makeSnapshot({
+    recentEntries: [
+      makeExpense("gas-1", "Gas", 1200, "2026-12-05"),
+      makeExpense("gas-2", "Gas", 450.5, TODAY),
+      makeExpense("samartha-1", "समर्थ", 500, "2026-12-10"),
+      // Previous month must be excluded from the month-to-date window.
+      makeExpense("gas-prev-month", "Gas", 999, "2026-11-28"),
+    ],
+  });
+
+  const gas = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "expense_summary",
+      party: "Gas",
+      dateOffsetDays: 0,
+      queryPeriod: "month",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(gas.status, "answer");
+  assert.equal(gas.ops.length, 0);
+  assert.equal(gas.card?.totalAmount, 1650.5);
+  assert.equal(gas.card?.totalTone, "expense");
+  assert.equal(gas.card?.title, "Gas · This month");
+  assert.equal(gas.card?.lines.length, 1);
+  assert.equal(gas.card?.lines[0]?.label, "Gas");
+  assert.equal(gas.card?.lines[0]?.amount, 1650.5);
+  assert.match(gas.reply, /₹1,650\.5/);
+
+  const all = evaluateParsedIntent(
+    {
+      intent: "query",
+      queryType: "expense_summary",
+      dateOffsetDays: 0,
+      queryPeriod: "month",
+    },
+    makeCtx(snapshot)
+  );
+  assert.equal(all.card?.totalAmount, 2150.5);
+  assert.equal(all.card?.lines[0]?.label, "Gas");
+  assert.equal(all.card?.lines[0]?.amount, 1650.5);
+  assert.ok(
+    all.card?.lines.some(
+      (line) => line.label === "समर्थ" && line.amount === 500
+    )
+  );
+});
+
+test("normalizeParsedIntent preserves new query fields and prompt enforces product honesty", () => {
+  const parsed = normalizeParsedIntent({
+    intent: "query",
+    queryType: "product_sales",
+    queryPeriod: "month",
+    queryProduct: " Ukdiche Modak ",
+  });
+  assert.equal(parsed?.queryType, "product_sales");
+  assert.equal(parsed?.queryPeriod, "month");
+  assert.equal(parsed?.queryProduct, "Ukdiche Modak");
+
+  const badPeriod = normalizeParsedIntent({
+    intent: "query",
+    queryType: "party_summary",
+    queryPeriod: "year",
+  });
+  assert.equal(badPeriod?.queryType, "party_summary");
+  assert.equal(badPeriod?.queryPeriod, undefined);
+
+  const prompt = buildAssistantSystemPrompt(makeSnapshot(), TODAY, "android");
+  assert.match(prompt, /NEVER substitute an unknown product name/);
+  assert.match(prompt, /Ghavne/);
+  assert.match(prompt, /party_summary/);
+  assert.match(prompt, /product_sales/);
+  assert.match(prompt, /expense_summary/);
+  assert.match(prompt, /Ajj tatke che kiti zalet\?/);
+});

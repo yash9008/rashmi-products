@@ -77,6 +77,8 @@ export interface AssistantStoreSnapshot {
   udhariOrders?: UdhariOrder[];
   udhariPayments?: UdhariPayment[];
   reconciliations?: AssistantReconciliationSnapshot[];
+  /** Opening cash carried into today from prior days (computed on the client). */
+  todayOpeningCash?: number;
   cashBoxMode?: CashBoxMode;
   memories?: AssistantMemory[];
 }
@@ -163,7 +165,15 @@ export interface ParsedIntent {
   expenseParts?: ParsedExpensePart[];
   note?: string;
   patch?: ParsedPatch;
-  queryType?: "udhari_balance" | "today_summary" | "party_rates";
+  queryType?:
+    | "udhari_balance"
+    | "today_summary"
+    | "party_rates"
+    | "party_summary"
+    | "product_sales"
+    | "expense_summary";
+  queryPeriod?: "day" | "week" | "month";
+  queryProduct?: string;
   memoryNote?: string;
   clarifyQuestion?: string;
   /** Conversational reply for the Android `chat` intent. */
