@@ -10,6 +10,7 @@ import {
   listAssistantMemories,
   saveAssistantMemory,
 } from "@/lib/server/assistant-memories";
+import { runAndroidAssistantAgent } from "@/lib/assistant/agent";
 import {
   normalizeParsedIntent,
   parseAssistantMessage,
@@ -366,6 +367,26 @@ export async function POST(request: Request) {
   };
 
   const client: AssistantClientMode = body.client === "android" ? "android" : "web";
+
+  if (client === "android") {
+    const response = await runAndroidAssistantAgent({
+      message,
+      today,
+      snapshot: snapshotWithMemories,
+      recentMessages,
+      ...(operatorProfileId ? { operatorProfileId } : {}),
+      ...(operatorName ? { operatorName } : {}),
+      demoMode,
+      ...(demoMode
+        ? {}
+        : {
+            persistMemory: (note: string) =>
+              saveAssistantMemory(note, { demoMode: false }),
+          }),
+    });
+    return Response.json(response, { status: 200, headers: NO_STORE_HEADERS });
+  }
+
   const systemPrompt = buildAssistantSystemPrompt(snapshotWithMemories, today, client);
   const parsedOutcome = await parseAssistantMessage({
     message,
