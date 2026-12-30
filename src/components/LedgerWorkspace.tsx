@@ -46,6 +46,7 @@ import { computeChangeFromReceived } from "@/lib/change-given";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import { formatINR, getDefaultEntryLabel } from "@/lib/format";
 import { groupLedgerEntries, normalizeLedgerPartyAndMode } from "@/lib/ledger-groups";
+import { groupEntriesByPerson } from "@/lib/person-groups";
 import {
   CHANNEL_LABELS,
   isSyntheticWalkInParty,
@@ -2514,6 +2515,9 @@ export function LedgerWorkspace({
   const [mobileScope, setMobileScope] = React.useState<
     "all" | "income" | "expense"
   >("all");
+  const [mobileGroupMode, setMobileGroupMode] = React.useState<
+    "person" | "flat"
+  >("person");
   const [mobileExpandedId, setMobileExpandedId] = React.useState<string | null>(
     null
   );
@@ -2679,6 +2683,22 @@ export function LedgerWorkspace({
           : filteredEntries,
     [mobileScope, filteredEntries, incomeEntries, expenseEntries]
   );
+
+  // Phone `<sm` income/expense tabs default to person-grouped cards; `All`
+  // stays a flat chronological feed and an active person scope stays flat so
+  // the single person's header is never duplicated.
+  const mobilePersonGroups = React.useMemo(() => {
+    if (mobileScope !== "income" && mobileScope !== "expense") return [];
+    return groupEntriesByPerson(mobileFeedEntries, profiles, mobileScope);
+  }, [mobileFeedEntries, mobileScope, profiles]);
+
+  const canGroupMobileFeed =
+    !isSmUp &&
+    !personFilter &&
+    (mobileScope === "income" || mobileScope === "expense") &&
+    mobileFeedEntries.length > 0;
+  const showGroupedMobileFeed =
+    canGroupMobileFeed && mobileGroupMode === "person";
 
   const isFiltered =
     (!fixedMode && modeFilter !== "all") ||
@@ -4720,11 +4740,100 @@ export function LedgerWorkspace({
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-border">
-                {mobileFeedEntries.map((entry) =>
-                  renderMobileActivityRow(entry)
+              <>
+                {canGroupMobileFeed && (
+                  <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm/70 px-4 py-2">
+                    <span className="text-[11px] text-muted-foreground">
+                      {showGroupedMobileFeed ? "Grouped by person" : "Chronological"}
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Activity grouping"
+                      className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-background"
+                    >
+                      {(
+                        [
+                          { id: "person", label: "By person" },
+                          { id: "flat", label: "Flat" },
+                        ] as const
+                      ).map((option) => {
+                        const active = mobileGroupMode === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setMobileGroupMode(option.id)}
+                            className={cn(
+                              "min-h-8 rounded-md px-2.5 text-[12px] transition-colors motion-reduce:transition-none",
+                              active
+                                ? "bg-card font-medium text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                                : "font-normal text-muted-foreground"
+                            )}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
-              </ul>
+
+                {showGroupedMobileFeed ? (
+                  <div className="flex flex-col gap-2.5 p-3">
+                    {mobilePersonGroups.map((group) => (
+                      <div
+                        key={group.key}
+                        className="overflow-hidden rounded-2xl border border-border bg-card"
+                      >
+                        <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3.5 py-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "inline-flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] leading-none font-semibold",
+                                group.profileId
+                                  ? "bg-primary-soft text-foreground"
+                                  : "bg-muted text-muted-foreground"
+                              )}
+                            >
+                              {group.initial}
+                            </span>
+                            <span className="truncate text-[13px] font-medium text-foreground">
+                              {group.label}
+                            </span>
+                            <span className="num-tabular shrink-0 text-[11px] text-muted-foreground">
+                              · {group.count}
+                            </span>
+                          </div>
+                          <CurrencyAmount
+                            value={group.totalAmount}
+                            signed={mobileScope === "income"}
+                            forceMinus={mobileScope === "expense"}
+                            className={cn(
+                              "shrink-0 text-[13px] font-semibold",
+                              mobileScope === "income"
+                                ? "text-income"
+                                : "text-expense"
+                            )}
+                          />
+                        </div>
+                        <ul className="divide-y divide-border">
+                          {group.entries.map((entry) =>
+                            renderMobileActivityRow(entry)
+                          )}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {mobileFeedEntries.map((entry) =>
+                      renderMobileActivityRow(entry)
+                    )}
+                  </ul>
+                )}
+              </>
             )}
 
             {/* Desktop 50/50 Rojmel Split (>=1024px) */}
