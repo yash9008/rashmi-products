@@ -215,12 +215,13 @@ function ModeNetLines({
   );
 }
 
-const mobileFooterLinkClass =
-  "inline-flex min-h-[40px] items-center gap-1 rounded-md px-1.5 font-medium whitespace-nowrap text-primary transition-colors hover:underline hover:underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15";
+const mobileActionButtonClass =
+  "inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded-xl border border-border bg-surface-warm/60 px-3 text-[13px] font-medium whitespace-nowrap text-foreground transition-colors hover:bg-muted active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 motion-reduce:transition-none motion-reduce:active:scale-100";
 
 /**
- * Tonal today-delta pill for the phone Slice-style hero: `↑ +₹X today`,
- * `↓ −₹X today`, or `Balanced today` when the cash box moved by zero.
+ * Tonal cash-box delta pill for the phone Slice-style hero:
+ * `↑ Box cash +₹X today` / `↓ Box cash −₹X today` (omitting `today` on a past
+ * day), or `Box unchanged today` when the physical cash box did not move.
  */
 function MobileTodayDeltaPill({
   value,
@@ -232,7 +233,7 @@ function MobileTodayDeltaPill({
   if (value === 0) {
     return (
       <span className="mt-2.5 inline-flex min-h-[28px] items-center rounded-full border border-border bg-muted px-2.5 py-1 text-[12px] leading-none font-medium text-muted-foreground">
-        Balanced{isViewingToday ? " today" : ""}
+        Box unchanged{isViewingToday ? " today" : ""}
       </span>
     );
   }
@@ -252,6 +253,7 @@ function MobileTodayDeltaPill({
         <ArrowDownRight className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
       )}
       <span className="num-tabular inline-flex items-baseline gap-1">
+        <span className="font-medium">Box cash</span>
         <CurrencyAmount value={value} signed />
         {isViewingToday && <span className="font-medium">today</span>}
       </span>
@@ -477,6 +479,12 @@ export function CashMetricStrip({
   const pouchVerifyClass = pouchVerifyDue
     ? metricPendingPouchClass
     : metricLinkClass;
+  const mobileVerifyButtonClass = pouchVerifyDue
+    ? cn(
+        mobileActionButtonClass,
+        "border-udhari/30 bg-udhari-soft/60 text-udhari hover:bg-udhari-soft"
+      )
+    : mobileActionButtonClass;
 
   const headingLabel = isViewingToday
     ? `Today · ${formatShortDate(summary.date)}`
@@ -586,10 +594,11 @@ export function CashMetricStrip({
       </div>
 
       {/* Phone (<sm) Slice-style home: centered Closing Cash hero with a
-          tonal today-delta pill and quiet reconciliation links, above two
-          calm side-by-side Income / Expenses stat cards. */}
+          tonal cash-box delta pill + cash-in/out proof, a tidy Opening edit
+          row and 44px Verify/Deposit buttons, above two calm side-by-side
+          Income / Expenses stat cards and a compact Day Business Net strip. */}
       <div className="mt-3 flex flex-col gap-3 sm:hidden">
-        <div className="rounded-2xl border border-border bg-card px-4 pt-3.5 pb-1 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        <div className="rounded-2xl border border-border bg-card px-4 pt-3.5 pb-3 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex flex-col items-center text-center">
             <span className="text-[11px] leading-none font-semibold tracking-[0.08em] text-muted-foreground uppercase">
               Closing cash in box
@@ -606,22 +615,28 @@ export function CashMetricStrip({
               value={summary.cashDayNet}
               isViewingToday={isViewingToday}
             />
-            {summary.hasCashShortfall && (
-              <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1 gap-y-0 text-xs">
-                <span className="font-medium whitespace-nowrap text-expense">
-                  Drawer shortfall
+            {(summary.cashIncome > 0 ||
+              summary.cashExpenses > 0 ||
+              summary.upiChangeReimbursed > 0) && (
+              <p className="num-tabular mt-1.5 text-[11px] leading-tight text-muted-foreground">
+                Cash in{" "}
+                <span className="font-medium text-foreground">
+                  {formatINR(summary.cashIncome)}
                 </span>
-                <span aria-hidden="true" className="text-muted-foreground/60">
-                  ·
+                {summary.upiChangeReimbursed > 0 && (
+                  <>
+                    {" "}
+                    <span aria-hidden="true">+</span> Change{" "}
+                    <span className="font-medium text-foreground">
+                      {formatINR(summary.upiChangeReimbursed)}
+                    </span>
+                  </>
+                )}{" "}
+                <span aria-hidden="true">−</span> Cash out{" "}
+                <span className="font-medium text-foreground">
+                  {formatINR(summary.cashExpenses)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onOpenReconcile("added")}
-                  className={mobileFooterLinkClass}
-                >
-                  Add float
-                </button>
-              </div>
+              </p>
             )}
             {pouchCheckpoint && (
               <div className="mt-2.5 w-full">
@@ -634,36 +649,74 @@ export function CashMetricStrip({
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-1 border-t border-border/70 pt-1 text-[13px]">
-            <button
-              type="button"
-              onClick={() => onOpenReconcile("opening")}
-              className={cn(mobileFooterLinkClass, "num-tabular")}
-            >
-              <span className="inline-flex items-baseline gap-1">
-                <span>Opening</span>
-                <CurrencyAmount value={summary.openingCash} />
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenReconcile("count")}
-              className={mobileFooterLinkClass}
-            >
-              Verify pouch
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenReconcile("deposited")}
-              className={mobileFooterLinkClass}
-            >
-              Deposit →
-            </button>
-          </div>
-          <p className="num-tabular pb-2 text-center text-[11px] leading-tight text-muted-foreground">
-            {openingOrigin}
-            {adjustmentSummary ? ` · ${adjustmentSummary}` : ""}
-          </p>
+          {summary.hasCashShortfall ? (
+            <div className="mt-3 border-t border-border/70 pt-2.5">
+              <p className="text-center text-[12px] leading-tight font-medium text-expense">
+                Drawer shortfall
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenReconcile("opening")}
+                  className={mobileActionButtonClass}
+                >
+                  Set opening
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenReconcile("added")}
+                  className={mobileActionButtonClass}
+                >
+                  Add float
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-3 border-t border-border/70 pt-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[13px] leading-tight font-medium text-foreground">
+                    Opening
+                  </p>
+                  <p className="num-tabular mt-0.5 truncate text-[11px] leading-tight text-muted-foreground">
+                    {openingOrigin}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenReconcile("opening")}
+                  aria-label={`Edit opening cash ${formatINR(summary.openingCash)} (${openingOrigin})`}
+                  className="num-tabular inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface-warm/60 px-2.5 py-1 text-[13px] font-medium text-foreground transition-colors hover:bg-muted active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 motion-reduce:transition-none motion-reduce:active:scale-100"
+                >
+                  <CurrencyAmount value={summary.openingCash} className="font-semibold" />
+                  <span className="rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground">
+                    Edit
+                  </span>
+                </button>
+              </div>
+              {adjustmentSummary && (
+                <p className="num-tabular mt-1.5 text-[11px] leading-tight text-muted-foreground">
+                  {adjustmentSummary}
+                </p>
+              )}
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenReconcile("count")}
+                  className={mobileVerifyButtonClass}
+                >
+                  {pouchVerifyLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenReconcile("deposited")}
+                  className={mobileActionButtonClass}
+                >
+                  Deposit →
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -684,6 +737,31 @@ export function CashMetricStrip({
             cash={summary.cashExpenses}
             upi={summary.upiExpenses}
             emptyLabel="No expenses yet"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(22,22,20,0.03)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+          <div className="min-w-0">
+            <p className="text-[12px] leading-tight font-medium text-foreground">
+              {isViewingToday ? "Today’s Business Net" : "Day Business Net"}
+            </p>
+            <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
+              {hasCashActivity && hasUpiActivity
+                ? "Cash + UPI combined"
+                : dayNetSubline}
+            </p>
+          </div>
+          <CurrencyAmount
+            value={summary.dayNet}
+            signed
+            className={cn(
+              "shrink-0 text-[18px] leading-none font-semibold tracking-[-0.02em]",
+              summary.dayNet > 0
+                ? "text-income"
+                : summary.dayNet < 0
+                  ? "text-expense"
+                  : "text-muted-foreground"
+            )}
           />
         </div>
       </div>
