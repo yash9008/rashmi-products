@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarDays, Check, Plus, RotateCcw } from "lucide-react";
+import { CalendarDays, Check, Plus, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
@@ -90,6 +90,17 @@ function formatKgDisplay(qty: number): string {
   return `${kg} kg`;
 }
 
+function formatQueuedItemSummary(payload: UdhariOrderPayload): string {
+  const qtyLabel = formatOrderQtyLabel(payload);
+  const ratePart =
+    payload.unitRate > 0 ? ` × ${formatINR(payload.unitRate)}` : "";
+  const deliveryPart =
+    payload.deliveryCharge && payload.deliveryCharge > 0
+      ? ` + ${formatINR(payload.deliveryCharge)} delivery`
+      : "";
+  return `${payload.productName} · ${qtyLabel}${ratePart}${deliveryPart} = ${formatINR(payload.amount)}`;
+}
+
 interface UdhariOrderSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -108,6 +119,8 @@ interface UdhariOrderSheetProps {
   allDays?: Record<string, DayRecord>;
   allUdhariOrders: UdhariOrder[];
   onAddOrder: (payload: UdhariOrderPayload) => void;
+  /** Batch add-mode save. Falls back to calling `onAddOrder` per payload. */
+  onAddOrders?: (payloads: UdhariOrderPayload[]) => void;
   onOrderSaved?: (customer: string) => void;
   /** When set the sheet edits this order instead of adding a new one. The page
    *  remounts the sheet by key, so fields initialise once from the order. */
@@ -133,6 +146,7 @@ export function UdhariOrderSheet({
   allDays,
   allUdhariOrders,
   onAddOrder,
+  onAddOrders,
   onOrderSaved,
   editOrder = null,
   onUpdateOrder,
@@ -225,6 +239,7 @@ export function UdhariOrderSheet({
     initialDelivery !== undefined ? String(initialDelivery) : ""
   );
   const [note, setNote] = React.useState(editOrder?.note ?? "");
+  const [queuedItems, setQueuedItems] = React.useState<UdhariOrderPayload[]>([]);
 
   const customerRef = React.useRef<HTMLInputElement>(null);
   const qtyRef = React.useRef<HTMLInputElement>(null);
@@ -509,28 +524,28 @@ export function UdhariOrderSheet({
       ? Math.round(qtyNumber * 1000) / 1000
       : 0;
 
-  const commitOrder = (keepOpenForAnother: boolean) => {
+  const resolveCurrentPayload = ():
+    | { ok: true; payload: UdhariOrderPayload }
+    | { ok: false; error: string; focus?: "customer" | "custom" | "qty" } => {
     const customerName = customer.trim();
     if (!customerName) {
-      toast.error("Enter a customer name");
-      customerRef.current?.focus();
-      return;
+      return { ok: false, error: "Enter a customer name", focus: "customer" };
     }
 
     const productName = selectedProduct
       ? selectedProduct.name
       : customProductName.trim();
     if (!productName) {
-      toast.error("Select or enter a product name");
-      customInputRef.current?.focus();
-      return;
+      return {
+        ok: false,
+        error: "Select or enter a product name",
+        focus: "custom",
+      };
     }
 
     const q = Number(qtyRaw.replace(/,/g, "").trim());
     if (!Number.isFinite(q) || q <= 0) {
-      toast.error("Enter a valid quantity");
-      qtyRef.current?.focus();
-      return;
+      return { ok: false, error: "Enter a valid quantity", focus: "qty" };
     }
 
     const r = Number(rateRaw.replace(/,/g, "").trim());
@@ -546,8 +561,7 @@ export function UdhariOrderSheet({
           : NaN;
 
     if (!Number.isFinite(resolvedAmount) || resolvedAmount <= 0) {
-      toast.error("Enter a unit rate or total amount");
-      return;
+      return { ok: false, error: "Enter a unit rate or total amount" };
     }
 
     const resolvedRate =
@@ -558,30 +572,128 @@ export function UdhariOrderSheet({
             Math.round(((resolvedAmount - (delivery ?? 0)) / q) * 100) / 100
           );
 
-    const payload: UdhariOrderPayload = {
-      date: orderDate || defaultDate,
-      customer: customerName,
-      productId: selectedProduct?.id,
-      productName,
-      quantity: q,
-      unit: effectiveUnit,
-      piecesPerPacket:
-        effectiveUnit === "pkt"
-          ? selectedProduct?.piecesPerPacket ?? 2
-          : undefined,
-      unitRate: resolvedRate,
-      ...(delivery !== undefined ? { deliveryCharge: delivery } : {}),
-      amount: resolvedAmount,
-      note: note.trim() || undefined,
-      ...(channelOverride ? { channel: effectiveChannel } : {}),
+    return {
+      ok: true,
+      payload: {
+        date: orderDate || defaultDate,
+        customer: customerName,
+        productId: selectedProduct?.id,
+        productName,
+        quantity: q,
+        unit: effectiveUnit,
+        piecesPerPacket:
+          effectiveUnit === "pkt"
+            ? selectedProduct?.piecesPerPacket ?? 2
+            : undefined,
+        unitRate: resolvedRate,
+        ...(delivery !== undefined ? { deliveryCharge: delivery } : {}),
+        amount: resolvedAmount,
+        note: note.trim() || undefined,
+        ...(channelOverride ? { channel: effectiveChannel } : {}),
+      },
     };
+  };
+
+  const focusValidationTarget = (target?: "customer" | "custom" | "qty") => {
+    if (target === "customer") customerRef.current?.focus();
+    else if (target === "custom") customInputRef.current?.focus();
+    else if (target === "qty") qtyRef.current?.focus();
+  };
+
+  const resetItemFields = (targetCustomer: string) => {
+    const nextProduct = products[0] ?? null;
+    setProductId(nextProduct?.id ?? "custom");
+    setUnit(nextProduct?.defaultUnit ?? "pkt");
+    setCustomProductName("");
+    setQtyRaw("");
+    setAmountRaw("");
+    setDeliveryRaw("");
+    setDeliveryOpen(false);
+    setNote("");
+    setRateManual(false);
+    if (nextProduct) {
+      const remembered = resolveUnitRate(
+        targetCustomer,
+        nextProduct,
+        nextProduct.defaultUnit
+      );
+      setRateRaw(
+        remembered !== null && remembered > 0 ? String(remembered) : ""
+      );
+    } else {
+      setRateRaw("");
+    }
+  };
+
+  const applySheetIdentity = (
+    payload: UdhariOrderPayload,
+    customerName: string
+  ): UdhariOrderPayload => ({
+    date: orderDate || defaultDate,
+    customer: customerName,
+    ...(payload.productId ? { productId: payload.productId } : {}),
+    productName: payload.productName,
+    quantity: payload.quantity,
+    unit: payload.unit,
+    ...(payload.piecesPerPacket !== undefined
+      ? { piecesPerPacket: payload.piecesPerPacket }
+      : {}),
+    unitRate: payload.unitRate,
+    ...(payload.deliveryCharge !== undefined
+      ? { deliveryCharge: payload.deliveryCharge }
+      : {}),
+    amount: payload.amount,
+    ...(payload.note ? { note: payload.note } : {}),
+    ...(channelOverride ? { channel: effectiveChannel } : {}),
+  });
+
+  const handleQueueItem = () => {
+    const customerName = customer.trim();
+    if (!customerName) {
+      toast.error("Enter a customer name");
+      customerRef.current?.focus();
+      return;
+    }
+    const resolution = resolveCurrentPayload();
+    if (!resolution.ok) {
+      toast.error(resolution.error);
+      focusValidationTarget(resolution.focus);
+      return;
+    }
+    setQueuedItems((prev) => [...prev, resolution.payload]);
+    // Keep Customer, Date, and Channel intact; clear only item fields.
+    resetItemFields(customerName);
+  };
+
+  const handleRemoveQueuedItem = (index: number) => {
+    setQueuedItems((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const commitOrder = (keepOpenForAnother: boolean) => {
+    const customerName = customer.trim();
+    if (!customerName) {
+      toast.error("Enter a customer name");
+      customerRef.current?.focus();
+      return;
+    }
+
+    const resolution = resolveCurrentPayload();
+    const resolvedCurrent = resolution.ok ? resolution.payload : null;
 
     if (editOrder) {
+      if (!resolvedCurrent) {
+        if (!resolution.ok) {
+          toast.error(resolution.error);
+          focusValidationTarget(resolution.focus);
+        }
+        return;
+      }
+      const payload = resolvedCurrent;
       // Payments already allocated (oldest-first) cannot outlive their credit.
       const allocated = Math.round(allocatedAmount * 100) / 100;
-      if (!canEditOrderToAmount(allocated, resolvedAmount)) {
+      if (!canEditOrderToAmount(allocated, payload.amount)) {
         toast.error(
-          `Amount ${formatINR(resolvedAmount)} is below ${formatINR(allocated)} already paid on this order`
+          `Amount ${formatINR(payload.amount)} is below ${formatINR(allocated)} already paid on this order`
         );
         return;
       }
@@ -593,26 +705,58 @@ export function UdhariOrderSheet({
       return;
     }
 
-    onAddOrder(payload);
+    // Add mode: queued items plus the current item when it is valid. An
+    // empty/incomplete composer is ignored when a queue already exists.
+    const payloads = queuedItems.map((queued) =>
+      applySheetIdentity(queued, customerName)
+    );
+    if (resolvedCurrent) {
+      payloads.push(applySheetIdentity(resolvedCurrent, customerName));
+    } else if (payloads.length === 0) {
+      if (!resolution.ok) {
+        toast.error(resolution.error);
+        focusValidationTarget(resolution.focus);
+      }
+      return;
+    }
 
+    if (onAddOrders) {
+      onAddOrders(payloads);
+    } else {
+      for (const payload of payloads) onAddOrder(payload);
+    }
     onOrderSaved?.(customerName);
 
     if (keepOpenForAnother) {
-      setQtyRaw("");
-      setAmountRaw("");
-      setDeliveryRaw("");
-      setDeliveryOpen(false);
-      setNote("");
-      setCustomProductName("");
-      setRateManual(false);
-      if (selectedProduct) {
-        applyRememberedRate(customerName, selectedProduct, effectiveUnit, "");
-      }
+      setQueuedItems([]);
+      resetItemFields(customerName);
       qtyRef.current?.focus();
     } else {
+      setQueuedItems([]);
       onOpenChange(false);
     }
   };
+
+  const currentResolution = resolveCurrentPayload();
+  const liveCurrentPayload = currentResolution.ok
+    ? currentResolution.payload
+    : null;
+  const pendingCount = queuedItems.length + (liveCurrentPayload ? 1 : 0);
+  const combinedTotal =
+    Math.round(
+      [...queuedItems, ...(liveCurrentPayload ? [liveCurrentPayload] : [])].reduce(
+        (sum, item) => sum + item.amount,
+        0
+      ) * 100
+    ) / 100;
+  const ctaLabel = isEditMode
+    ? `Save Changes${liveOrderTotal > 0 ? ` ${formatINR(liveOrderTotal)}` : ""}`
+    : queuedItems.length === 0
+      ? `Save Order${liveOrderTotal > 0 ? ` ${formatINR(liveOrderTotal)}` : ""}`
+      : pendingCount >= 2
+        ? `Save ${pendingCount} items · ${formatINR(combinedTotal)}`
+        : `Save Order${combinedTotal > 0 ? ` ${formatINR(combinedTotal)}` : ""}`;
+  const footerTotal = queuedItems.length > 0 ? combinedTotal : liveOrderTotal;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -835,6 +979,40 @@ export function UdhariOrderSheet({
               </button>
             )}
           </div>
+
+          {/* Queued items for this customer & date (add mode only) */}
+          {!isEditMode && queuedItems.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground">
+                  Queued items ({queuedItems.length})
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  Same customer &amp; date
+                </span>
+              </div>
+              <ul className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border bg-surface-warm/50">
+                {queuedItems.map((queued, index) => (
+                  <li
+                    key={`${queued.productName}-${index}`}
+                    className="flex items-center justify-between gap-2 px-3 py-1.5"
+                  >
+                    <span className="num-tabular min-w-0 flex-1 truncate text-[12px] leading-5 text-body-ink">
+                      {formatQueuedItemSummary(queued)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveQueuedItem(index)}
+                      aria-label={`Remove ${queued.productName}`}
+                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-expense-soft hover:text-expense active:scale-[0.97] motion-reduce:transition-none sm:size-7"
+                    >
+                      <X className="size-4" strokeWidth={1.6} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Product Picker */}
           <div className="space-y-2">
@@ -1146,6 +1324,20 @@ export function UdhariOrderSheet({
               className="h-11 bg-card text-base sm:h-9 sm:text-xs"
             />
           </div>
+
+          {!isEditMode && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleQueueItem}
+              className="h-11 min-h-[44px] w-full border-border bg-card text-[13px] font-medium text-body-ink hover:border-primary hover:bg-surface-warm hover:text-primary sm:h-9 sm:min-h-0 sm:text-xs"
+            >
+              <Plus data-icon="inline-start" strokeWidth={1.6} />
+              <span>Add another item</span>
+            </Button>
+          )}
+
           {/* Live Order Summary Preview — calm borderless surface */}
           <div className="hidden items-center justify-between rounded-lg border border-border bg-surface-warm px-3.5 py-3 text-xs sm:flex">
             <div className="flex flex-col gap-0.5">
@@ -1173,15 +1365,17 @@ export function UdhariOrderSheet({
             <div className="min-w-0">
               <span className="metric-label block">Order total</span>
               <span className="num-tabular mt-0.5 block text-[11px] leading-4 text-muted-foreground">
-                {liveDeliveryCharge > 0
-                  ? `Includes ${formatINR(liveDeliveryCharge)} delivery`
-                  : customer.trim()
-                    ? `${isEditMode ? "Editing" : "Adding to"} ${customer.trim()}'s Khata`
-                    : "Enter customer above"}
+                {queuedItems.length > 0
+                  ? `${queuedItems.length} queued${liveCurrentPayload ? " + current item" : ""}`
+                  : liveDeliveryCharge > 0
+                    ? `Includes ${formatINR(liveDeliveryCharge)} delivery`
+                    : customer.trim()
+                      ? `${isEditMode ? "Editing" : "Adding to"} ${customer.trim()}'s Khata`
+                      : "Enter customer above"}
               </span>
             </div>
             <CurrencyAmount
-              value={liveOrderTotal}
+              value={footerTotal}
               variant="hero"
               className="shrink-0 text-[24px] leading-none font-semibold tracking-[-0.02em] text-udhari"
             />
@@ -1208,10 +1402,7 @@ export function UdhariOrderSheet({
               className="h-12 min-h-[48px] flex-[1.4] px-3 text-[13px] font-semibold sm:h-9 sm:min-h-0 sm:flex-none sm:px-4 sm:text-xs"
             >
               <Check data-icon="inline-start" />
-              <span className="truncate">
-                {isEditMode ? "Save Changes" : "Save Order"}
-                {liveOrderTotal > 0 ? ` ${formatINR(liveOrderTotal)}` : ""}
-              </span>
+              <span className="truncate">{ctaLabel}</span>
             </Button>
           </div>
         </SheetFooter>

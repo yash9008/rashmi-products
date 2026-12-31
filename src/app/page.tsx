@@ -2315,6 +2315,130 @@ export default function DailyCashTallyPage() {
     });
   };
 
+  const handleAddUdhariOrders = (payloads: UdhariOrderPayload[]) => {
+    if (payloads.length === 0) return;
+    const current = storeRef.current;
+    const baseTs = Date.now();
+    const newOrders: UdhariOrder[] = payloads.map((payload, idx) => {
+      const normalizedDelivery = normalizeDeliveryCharge(payload.deliveryCharge);
+      return {
+        id: `uord-${baseTs + idx}-${Math.random().toString(36).slice(2, 7)}`,
+        date: payload.date || selectedDate,
+        customer: payload.customer.trim(),
+        ...(payload.productId ? { productId: payload.productId } : {}),
+        productName: payload.productName.trim(),
+        quantity: payload.quantity,
+        unit: payload.unit,
+        ...(payload.unit === "pkt" && payload.piecesPerPacket
+          ? { piecesPerPacket: payload.piecesPerPacket }
+          : {}),
+        unitRate: payload.unitRate,
+        ...(normalizedDelivery !== undefined
+          ? { deliveryCharge: normalizedDelivery }
+          : {}),
+        amount: payload.amount,
+        ...(payload.note ? { note: payload.note } : {}),
+        createdAt: new Date(baseTs + idx).toISOString(),
+      };
+    });
+
+    let nextCustomers = current.knownUdhariCustomers;
+    let nextChannels = current.partyChannels;
+    for (let i = 0; i < newOrders.length; i += 1) {
+      const order = newOrders[i];
+      nextCustomers = prependUniqueLabel(nextCustomers, order.customer);
+      nextChannels = withUdhariChannel(
+        order.customer,
+        payloads[i].channel,
+        nextChannels
+      );
+    }
+
+    const currentPartyRates = current.partyRates;
+    let nextPartyRates = currentPartyRates;
+    for (const order of newOrders) {
+      const productKey = normalizeProductKey(order.productId, order.productName);
+      if (productKey && order.customer && order.unitRate > 0) {
+        nextPartyRates = setPartyProductRate(
+          nextPartyRates,
+          order.customer,
+          productKey,
+          order.unit,
+          order.unitRate
+        );
+      }
+    }
+    const partyRatesChanged = !arePartyRatesEqual(
+      nextPartyRates,
+      currentPartyRates
+    );
+    const partyRatesPatch =
+      partyRatesChanged && nextPartyRates
+        ? { partyRates: nextPartyRates }
+        : {};
+
+    const ops: SyncOperation[] = newOrders.map((order) =>
+      createSyncOp("upsert_udhari_order", { order })
+    );
+    const settingsPatch: {
+      knownUdhariCustomers?: string[];
+      partyChannels?: Record<string, CustomerChannel>;
+      partyRates?: PartyRateMap;
+    } = {
+      ...(nextCustomers !== current.knownUdhariCustomers
+        ? { knownUdhariCustomers: nextCustomers }
+        : {}),
+      ...(nextChannels !== current.partyChannels
+        ? { partyChannels: nextChannels }
+        : {}),
+      ...partyRatesPatch,
+    };
+    if (Object.keys(settingsPatch).length > 0) {
+      ops.push(createSyncOp("update_settings", settingsPatch));
+    }
+
+    commitMutation(
+      (prev) => ({
+        ...prev,
+        knownUdhariCustomers: nextCustomers,
+        ...(nextChannels !== current.partyChannels
+          ? { partyChannels: nextChannels }
+          : {}),
+        ...partyRatesPatch,
+        udhariOrders: [...prev.udhariOrders, ...newOrders],
+      }),
+      ops
+    );
+
+    const customerName = newOrders[0].customer;
+    const total = roundMoney(
+      newOrders.reduce((sum, order) => sum + order.amount, 0)
+    );
+    const viewKhataAction =
+      activeView === "daily"
+        ? {
+            label: "View Khata",
+            onClick: () => openCustomerUdhari(customerName),
+          }
+        : undefined;
+
+    if (newOrders.length === 1) {
+      const only = newOrders[0];
+      toast.success(`Added Udhari for ${only.customer}`, {
+        description: `${only.quantity} ${only.unit} ${only.productName}`,
+        action: viewKhataAction,
+      });
+    } else {
+      toast.success(
+        `Added ${newOrders.length} Udhari items for ${customerName} (${formatINR(total)})`,
+        {
+          description: newOrders.map((order) => order.productName).join(", "),
+          action: viewKhataAction,
+        }
+      );
+    }
+  };
+
   const handleUpdateUdhariOrder = (
     id: string,
     payload: UdhariOrderPayload
@@ -4230,6 +4354,7 @@ export default function DailyCashTallyPage() {
         allDays={store.days}
         allUdhariOrders={store.udhariOrders}
         onAddOrder={handleAddUdhariOrder}
+        onAddOrders={handleAddUdhariOrders}
         onOrderSaved={(customer) => {
           if (activeView === "udhari") {
             setSelectedUdhariCustomer(customer);
