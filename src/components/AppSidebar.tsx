@@ -80,7 +80,7 @@ interface SidebarBodyProps {
   onClearAll: () => void;
   onOpenShopRates?: () => void;
   onNavigate?: () => void;
-  /** Desktop (`lg:`) rail expansion state for Daily Cashbook, Udhari + Pre-Orders. */
+  /** Desktop (`lg:`) rail expansion state for Daily Cashbook, Udhari, Pre-Orders + Statements. */
   desktopRailExpanded?: boolean;
   /** Toggles between the compact 56px icon rail and the full 232px sidebar. */
   onToggleDesktopRail?: () => void;
@@ -292,7 +292,8 @@ function SidebarBody({
           </div>
           {(activeView === "daily" ||
             activeView === "udhari" ||
-            activeView === "preorders") &&
+            activeView === "preorders" ||
+            activeView === "statements") &&
             desktopRailExpanded &&
             onToggleDesktopRail && (
               <button
@@ -814,7 +815,8 @@ interface CompactSidebarRailProps {
 
 /**
  * 56px desktop (`lg:`) icon rail shown by default on the Daily Cashbook,
- * Udhari and Pre-Orders tabs so the 3-pane layout has room on a 13" laptop.
+ * Udhari, Pre-Orders and Statements tabs so the 3-pane layout has room on a
+ * 13" laptop.
  * Every control carries a title and accessible label; pressing Expand restores
  * the full 232px sidebar.
  */
@@ -899,7 +901,7 @@ function CompactSidebarRail({
                     className={cn(
                       "num-tabular absolute -top-0.5 -right-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 py-0.5 text-[9px] leading-none font-semibold",
                       isActive
-                        ? "bg-sidebar-active text-sidebar-active-foreground"
+                        ? "bg-primary text-primary-foreground ring-1 ring-sidebar-border"
                         : "bg-udhari-soft text-udhari dark:bg-udhari/15"
                     )}
                   >
@@ -974,15 +976,16 @@ export function AppSidebar({
   onMobileOpenChange,
   ...props
 }: AppSidebarProps) {
-  // Default to the compact 56px icon rail on the Daily Cashbook, Udhari and
-  // Pre-Orders tabs at `lg:`+. Expanding is opt-in and remembered for the
-  // session; the mobile drawer and every other tab keep the full 232px
-  // sidebar untouched.
+  // Default to the compact 56px icon rail on the Daily Cashbook, Udhari,
+  // Pre-Orders and Statements tabs at `lg:`+. Expanding is opt-in via
+  // in-memory React state (resets on reload); the mobile drawer and every
+  // other tab keep the full 232px sidebar untouched.
   const [desktopRailExpanded, setDesktopRailExpanded] = React.useState(false);
   const usesDesktopRail =
     props.activeView === "daily" ||
     props.activeView === "udhari" ||
-    props.activeView === "preorders";
+    props.activeView === "preorders" ||
+    props.activeView === "statements";
   const compactDesktopRail = usesDesktopRail && !desktopRailExpanded;
   // Four tabs keep every label whole at 375px (Pre-Orders stays reachable from
   // the sidebar drawer, where it carries its pending badge).

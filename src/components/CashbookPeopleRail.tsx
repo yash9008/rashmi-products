@@ -53,7 +53,7 @@ export function CashbookPeopleRail({
       aria-label="People & Pouch"
       className="hidden w-[252px] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.03)] lg:flex xl:w-[268px] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border bg-surface-warm px-3 py-2">
         <h2 className="min-w-0 truncate text-xs font-semibold text-foreground">
           People &amp; Pouch
         </h2>
@@ -62,7 +62,7 @@ export function CashbookPeopleRail({
             data-testid="people-rail-pouch-total"
             title={pouchBadgeTitle}
             className={cn(
-              "num-tabular inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] leading-tight font-medium whitespace-nowrap",
+              "num-tabular inline-flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-1 rounded-full border px-2 py-0.5 text-[10.5px] leading-tight font-medium",
               pouchBadge.tone
             )}
           >
@@ -70,6 +70,11 @@ export function CashbookPeopleRail({
             <span>{pouchBadge.amount}</span>
             {pouchBadge.total && (
               <span className="opacity-70">/ {pouchBadge.total}</span>
+            )}
+            {totals.pendingPersonalUpi > 0 && (
+              <span className="opacity-80">
+                · GPay {formatINR(totals.pendingPersonalUpi)}
+              </span>
             )}
           </span>
         )}
@@ -118,10 +123,12 @@ export function CashbookPeopleRail({
             const isActive = activePersonFilter === row.key;
             const hasPouch = Boolean(row.pouchPerson);
             const pouchNet = row.pouchPerson?.net ?? 0;
+            const displayAmount = hasPouch ? pouchNet : row.net;
+            const gpayBack = row.pouchPerson?.personalUpiOut ?? 0;
+            const showGpayBack = gpayBack > 0;
             const showToggle =
-              row.kind === "profile" &&
+              row.kind !== "unassigned" &&
               hasPouch &&
-              row.profileId !== null &&
               typeof onToggleHandedOver === "function";
             const entryCountLabel = `${row.entryCount} ${
               row.entryCount === 1 ? "entry" : "entries"
@@ -140,14 +147,14 @@ export function CashbookPeopleRail({
                     if ((event.target as HTMLElement).closest("button")) return;
                     onSelectPerson(row.key);
                   }}
-                  className="flex items-start gap-2 px-3 py-2"
+                  className="flex flex-col gap-2 px-3 py-2"
                 >
                   <button
                     type="button"
                     aria-pressed={isActive}
                     aria-label={`Filter entries by ${row.label}`}
                     onClick={() => onSelectPerson(row.key)}
-                    className="flex min-w-0 flex-1 items-start gap-2 rounded-md text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
+                    className="flex w-full min-w-0 items-start gap-2 rounded-md text-left focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none"
                   >
                     <span
                       aria-hidden="true"
@@ -178,13 +185,13 @@ export function CashbookPeopleRail({
                           className="shrink-0"
                         >
                           <CurrencyAmount
-                            value={pouchNet}
+                            value={displayAmount}
                             signed
                             className={cn(
                               "text-[11.5px] font-semibold",
-                              pouchNet > 0
+                              displayAmount > 0
                                 ? "text-income"
-                                : pouchNet < 0
+                                : displayAmount < 0
                                   ? "text-expense"
                                   : "text-muted-foreground"
                             )}
@@ -210,28 +217,37 @@ export function CashbookPeopleRail({
                     </span>
                   </button>
 
-                  {showToggle && row.profileId && (
-                    <button
-                      type="button"
-                      aria-pressed={row.handedOver}
-                      aria-label={
-                        row.handedOver
-                          ? `${row.label} handed over`
-                          : `Mark ${row.label} handed over`
-                      }
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onToggleHandedOver(row.profileId as string);
-                      }}
-                      className={cn(
-                        "mt-0.5 inline-flex shrink-0 items-center justify-center rounded-full border px-2 py-1 text-[10px] leading-none font-medium whitespace-nowrap transition-colors motion-reduce:transition-none",
-                        row.handedOver
-                          ? "border-income/30 bg-income-soft text-income"
-                          : "border-border bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+                  {(showToggle || showGpayBack) && (
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 pl-8">
+                      {showGpayBack && (
+                        <span className="inline-flex items-center rounded-full border border-udhari/30 bg-udhari-soft px-2 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-udhari">
+                          GPay back {formatINR(gpayBack)}
+                        </span>
                       )}
-                    >
-                      {row.handedOver ? "✓ In pouch" : "Handed over"}
-                    </button>
+                      {showToggle && (
+                        <button
+                          type="button"
+                          aria-pressed={row.handedOver}
+                          aria-label={
+                            row.handedOver
+                              ? `${row.label} handed over`
+                              : `Mark ${row.label} handed over`
+                          }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onToggleHandedOver(row.key);
+                          }}
+                          className={cn(
+                            "inline-flex items-center justify-center rounded-full border px-2 py-1 text-[10px] leading-none font-medium whitespace-nowrap transition-colors motion-reduce:transition-none",
+                            row.handedOver
+                              ? "border-income/30 bg-income-soft text-income"
+                              : "border-border bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+                          )}
+                        >
+                          {row.handedOver ? "✓ In pouch" : "Handed over"}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </li>

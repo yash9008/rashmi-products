@@ -328,6 +328,11 @@ export function TopBar({
               const isSelected =
                 statementMode === "monthly" &&
                 item.yearMonth === statementMonth;
+              const profit = item.earnedProfit ?? item.netProfit;
+              const hasActivity =
+                item.activeDaysCount > 0 ||
+                item.hasUdhariActivity ||
+                profit !== 0;
               return (
                 <button
                   key={item.yearMonth}
@@ -344,14 +349,14 @@ export function TopBar({
                   )}
                 >
                   <span className="truncate">{item.shortLabel}</span>
-                  {item.activeDaysCount > 0 ? (
+                  {hasActivity ? (
                     <span
                       className={cn(
                         "num-tabular shrink-0 font-medium",
-                        item.netProfit >= 0 ? "text-income" : "text-expense"
+                        profit >= 0 ? "text-income" : "text-expense"
                       )}
                     >
-                      {formatINR(item.netProfit, { signed: true })}
+                      {formatINR(profit, { signed: true })}
                     </span>
                   ) : (
                     <span className="shrink-0 text-xs text-muted-foreground">

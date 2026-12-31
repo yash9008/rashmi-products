@@ -886,7 +886,7 @@ export function UdhariView({
               size="sm"
               variant={summaries.length > 0 ? "default" : "outline"}
               onClick={() => onOpenAddOrder()}
-              className="hidden h-10 text-[13px] font-medium sm:inline-flex sm:h-8 sm:text-xs"
+              className="hidden h-10 text-[13px] font-medium sm:inline-flex sm:h-8 sm:text-xs lg:hidden"
             >
               <Plus data-icon="inline-start" strokeWidth={1.6} />
               <span>New Udhari</span>
@@ -1468,11 +1468,11 @@ export function UdhariView({
                             title={cust.customer}
                             className="absolute inset-0 z-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
                           />
-                          <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 items-center gap-3 px-4 py-3">
+                          <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 items-center gap-2.5 px-3 py-3 xl:gap-3 xl:px-4">
                             <span
                               aria-hidden="true"
                               className={cn(
-                                "flex size-9 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tracking-wide transition-colors",
+                                "flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tracking-wide transition-colors xl:size-9",
                                 isSelected
                                   ? "bg-primary text-primary-foreground"
                                   : "bg-muted text-muted-foreground ring-1 ring-border/70"
@@ -1498,7 +1498,7 @@ export function UdhariView({
                                   {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                                   {formatShortDate(cust.lastActivityDate)}
                                 </span>
-                                <span className="pointer-events-auto relative z-10 ml-auto inline-flex shrink-0">
+                                <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
                                   {renderCustomerChannel(cust.customer)}
                                 </span>
                               </span>

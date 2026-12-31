@@ -1,4 +1,5 @@
-import type { PreOrder } from "@/types/ledger";
+import { resolvePreOrderChannel } from "@/lib/preorders";
+import type { CustomerChannel, PreOrder } from "@/types/ledger";
 
 /**
  * Pure presentation model for the desktop (`lg:`+) Pre-Orders
@@ -31,6 +32,8 @@ export interface ScheduleRailCampaignRow {
 
 export interface PreOrdersScheduleRail {
   activeCount: number;
+  /** Paise-safe sum of `totalAmount` across active orders only. */
+  activeBookedTotal: number;
   activeBalanceDue: number;
   overdueCount: number;
   overdueBalanceDue: number;
@@ -63,6 +66,37 @@ export function isActivePreOrder(
   return order.status !== "delivered" && order.status !== "cancelled";
 }
 
+export interface ActivePreOrderChannelCounts {
+  shopCount: number;
+  directCount: number;
+}
+
+/**
+ * Counts active (not delivered / not cancelled) orders per channel using the
+ * same resolver as `computePreOrderKpis`, so the desktop Pending Delivery hero
+ * never mixes delivered orders into its shop/direct split.
+ */
+export function countActivePreOrdersByChannel(
+  orders: ReadonlyArray<PreOrder> | null | undefined,
+  partyChannels?: Record<string, CustomerChannel> | null,
+  udhariPartyKeys?: Iterable<string> | null
+): ActivePreOrderChannelCounts {
+  let shopCount = 0;
+  let directCount = 0;
+  for (const order of orders ?? []) {
+    if (!order || !isActivePreOrder(order)) continue;
+    if (
+      resolvePreOrderChannel(order, partyChannels, udhariPartyKeys) ===
+      "wholesale"
+    ) {
+      shopCount += 1;
+    } else {
+      directCount += 1;
+    }
+  }
+  return { shopCount, directCount };
+}
+
 /** Case-insensitive, trim-safe campaign key (`General` when blank). */
 export function preOrderCampaignKey(
   order: Pick<PreOrder, "campaign">
@@ -84,6 +118,7 @@ export function buildPreOrdersScheduleRail(
   todayISO: string
 ): PreOrdersScheduleRail {
   let activeCount = 0;
+  let activeBookedPaise = 0;
   let activeBalancePaise = 0;
   let overdueCount = 0;
   let overdueBalancePaise = 0;
@@ -114,6 +149,7 @@ export function buildPreOrdersScheduleRail(
 
     const balancePaise = orderBalancePaise(order);
     activeCount += 1;
+    activeBookedPaise += toPaise(order.totalAmount);
     activeBalancePaise += balancePaise;
 
     const isOverdue =
@@ -181,6 +217,7 @@ export function buildPreOrdersScheduleRail(
 
   return {
     activeCount,
+    activeBookedTotal: fromPaise(activeBookedPaise),
     activeBalanceDue: fromPaise(activeBalancePaise),
     overdueCount,
     overdueBalanceDue: fromPaise(overdueBalancePaise),

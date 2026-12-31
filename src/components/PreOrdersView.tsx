@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -51,6 +52,7 @@ import {
 } from "@/lib/preorders";
 import {
   buildPreOrdersScheduleRail,
+  countActivePreOrdersByChannel,
   matchesScheduleSelection,
   type ScheduleRailSelection,
 } from "@/lib/preorders-rail";
@@ -557,6 +559,59 @@ export function PreOrdersView({
     [orders, todayISO]
   );
 
+  const isLgUp = useIsLgUp();
+
+  const campaignRowsVisible =
+    rail.campaigns.length > 1 ||
+    rail.campaigns.some((campaign) => campaign.campaignKey !== "general");
+
+  // If the bucket the user selected disappears (last order delivered,
+  // cancelled, or deleted), fall back to `All upcoming` instead of leaving
+  // the rail unhighlighted and the queue/prep stuck empty.
+  const effectiveScheduleSelection: ScheduleRailSelection =
+    React.useMemo(() => {
+      switch (scheduleSelection.kind) {
+        case "overdue":
+          return rail.overdueCount > 0
+            ? scheduleSelection
+            : { kind: "all_active" };
+        case "date":
+          return rail.upcomingDates.some(
+            (row) => row.date === scheduleSelection.date
+          )
+            ? scheduleSelection
+            : { kind: "all_active" };
+        case "campaign":
+          return campaignRowsVisible &&
+            rail.campaigns.some(
+              (campaign) =>
+                campaign.campaignKey === scheduleSelection.campaignKey
+            )
+            ? scheduleSelection
+            : { kind: "all_active" };
+        case "cancelled":
+          return rail.cancelledCount > 0
+            ? scheduleSelection
+            : { kind: "all_active" };
+        default:
+          return scheduleSelection;
+      }
+    }, [scheduleSelection, rail, campaignRowsVisible]);
+
+  // At `lg+` the Delivery Schedule rail owns filtering, so prep follows the
+  // effective rail selection; below `lg` the local filter state stays put.
+  const effectivePrepDateFilter = isLgUp
+    ? effectiveScheduleSelection.kind === "date"
+      ? effectiveScheduleSelection.date
+      : "all"
+    : prepDateFilter;
+
+  const effectiveCampaignFilter = isLgUp
+    ? effectiveScheduleSelection.kind === "campaign"
+      ? effectiveScheduleSelection.label
+      : "all"
+    : campaignFilter;
+
   const selectSchedule = (next: ScheduleRailSelection) => {
     setScheduleSelection(next);
     // Keep Kitchen Prep in sync with the rail: a date narrows prep to that
@@ -615,13 +670,12 @@ export function PreOrdersView({
     const query = search.trim().toLowerCase();
     return orders
       .filter((order) =>
-        matchesScheduleSelection(order, scheduleSelection, todayISO)
+        matchesScheduleSelection(order, effectiveScheduleSelection, todayISO)
       )
       .filter((order) => matchesOrderSearch(order, query))
       .sort(compareQueueOrders);
-  }, [orders, scheduleSelection, search, todayISO]);
+  }, [orders, effectiveScheduleSelection, search, todayISO]);
 
-  const isLgUp = useIsLgUp();
   const activeQueue = isLgUp ? desktopQueue : queue;
 
   const activeOrders = React.useMemo(
@@ -631,6 +685,16 @@ export function PreOrdersView({
           order.status !== "delivered" && order.status !== "cancelled"
       ),
     [orders]
+  );
+
+  const activeChannelCounts = React.useMemo(
+    () =>
+      countActivePreOrdersByChannel(
+        activeOrders,
+        store.partyChannels,
+        udhariPartyKeys
+      ),
+    [activeOrders, store.partyChannels, udhariPartyKeys]
   );
 
   const dueTodayCount = React.useMemo(
@@ -651,36 +715,42 @@ export function PreOrdersView({
       .filter((date) => !todayISO || date >= todayISO)
       .sort()
       .slice(0, 3);
-    if (prepDateFilter !== "all" && !dates.includes(prepDateFilter)) {
-      dates.push(prepDateFilter);
+    if (
+      effectivePrepDateFilter !== "all" &&
+      !dates.includes(effectivePrepDateFilter)
+    ) {
+      dates.push(effectivePrepDateFilter);
     }
     return dates.map((date) => ({
       date,
       count: counts.get(date) ?? 0,
     }));
-  }, [activeOrders, todayISO, prepDateFilter]);
+  }, [activeOrders, todayISO, effectivePrepDateFilter]);
 
   const prepItems = React.useMemo(
     () =>
       aggregateKitchenPrep(orders, {
-        deliveryDate: prepDateFilter,
-        campaign: campaignFilter,
+        deliveryDate: effectivePrepDateFilter,
+        campaign: effectiveCampaignFilter,
         includeDelivered: false,
       }),
-    [orders, prepDateFilter, campaignFilter]
+    [orders, effectivePrepDateFilter, effectiveCampaignFilter]
   );
 
   const topPrep = prepItems[0] ?? null;
   const slotCount = React.useMemo(() => {
     const slots = new Set<string>();
     for (const order of activeOrders) {
-      if (prepDateFilter !== "all" && order.deliveryDate !== prepDateFilter) {
+      if (
+        effectivePrepDateFilter !== "all" &&
+        order.deliveryDate !== effectivePrepDateFilter
+      ) {
         continue;
       }
       if (
-        campaignFilter !== "all" &&
+        effectiveCampaignFilter !== "all" &&
         (order.campaign?.trim() || "General").toLowerCase() !==
-          campaignFilter.toLowerCase()
+          effectiveCampaignFilter.toLowerCase()
       ) {
         continue;
       }
@@ -688,7 +758,7 @@ export function PreOrdersView({
       if (slot) slots.add(slot);
     }
     return slots.size;
-  }, [activeOrders, prepDateFilter, campaignFilter]);
+  }, [activeOrders, effectivePrepDateFilter, effectiveCampaignFilter]);
 
   const productMarathiByKey = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -710,10 +780,10 @@ export function PreOrdersView({
   const handleCopyPrep = async () => {
     const text = buildMarathiKitchenPrepText(
       prepItems,
-      prepDateFilter === "all"
+      effectivePrepDateFilter === "all"
         ? "सर्व आगामी ऑर्डर"
-        : formatPreOrderDateLabel(prepDateFilter),
-      campaignFilter === "all" ? undefined : campaignFilter
+        : formatPreOrderDateLabel(effectivePrepDateFilter),
+      effectiveCampaignFilter === "all" ? undefined : effectiveCampaignFilter
     );
     try {
       await navigator.clipboard.writeText(text);
@@ -1021,10 +1091,11 @@ export function PreOrdersView({
         </div>
 
         {/* Desktop Pre-Orders Ticker — one slim hairline bar at lg+: warm
-            pending-delivery hero cell, advance/balance/kitchen cells, and the
-            primary New Pre-Order CTA. Mobile hero and tablet bar stay as-is. */}
-        <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:divide-x lg:divide-border/70">
-          <div className="flex min-w-0 flex-col justify-center gap-1 bg-surface-warm/65 px-4 py-3 dark:bg-surface-warm/40">
+            pending-delivery hero cell plus advance/balance/kitchen cells.
+            TopBar owns the primary `+ New Pre-Order` CTA on desktop. Mobile
+            hero and tablet bar stay as-is. */}
+        <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:grid lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] lg:divide-x lg:divide-border/70">
+          <div className="flex min-w-0 flex-col justify-center gap-1 bg-surface-warm/65 px-3.5 py-3 xl:px-4 dark:bg-surface-warm/40">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="metric-label shrink-0 whitespace-nowrap">
                 Pending Delivery
@@ -1047,13 +1118,18 @@ export function PreOrdersView({
               </span>
             </div>
             <span className="num-tabular truncate text-[10.5px] leading-tight text-muted-foreground">
-              Booked {formatINR(kpis.totalBooked)} · {kpis.shopCount} shops ·{" "}
-              {kpis.directCount} direct
+              Booked {formatINR(rail.activeBookedTotal)} ·{" "}
+              {activeChannelCounts.shopCount}{" "}
+              {activeChannelCounts.shopCount === 1 ? "shop" : "shops"} ·{" "}
+              {activeChannelCounts.directCount} direct
             </span>
           </div>
 
-          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
-            <span className="metric-label whitespace-nowrap">
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-3.5 py-3 xl:px-4">
+            <span
+              title="Advance & Collected (जमा)"
+              className="metric-label truncate"
+            >
               Advance &amp; Collected (जमा)
             </span>
             <CurrencyAmount
@@ -1065,13 +1141,16 @@ export function PreOrdersView({
                   : "text-muted-foreground"
               )}
             />
-            <span className="text-[10.5px] leading-tight text-muted-foreground">
+            <span className="truncate text-[10.5px] leading-tight text-muted-foreground">
               Synced to Cashbook
             </span>
           </div>
 
-          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
-            <span className="metric-label whitespace-nowrap">
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-3.5 py-3 xl:px-4">
+            <span
+              title="Balance on Delivery"
+              className="metric-label truncate"
+            >
               Balance on Delivery
             </span>
             <CurrencyAmount
@@ -1083,14 +1162,14 @@ export function PreOrdersView({
                   : "text-muted-foreground"
               )}
             />
-            <span className="num-tabular text-[10.5px] leading-tight text-muted-foreground">
+            <span className="num-tabular truncate text-[10.5px] leading-tight text-muted-foreground">
               {kpis.pendingCount} pending{" "}
               {kpis.pendingCount === 1 ? "order" : "orders"}
             </span>
           </div>
 
-          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
-            <span className="metric-label whitespace-nowrap">
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-3.5 py-3 xl:px-4">
+            <span title="Kitchen Target" className="metric-label truncate">
               Kitchen Target
             </span>
             <div className="num-tabular text-[19px] leading-none font-semibold tracking-[-0.02em] text-foreground">
@@ -1106,20 +1185,6 @@ export function PreOrdersView({
                 : "No active prep"}
             </span>
           </div>
-
-          {onOpenNewPreOrder && (
-            <div className="flex items-center px-4 py-3">
-              <Button
-                type="button"
-                size="sm"
-                onClick={onOpenNewPreOrder}
-                className="h-8 text-xs font-medium whitespace-nowrap"
-              >
-                <Plus data-icon="inline-start" strokeWidth={1.6} />
-                <span>New Pre-Order</span>
-              </Button>
-            </div>
-          )}
         </div>
 
         {/* De-boxed campaign & status filter bar (hidden at lg+ where the
@@ -1206,34 +1271,9 @@ export function PreOrdersView({
         </div>
       </section>
 
-      {orders.length === 0 ? (
-        <div className="mx-4 mb-6 rounded-2xl border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:mx-6 sm:rounded-lg">
-          <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
-            <PackageCheck className="size-5" strokeWidth={1.6} />
-          </div>
-          <h2 className="mt-4 text-base font-medium text-foreground">
-            No pre-orders yet
-          </h2>
-          <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">
-            Book festival and bulk orders ahead of time, track advances and
-            balances, and copy a ready kitchen prep list in Marathi.
-          </p>
-          {onOpenNewPreOrder && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={onOpenNewPreOrder}
-              className="mt-5 h-9 text-xs font-medium"
-            >
-              <Plus data-icon="inline-start" strokeWidth={1.6} />
-              <span>New Pre-Order</span>
-            </Button>
-          )}
-        </div>
-      ) : (
-        <div className="mx-4 mb-6 flex flex-col gap-3 sm:mx-6 lg:flex-row lg:items-start lg:gap-4">
-          {/* Desktop Delivery Schedule rail (lg+ only) */}
-          <aside
+      <div className="mx-4 mb-6 flex flex-col gap-3 sm:mx-6 lg:flex-row lg:items-start lg:gap-4">
+        {/* Desktop Delivery Schedule rail (lg+ only) */}
+        <aside
             aria-label="Delivery schedule"
             className="hidden w-[256px] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.03)] lg:flex xl:w-[272px] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
           >
@@ -1258,7 +1298,7 @@ export function PreOrdersView({
                 }`}
                 value={formatINR(rail.activeBalanceDue)}
                 valueTone={rail.activeBalanceDue > 0 ? "udhari" : "muted"}
-                active={isSameSelection(scheduleSelection, {
+                active={isSameSelection(effectiveScheduleSelection, {
                   kind: "all_active",
                 })}
                 onSelect={() => selectSchedule({ kind: "all_active" })}
@@ -1271,7 +1311,7 @@ export function PreOrdersView({
                   } past delivery date`}
                   value={formatINR(rail.overdueBalanceDue)}
                   valueTone="expense"
-                  active={isSameSelection(scheduleSelection, {
+                  active={isSameSelection(effectiveScheduleSelection, {
                     kind: "overdue",
                   })}
                   onSelect={() => selectSchedule({ kind: "overdue" })}
@@ -1293,7 +1333,7 @@ export function PreOrdersView({
                       }`}
                       value={formatINR(row.balanceDue)}
                       valueTone={row.balanceDue > 0 ? "udhari" : "muted"}
-                      active={isSameSelection(scheduleSelection, {
+                      active={isSameSelection(effectiveScheduleSelection, {
                         kind: "date",
                         date: row.date,
                       })}
@@ -1319,7 +1359,7 @@ export function PreOrdersView({
                     }`}
                     value={formatINR(campaign.balanceDue)}
                     valueTone={campaign.balanceDue > 0 ? "udhari" : "muted"}
-                    active={isSameSelection(scheduleSelection, {
+                    active={isSameSelection(effectiveScheduleSelection, {
                       kind: "campaign",
                       campaignKey: campaign.campaignKey,
                       label: campaign.label,
@@ -1344,7 +1384,7 @@ export function PreOrdersView({
                 } completed`}
                 value={String(rail.deliveredCount)}
                 valueTone="income"
-                active={isSameSelection(scheduleSelection, {
+                active={isSameSelection(effectiveScheduleSelection, {
                   kind: "delivered",
                 })}
                 onSelect={() => selectSchedule({ kind: "delivered" })}
@@ -1357,7 +1397,7 @@ export function PreOrdersView({
                   }`}
                   value={String(rail.cancelledCount)}
                   valueTone="muted"
-                  active={isSameSelection(scheduleSelection, {
+                  active={isSameSelection(effectiveScheduleSelection, {
                     kind: "cancelled",
                   })}
                   onSelect={() => selectSchedule({ kind: "cancelled" })}
@@ -1367,6 +1407,33 @@ export function PreOrdersView({
           </aside>
 
           <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {orders.length === 0 ? (
+              <div className="rounded-2xl border border-border bg-card px-6 py-14 text-center shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:rounded-lg">
+                <div className="mx-auto flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                  <PackageCheck className="size-5" strokeWidth={1.6} />
+                </div>
+                <h2 className="mt-4 text-base font-medium text-foreground">
+                  No pre-orders yet
+                </h2>
+                <p className="mx-auto mt-1 max-w-sm text-xs leading-5 text-muted-foreground">
+                  Book festival and bulk orders ahead of time, track advances
+                  and balances, and copy a ready kitchen prep list in Marathi.
+                </p>
+                {onOpenNewPreOrder && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isLgUp ? "outline" : "default"}
+                    onClick={onOpenNewPreOrder}
+                    className="mt-5 h-9 text-xs font-medium"
+                  >
+                    <Plus data-icon="inline-start" strokeWidth={1.6} />
+                    <span>New Pre-Order</span>
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <>
           {/* Kitchen Prep Target card */}
           <section
             aria-label="Kitchen prep target"
@@ -1472,6 +1539,34 @@ export function PreOrdersView({
                   {activeQueue.length === 1 ? "order" : "orders"} shown
                 </p>
               </div>
+              <div className="hidden items-center gap-1.5 lg:flex">
+                <div className="relative w-48 xl:w-64">
+                  <Search
+                    strokeWidth={1.6}
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    value={search}
+                    onChange={(e) => onSearchChange?.(e.target.value)}
+                    placeholder="Search customer, item, slot..."
+                    aria-label="Search pre-orders"
+                    readOnly={!onSearchChange}
+                    className="h-8 border-transparent bg-muted/65 pr-2.5 pl-8 text-xs hover:bg-muted focus-visible:border-primary focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-primary/25"
+                  />
+                </div>
+                {search && onSearchChange && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onSearchChange("")}
+                    className="h-8 gap-1 px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3.5" strokeWidth={1.6} />
+                    <span>Clear</span>
+                  </Button>
+                )}
+              </div>
             </div>
 
             {activeQueue.length === 0 ? (
@@ -1480,13 +1575,21 @@ export function PreOrdersView({
                   No pre-orders match these filters
                 </p>
                 <p className="mx-auto mt-1 max-w-xs text-[11px] leading-4 text-muted-foreground">
-                  Switch the status or campaign filter, or clear the search bar.
+                  <span className="lg:hidden">
+                    Switch the status or campaign filter, or clear the search
+                    bar.
+                  </span>
+                  <span className="hidden lg:inline">
+                    Pick a different Delivery Schedule row or clear the search
+                    bar.
+                  </span>
                 </p>
               </div>
             ) : (
               <>
-                {/* Desktop / tablet table */}
-                <div className="hidden overflow-x-auto md:block">
+                {/* Desktop table (xl+ — at 1024 the left rail leaves too
+                    little width for six columns, so stacked cards take over) */}
+                <div className="hidden overflow-x-auto xl:block">
                   <Table>
                     <TableHeader>
                       <TableRow className="border-b border-border/70 bg-surface-warm/60 hover:bg-surface-warm/60 dark:bg-surface-warm/25">
@@ -1635,8 +1738,8 @@ export function PreOrdersView({
                   </Table>
                 </div>
 
-                {/* Mobile stacked cards (< md — calm hairline cards, zero clipping) */}
-                <div className="flex flex-col gap-2.5 p-3 md:hidden">
+                {/* Stacked cards below xl (calm hairline cards, zero clipping) */}
+                <div className="flex flex-col gap-2.5 p-3 xl:hidden">
                   {activeQueue.map((order) => {
                     const balance = computePreOrderBalance(order);
                     const channel = resolveOrderChannel(
@@ -1761,9 +1864,10 @@ export function PreOrdersView({
               </>
             )}
           </section>
+              </>
+            )}
           </div>
-        </div>
-      )}
+      </div>
 
       {/* Floating primary CTA pinned above the mobile bottom tab bar (< sm) */}
       {onOpenNewPreOrder && (

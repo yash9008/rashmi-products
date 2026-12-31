@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildPreOrdersScheduleRail,
+  countActivePreOrdersByChannel,
   matchesScheduleSelection,
 } from "@/lib/preorders-rail";
 import type { PreOrder, SaleLineItem } from "@/types/ledger";
@@ -88,6 +89,8 @@ test("pre-orders rail 1: mixed overdue/today/future/delivered/cancelled with pai
   const rail = buildPreOrdersScheduleRail(orders, todayISO);
 
   assert.equal(rail.activeCount, 3);
+  // Delivered (500) and cancelled (300) orders are excluded.
+  assert.equal(rail.activeBookedTotal, 450.64);
   // 70.05 + 150.45 + 0 (overpaid advance clamped) = 220.50
   assert.equal(rail.activeBalanceDue, 220.5);
   assert.equal(rail.overdueCount, 1);
@@ -198,6 +201,8 @@ test("pre-orders rail 2: campaign grouping is case/whitespace insensitive with G
     { campaignKey: "general", label: "General", count: 2, balanceDue: 150 },
   ]);
   assert.equal(rail.activeCount, 4);
+  // Delivered Diwali order (999) is excluded from active booked total.
+  assert.equal(rail.activeBookedTotal, 430.75);
   assert.equal(rail.activeBalanceDue, 260.25);
 
   const diwaliSelection = {
@@ -234,12 +239,59 @@ test("pre-orders rail 2: campaign grouping is case/whitespace insensitive with G
   );
 });
 
+test("pre-orders rail 4: active-only shop/direct counts exclude delivered & cancelled and follow channel resolver", () => {
+  const orders = [
+    makeOrder({
+      id: "shop-active",
+      customer: "Anand Sweets",
+      channel: "wholesale",
+      status: "booked",
+    }),
+    makeOrder({
+      id: "direct-active",
+      customer: "Random Buyer",
+      channel: "direct",
+      status: "preparing",
+    }),
+    makeOrder({
+      id: "udhari-fallback-active",
+      customer: "Khedekar",
+      channel: undefined,
+      status: "ready",
+    }),
+    makeOrder({
+      id: "shop-delivered",
+      customer: "Anand Sweets",
+      channel: "wholesale",
+      status: "delivered",
+    }),
+    makeOrder({
+      id: "direct-cancelled",
+      customer: "Random Buyer",
+      channel: "direct",
+      status: "cancelled",
+    }),
+  ];
+
+  // Delivered/cancelled never leak into the active hero counts.
+  assert.deepEqual(countActivePreOrdersByChannel(orders), {
+    shopCount: 1,
+    directCount: 2,
+  });
+  // Udhari customers resolve to shop just like computePreOrderKpis.
+  assert.deepEqual(
+    countActivePreOrdersByChannel(orders, undefined, new Set(["khedekar"])),
+    { shopCount: 2, directCount: 1 }
+  );
+});
+
 test("pre-orders rail 3: empty orders and fully prepaid active order stay finite at zero", () => {
   const todayISO = "2026-12-31";
 
   const emptyRail = buildPreOrdersScheduleRail([], todayISO);
   assert.deepEqual(emptyRail, {
     activeCount: 0,
+    activeBookedTotal: 0,
     activeBalanceDue: 0,
     overdueCount: 0,
     overdueBalanceDue: 0,
@@ -260,6 +312,7 @@ test("pre-orders rail 3: empty orders and fully prepaid active order stay finite
   });
   const rail = buildPreOrdersScheduleRail([prepaid], todayISO);
   assert.equal(rail.activeCount, 1);
+  assert.equal(rail.activeBookedTotal, 450.75);
   assert.equal(rail.activeBalanceDue, 0);
   assert.equal(rail.overdueCount, 0);
   assert.equal(rail.overdueBalanceDue, 0);

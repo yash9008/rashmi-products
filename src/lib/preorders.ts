@@ -235,7 +235,7 @@ export function computePreOrderBalance(
   return roundMoney(Math.max(0, total - advance));
 }
 
-function resolvePreOrderChannel(
+export function resolvePreOrderChannel(
   order: Pick<PreOrder, "customer" | "channel">,
   partyChannels?: Record<string, CustomerChannel> | null,
   udhariPartyKeys?: Iterable<string> | null

@@ -4161,6 +4161,7 @@ export default function DailyCashTallyPage() {
               availableMonths={availableMonths}
               todayISO={todayISO}
               onSelectMonth={handleSelectStatementMonth}
+              onSelectCustomRange={handleSelectCustomRange}
               onInspectDate={(date) => {
                 // A future day would show a Cashbook the clamp then refuses to
                 // write to — the entry lands on today and appears to vanish.
