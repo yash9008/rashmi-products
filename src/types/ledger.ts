@@ -396,6 +396,8 @@ export interface AvailableMonthSummary {
   shortLabel: string;
   fullLabel: string;
   netProfit: number;
+  /** Accrual-basis profit (matches the statement `Monthly Profit` hero). */
+  earnedProfit?: number;
   totalIncome: number;
   totalExpenses: number;
   activeDaysCount: number;

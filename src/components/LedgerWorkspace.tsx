@@ -109,6 +109,32 @@ function useIsSmUp() {
   );
 }
 
+/**
+ * Long composer placeholders need a wide bar: they fit from `sm` up to `lg`,
+ * but between `lg` and `xl` the desktop icon rail squeezes the party input, so
+ * the concise `Party` / `Label` hints are used there instead.
+ */
+const LONG_PLACEHOLDER_QUERY =
+  "(min-width: 640px) and (max-width: 1023px), (min-width: 1280px)";
+
+function subscribeLongPlaceholder(onChange: () => void) {
+  const mql = window.matchMedia(LONG_PLACEHOLDER_QUERY);
+  mql.addEventListener("change", onChange);
+  return () => mql.removeEventListener("change", onChange);
+}
+
+const getLongPlaceholderSnapshot = () =>
+  window.matchMedia(LONG_PLACEHOLDER_QUERY).matches;
+const getServerLongPlaceholderSnapshot = () => false;
+
+function useCanShowLongPlaceholder() {
+  return React.useSyncExternalStore(
+    subscribeLongPlaceholder,
+    getLongPlaceholderSnapshot,
+    getServerLongPlaceholderSnapshot
+  );
+}
+
 /* ---------------------- Wholesale (`Shop`) / Direct ---------------------- */
 
 export interface PartyChannelControls {
@@ -1477,13 +1503,15 @@ function QuickAddComposer({
   );
 
   const isSmUp = useIsSmUp();
-  // A clipped placeholder is never a real hint, so below `sm` the bar carries
-  // the short word only. The aria-label keeps the full name at every width.
+  const canShowLongPlaceholder = useCanShowLongPlaceholder();
+  // A clipped placeholder is never a real hint, so narrow bars (below `sm` or
+  // between `lg` and `xl`) carry the short word only. The aria-label keeps the
+  // full name at every width.
   const partyPlaceholder = isIncome
-    ? isSmUp
+    ? canShowLongPlaceholder
       ? "Party / Shop"
       : "Party"
-    : isSmUp
+    : canShowLongPlaceholder
       ? "Expense label"
       : "Label";
 
@@ -1491,7 +1519,7 @@ function QuickAddComposer({
   // row (beside the mode / channel toggles), so they have exactly one home in
   // every variant.
   const noteAndUdhariPills = (
-    <div className="ml-auto flex shrink-0 items-center justify-end gap-x-1.5">
+    <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-1">
       {showItemsControl && (
         <button
           type="button"
@@ -2191,7 +2219,7 @@ function QuickAddComposer({
               readable placeholder on a 320px phone. */}
           <label
             className={cn(
-              "flex shrink-0 cursor-text items-center justify-end gap-1 border-l border-border pr-2.5 pl-2 sm:w-32",
+              "flex shrink-0 cursor-text items-center justify-end gap-1 border-l border-border pr-2.5 pl-2 sm:w-28 lg:w-24 xl:w-32",
               fixedMode ? "w-24" : "w-20"
             )}
           >
@@ -2232,7 +2260,7 @@ function QuickAddComposer({
           <button
             type="button"
             onClick={() => commit()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-r-[7px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-95 sm:px-3.5"
+            className="inline-flex shrink-0 items-center gap-1 rounded-r-[7px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-95 sm:px-3.5 lg:px-2.5 xl:px-3.5"
           >
             <Plus className="size-3.5" strokeWidth={1.75} />
             <span>Add</span>
@@ -4915,7 +4943,7 @@ export function LedgerWorkspace({
             {!personFilter && (
               <div className="hidden items-center justify-between gap-2 border-b border-border bg-surface-warm/70 px-4 py-1.5 sm:px-5 lg:flex">
                 <span className="text-[11px] text-muted-foreground">
-                  {desktopByPerson ? "Grouped by person" : "Chronological"}
+                  {desktopByPerson ? "Grouped by person" : "Grouped by party"}
                 </span>
                 <div
                   role="group"
@@ -4925,7 +4953,7 @@ export function LedgerWorkspace({
                   {(
                     [
                       { id: "person", label: "By person" },
-                      { id: "flat", label: "Flat" },
+                      { id: "flat", label: "By party" },
                     ] as const
                   ).map((option) => {
                     const active = desktopGroupMode === option.id;

@@ -937,6 +937,7 @@ export function listAvailableMonths(store: LedgerStore): AvailableMonthSummary[]
       shortLabel: formatMonthShort(yearMonth),
       fullLabel: formatMonthYear(yearMonth),
       netProfit: statement.netProfit,
+      earnedProfit: statement.earnedProfit,
       totalIncome: statement.totalIncome,
       totalExpenses: statement.totalExpenses,
       activeDaysCount: statement.activeDaysCount,

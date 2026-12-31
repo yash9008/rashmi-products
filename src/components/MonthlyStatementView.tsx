@@ -16,6 +16,7 @@ import {
   getDefaultEntryLabel,
   shiftYearMonth,
 } from "@/lib/format";
+import { buildStatementsPeriodsRail } from "@/lib/statements-rail";
 import type {
   AvailableMonthSummary,
   CustomerChannel,
@@ -54,6 +55,8 @@ interface MonthlyStatementViewProps {
   availableMonths: AvailableMonthSummary[];
   todayISO: string;
   onSelectMonth: (yearMonth: string) => void;
+  /** Desktop Periods rail Quick Handoff presets (`Last 7 days` / `Last 30 days`). */
+  onSelectCustomRange?: (startDate: string, endDate: string) => void;
   onInspectDate: (date: string) => void;
   onOpenUdhari: () => void;
   daysByDate: Record<string, DayRecord>;
@@ -80,6 +83,7 @@ export function MonthlyStatementView({
   availableMonths,
   todayISO,
   onSelectMonth,
+  onSelectCustomRange,
   onInspectDate,
   onOpenUdhari,
   daysByDate,
@@ -189,6 +193,16 @@ export function MonthlyStatementView({
     statement.mode === "monthly" &&
     statement.recordedDays.length === 0 &&
     fallbackMonth !== null;
+
+  const periodsRail = React.useMemo(
+    () =>
+      buildStatementsPeriodsRail({
+        availableMonths,
+        todayISO,
+        currentStatement: statement,
+      }),
+    [availableMonths, todayISO, statement]
+  );
 
   const earnedSplit = React.useMemo(
     () => buildEarnedIncomeSplit(statement, daysByDate),
@@ -396,6 +410,129 @@ export function MonthlyStatementView({
         </div>
       </div>
 
+      {/* Desktop 2-pane layout: Periods rail + statement workspace. Collapses
+          to a single column below `lg` and to a plain block in print. */}
+      <div className="lg:flex lg:items-start lg:gap-4 print:block">
+        {/* Desktop Periods rail (lg+ only; hidden on mobile/tablet and print) */}
+        <aside
+          aria-label="Statement periods"
+          className="no-print hidden lg:flex print:hidden w-[252px] xl:w-[268px] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.03)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-2">
+            <h2 className="min-w-0 truncate text-xs font-semibold text-foreground">
+              Periods
+            </h2>
+            <span className="num-tabular inline-flex shrink-0 items-center rounded-full border border-border bg-card px-2 py-0.5 text-[10.5px] leading-none font-medium whitespace-nowrap text-muted-foreground">
+              {periodsRail.months.length}
+            </span>
+          </div>
+
+          <div className="flex flex-col py-1">
+            {periodsRail.months.map((row) => (
+              <button
+                key={row.yearMonth}
+                type="button"
+                aria-pressed={row.active}
+                onClick={() => onSelectMonth(row.yearMonth)}
+                className={cn(
+                  "flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors motion-reduce:transition-none",
+                  row.active ? "bg-primary-soft" : "hover:bg-surface-warm/70"
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span
+                    className={cn(
+                      "inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-[10px] font-semibold tracking-wide uppercase",
+                      row.active
+                        ? "border-primary-soft-border bg-card text-foreground"
+                        : "border-border bg-surface-warm text-muted-foreground"
+                    )}
+                  >
+                    {row.shortMonth}
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {row.label}
+                    </span>
+                    <span className="num-tabular truncate text-[10.5px] leading-tight text-muted-foreground">
+                      {row.activeDaysCount > 0
+                        ? `${row.statusLabel} · ${row.activeDaysCount} ${
+                            row.activeDaysCount === 1 ? "day" : "days"
+                          }`
+                        : row.hasUdhariActivity
+                          ? `${row.statusLabel} · Udhari`
+                          : `${row.statusLabel} · 0 days`}
+                    </span>
+                  </span>
+                </span>
+                <span
+                  title="Monthly Profit (earned)"
+                  className={cn(
+                    "num-tabular shrink-0 text-[11.5px] font-semibold whitespace-nowrap",
+                    row.isEmpty
+                      ? "text-muted-foreground"
+                      : row.displayProfit > 0
+                        ? "text-income"
+                        : row.displayProfit < 0
+                          ? "text-expense"
+                          : "text-muted-foreground"
+                  )}
+                >
+                  {row.isEmpty ? (
+                    "—"
+                  ) : (
+                    <CurrencyAmount value={row.displayProfit} signed />
+                  )}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {onSelectCustomRange && periodsRail.presets.length > 0 && (
+            <div className="flex flex-col border-t border-border/70 py-1">
+              <span className="px-3 pt-2.5 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Quick Handoff
+              </span>
+              {periodsRail.presets.map((preset) => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  aria-pressed={preset.active}
+                  onClick={() =>
+                    onSelectCustomRange(preset.startDate, preset.endDate)
+                  }
+                  className={cn(
+                    "flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors motion-reduce:transition-none",
+                    preset.active
+                      ? "bg-primary-soft"
+                      : "hover:bg-surface-warm/70"
+                  )}
+                >
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-xs font-medium text-foreground">
+                      {preset.label}
+                    </span>
+                    <span className="num-tabular truncate text-[10.5px] leading-tight text-muted-foreground">
+                      {formatCompactRangeLabel(
+                        preset.startDate,
+                        preset.endDate
+                      )}{" "}
+                      · {preset.days} days
+                    </span>
+                  </span>
+                  <ArrowRight
+                    className="size-3 shrink-0 text-muted-foreground"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
+
+        {/* Right Statement Workspace */}
+        <div className="flex min-w-0 flex-1 flex-col gap-5">
       {/* Title Row + Channel Scope Switcher — page-header rhythm (same
           unboxed title row as the Cashbook) instead of a second card band.
           On a phone the month is already named above, so below `sm` this drops
@@ -798,6 +935,8 @@ export function MonthlyStatementView({
           {statement.mode === "monthly" ? "Monthly" : "Custom range"} statement
         </p>
       </div>
+      </div>
+        </div>
       </div>
 
       <DayAuditSheet
