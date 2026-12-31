@@ -61,6 +61,7 @@ import {
   normalizeCustomerKey,
   resolveBillCutoffBoundary,
 } from "@/lib/udhari";
+import { computeUdhariTickerMeta } from "@/lib/udhari-ticker";
 import {
   type CustomerChannel,
   type LedgerStore,
@@ -224,6 +225,26 @@ function UdhariOrderStatus({
   );
 }
 
+/** Tonal status pill for the desktop receivables ticker (`X due` / `All settled`). */
+function TickerStatusPill({
+  pill,
+}: {
+  pill: { label: string; tone: "udhari" | "income" };
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-semibold whitespace-nowrap",
+        pill.tone === "udhari"
+          ? "border-udhari/30 bg-udhari-soft text-udhari"
+          : "border-income/30 bg-income-soft text-income"
+      )}
+    >
+      {pill.label}
+    </span>
+  );
+}
+
 /** Roster filter — one component so the mobile rail and desktop pane never drift. */
 function CustomerFilterToggle({
   filter,
@@ -324,6 +345,21 @@ export function UdhariView({
   };
 
   const totals = React.useMemo(() => computeUdhariTotals(summaries), [summaries]);
+
+  const tickerMeta = React.useMemo(
+    () =>
+      computeUdhariTickerMeta({
+        totalBilled: totals.totalBilled,
+        totalPaid: totals.totalPaid,
+        totalAdvance: totals.totalAdvance,
+        pendingCustomerCount: totals.pendingCustomerCount,
+        settledCustomerCount: totals.settledCustomerCount,
+        advanceCustomerCount: totals.advanceCustomerCount,
+        orderCount: store.udhariOrders.length,
+        paymentCount: store.udhariPayments.length,
+      }),
+    [totals, store.udhariOrders.length, store.udhariPayments.length]
+  );
 
   // Roster rows are stretched overlay buttons; carry the financial summary in
   // the accessible name so keyboard/screen-reader users still hear the amount
@@ -991,21 +1027,32 @@ export function UdhariView({
           </div>
         </div>
 
-        {/* Unified receivables KPI bar — single hairline shell at lg+ */}
-        <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:grid lg:grid-cols-[1.35fr_1fr_1fr] lg:divide-x lg:divide-border/70">
-          <div className="bg-surface-warm/65 px-5 py-4 dark:bg-surface-warm/40">
-            <span className="metric-label">Pending Receivables</span>
-            <div className="mt-2">
-              <CurrencyAmount
-                value={totals.totalPending}
-                variant="hero"
-                className={cn(
-                  "text-[30px] leading-none font-semibold tracking-[-0.025em]",
-                  totals.totalPending > 0 ? "text-udhari" : "text-income"
-                )}
-              />
+        {/* Desktop Receivables Ticker — one slim hairline bar at lg+: warm
+            pending hero cell, inline billed/collected cells, and the primary
+            order CTA. Mobile hero and tablet summary above stay untouched. */}
+        <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:divide-x lg:divide-border/70">
+          <div className="flex min-w-0 flex-col justify-center gap-1 bg-surface-warm/65 px-4 py-3 dark:bg-surface-warm/40">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="metric-label shrink-0 whitespace-nowrap">
+                Pending Udhari
+              </span>
+              {tickerMeta.statusPill && (
+                <TickerStatusPill pill={tickerMeta.statusPill} />
+              )}
             </div>
-            <span className="num-tabular mt-2.5 block text-[11px] leading-4 text-muted-foreground">
+            <CurrencyAmount
+              value={totals.totalPending}
+              variant="hero"
+              className={cn(
+                "text-[26px] leading-none font-semibold tracking-[-0.025em]",
+                totals.totalPending > 0
+                  ? "text-udhari"
+                  : store.udhariOrders.length === 0
+                    ? "text-muted-foreground"
+                    : "text-income"
+              )}
+            />
+            <span className="num-tabular text-[10.5px] leading-tight text-muted-foreground">
               {totals.pendingCustomerCount} pending ·{" "}
               {totals.settledCustomerCount} settled
               {totals.advanceCustomerCount > 0
@@ -1014,41 +1061,54 @@ export function UdhariView({
             </span>
           </div>
 
-          <div className="px-5 py-4">
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
             <span className="metric-label">Total Billed</span>
-            <div className="mt-2">
-              <CurrencyAmount
-                value={totals.totalBilled}
-                className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground"
-              />
-            </div>
-            <span className="num-tabular mt-2.5 block text-[11px] leading-4 text-muted-foreground">
+            <CurrencyAmount
+              value={totals.totalBilled}
+              className="text-[19px] leading-none font-semibold tracking-[-0.02em] text-foreground"
+            />
+            <span className="num-tabular text-[10.5px] leading-tight text-muted-foreground">
               {store.udhariOrders.length}{" "}
               {store.udhariOrders.length === 1 ? "order" : "orders"}
             </span>
           </div>
 
-          <div className="px-5 py-4">
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
             <span className="metric-label">Collected</span>
-            <div className="mt-2">
-              <CurrencyAmount
-                value={totals.totalPaid}
-                className={cn(
-                  "text-[22px] leading-none font-semibold tracking-[-0.02em]",
-                  totals.totalPaid > 0 ? "text-income" : "text-muted-foreground"
-                )}
-              />
-            </div>
+            <CurrencyAmount
+              value={totals.totalPaid}
+              className={cn(
+                "text-[19px] leading-none font-semibold tracking-[-0.02em]",
+                totals.totalPaid > 0 ? "text-income" : "text-muted-foreground"
+              )}
+            />
             <span
               className={cn(
-                "num-tabular mt-2.5 block text-[11px] leading-4",
-                totals.totalAdvance > 0 ? "text-income" : "text-muted-foreground"
+                "num-tabular text-[10.5px] leading-tight",
+                totals.totalAdvance > 0
+                  ? "text-income"
+                  : "text-muted-foreground"
               )}
             >
+              {tickerMeta.recoveryLabel
+                ? `${tickerMeta.recoveryLabel} · `
+                : ""}
               {totals.totalAdvance > 0
                 ? `Advance held: ${formatINR(totals.totalAdvance)}`
                 : `${store.udhariPayments.length} ${store.udhariPayments.length === 1 ? "payment" : "payments"}`}
             </span>
+          </div>
+
+          <div className="flex items-center gap-2 px-4 py-3">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => onOpenAddOrder()}
+              className="h-8 text-xs font-medium whitespace-nowrap"
+            >
+              <Plus data-icon="inline-start" strokeWidth={1.6} />
+              <span>New Order</span>
+            </Button>
           </div>
         </div>
       </section>
@@ -1196,16 +1256,17 @@ export function UdhariView({
         </div>
       ) : (
         /* Khata workspace: customer rail/pane + selected-customer statement.
-           Tablet keeps the horizontal rail, desktop the 320px sidebar; phone
-           (< sm) uses Screen 1 list / Screen 2 detail master-detail. */
+           Tablet keeps the horizontal rail; desktop from `lg` uses the vertical
+           roster (268px at lg, 296px at xl); phone (< sm) uses Screen 1 list /
+           Screen 2 detail master-detail. */
         <div
           className={cn(
-            "mx-4 mb-6 grid grid-cols-1 max-sm:overflow-visible sm:overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:mx-6 xl:grid-cols-[320px_minmax(0,1fr)] xl:divide-x xl:divide-border/70",
+            "mx-4 mb-6 grid grid-cols-1 max-sm:overflow-visible sm:overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:mx-6 lg:grid-cols-[268px_minmax(0,1fr)] lg:divide-x lg:divide-border/70 xl:grid-cols-[296px_minmax(0,1fr)]",
             !mobileDetailVisible && "max-sm:hidden"
           )}
         >
           {/* Tablet: filter + horizontal customer rail (phone uses Screen 1 list) */}
-          <div className="hidden overflow-hidden border-b border-border/70 sm:block xl:hidden">
+          <div className="hidden overflow-hidden border-b border-border/70 sm:block lg:hidden">
             <div className="border-b border-border/70 bg-surface-warm px-4 py-2.5">
               <CustomerFilterToggle
                 filter={filter}
@@ -1354,7 +1415,7 @@ export function UdhariView({
           {/* Desktop: full customer roster */}
           <aside
             aria-label="Udhari customers"
-            className="hidden min-h-0 flex-col bg-card xl:flex"
+            className="hidden min-h-0 flex-col bg-card lg:flex"
           >
             <div className="border-b border-border/70 bg-surface-warm px-4 py-3">
               <CustomerFilterToggle
@@ -1475,7 +1536,7 @@ export function UdhariView({
           {/* Selected customer statement */}
           <section
             aria-label="Customer accumulation statement"
-            className="flex min-h-0 min-w-0 flex-col max-sm:overflow-visible sm:overflow-hidden xl:min-h-[380px]"
+            className="flex min-h-0 min-w-0 flex-col max-sm:overflow-visible sm:overflow-hidden lg:min-h-[380px]"
           >
             {/* Phone Screen 2 top back bar */}
             <div className="chrome-translucent sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 flex items-center border-b border-border/70 px-2 py-1 backdrop-blur sm:hidden">
