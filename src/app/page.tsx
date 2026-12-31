@@ -5,6 +5,7 @@ import { Columns2, LayoutGrid, List } from "lucide-react";
 import { toast } from "sonner";
 import { AppSidebar, type AppView } from "@/components/AppSidebar";
 import { AssistantView } from "@/components/AssistantView";
+import { CashbookPeopleRail } from "@/components/CashbookPeopleRail";
 import { CashMetricStrip } from "@/components/CashMetricStrip";
 import { DispatchMatrixSheet } from "@/components/DispatchMatrixSheet";
 import { Button } from "@/components/ui/button";
@@ -4063,6 +4064,18 @@ export default function DailyCashTallyPage() {
             />
             <LedgerWorkspace
               key="daily-cash"
+              desktopLeftRail={
+                <CashbookPeopleRail
+                  key={selectedDate}
+                  entries={currentDay.entries}
+                  profiles={profiles}
+                  pouchHandedOver={currentDay.pouchHandedOver}
+                  activePersonFilter={personFilter}
+                  onSelectPerson={handleSelectPerson}
+                  onClearPersonFilter={handleClearPersonFilter}
+                  onToggleHandedOver={handleTogglePouchHandedOver}
+                />
+              }
               modeFilter={modeFilter}
               onModeFilterChange={handleModeFilterChange}
               viewMode={ledgerViewMode}

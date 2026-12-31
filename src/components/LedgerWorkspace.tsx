@@ -46,7 +46,11 @@ import { computeChangeFromReceived } from "@/lib/change-given";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import { formatINR, getDefaultEntryLabel } from "@/lib/format";
 import { groupLedgerEntries, normalizeLedgerPartyAndMode } from "@/lib/ledger-groups";
-import { groupEntriesByPerson } from "@/lib/person-groups";
+import { matchesPersonFilter } from "@/lib/cashbook-people-rail";
+import {
+  UNASSIGNED_PERSON_KEY,
+  groupEntriesByPerson,
+} from "@/lib/person-groups";
 import {
   CHANNEL_LABELS,
   isSyntheticWalkInParty,
@@ -2474,6 +2478,8 @@ interface LedgerWorkspaceProps {
   /** Daily Cashbook-only person scope (clicked from the pouch handoff strip). */
   personFilter?: string | null;
   onClearPersonFilter?: () => void;
+  /** Desktop-only (`lg:+`) People & Pouch rail rendered left of the ledger. */
+  desktopLeftRail?: React.ReactNode;
 }
 
 export function LedgerWorkspace({
@@ -2510,12 +2516,16 @@ export function LedgerWorkspace({
   onOpenCustomerUdhari,
   personFilter = null,
   onClearPersonFilter,
+  desktopLeftRail,
 }: LedgerWorkspaceProps) {
   const [mobileColumn, setMobileColumn] = React.useState<MobileColumnTab>("income");
   const [mobileScope, setMobileScope] = React.useState<
     "all" | "income" | "expense"
   >("all");
   const [mobileGroupMode, setMobileGroupMode] = React.useState<
+    "person" | "flat"
+  >("person");
+  const [desktopGroupMode, setDesktopGroupMode] = React.useState<
     "person" | "flat"
   >("person");
   const [mobileExpandedId, setMobileExpandedId] = React.useState<string | null>(
@@ -2530,8 +2540,10 @@ export function LedgerWorkspace({
   }>({ open: false, type: "income" });
   const isSmUp = useIsSmUp();
   const { profiles } = useProfileControls();
+  const isUnassignedPersonFilter = personFilter === UNASSIGNED_PERSON_KEY;
   const personFilterName = React.useMemo(() => {
     if (!personFilter) return null;
+    if (personFilter === UNASSIGNED_PERSON_KEY) return "Direct / Unassigned";
     return (
       profiles.find((profile) => profile.id === personFilter)?.name ?? personFilter
     );
@@ -2595,7 +2607,7 @@ export function LedgerWorkspace({
       if (effectiveModeFilter !== "all" && entry.mode !== effectiveModeFilter) {
         return false;
       }
-      if (personFilter && entry.handledBy !== personFilter) {
+      if (!matchesPersonFilter(entry, personFilter)) {
         return false;
       }
       if (!q) return true;
@@ -2699,6 +2711,11 @@ export function LedgerWorkspace({
     mobileFeedEntries.length > 0;
   const showGroupedMobileFeed =
     canGroupMobileFeed && mobileGroupMode === "person";
+
+  // Desktop (`lg:+`) split columns default to person-grouped bands; an active
+  // single-person filter flattens automatically so the person header is never
+  // duplicated.
+  const desktopByPerson = desktopGroupMode === "person" && !personFilter;
 
   const isFiltered =
     (!fixedMode && modeFilter !== "all") ||
@@ -3125,6 +3142,14 @@ export function LedgerWorkspace({
       ? groupLedgerEntries(columnEntries)
       : groupLedgerEntries(columnEntries, normalizeLedgerPartyAndMode);
 
+    // Desktop-only person grouping: sm–lg single-column view keeps its
+    // existing party-rollup rendering untouched.
+    const showDesktopPersonGroups =
+      !hideHeaderOnMobile && desktopByPerson && columnEntries.length > 0;
+    const columnPersonGroups = showDesktopPersonGroups
+      ? groupEntriesByPerson(columnEntries, profiles, type)
+      : [];
+
     // In `All` mode the footer still spells out how much of the column moved
     // through the pouch versus the phone.
     const columnModeSplit = (() => {
@@ -3505,6 +3530,50 @@ export function LedgerWorkspace({
                       : "Enter a label and amount above."}
               </p>
             </div>
+          ) : showDesktopPersonGroups ? (
+            <ul className="divide-y divide-border">
+              {columnPersonGroups.map((group) => (
+                <React.Fragment key={group.key}>
+                  <li className="flex items-center justify-between gap-2 bg-surface-warm/60 px-4 py-1.5 sm:px-5">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[9px] leading-none font-semibold",
+                          group.profileId
+                            ? "bg-primary-soft text-foreground"
+                            : "bg-muted text-muted-foreground"
+                        )}
+                      >
+                        {group.initial}
+                      </span>
+                      <span className="truncate text-[11px] font-semibold text-foreground">
+                        {group.label}
+                      </span>
+                      {group.subtitle && (
+                        <span className="shrink-0 text-[10px] whitespace-nowrap text-muted-foreground">
+                          · {group.subtitle}
+                        </span>
+                      )}
+                      <span className="num-tabular shrink-0 text-[10.5px] whitespace-nowrap text-muted-foreground">
+                        · {group.count}{" "}
+                        {group.count === 1 ? "entry" : "entries"}
+                      </span>
+                    </span>
+                    <CurrencyAmount
+                      value={group.totalAmount}
+                      signed={isIncome}
+                      forceMinus={!isIncome}
+                      className={cn(
+                        "shrink-0 text-[11.5px] font-semibold",
+                        isIncome ? "text-income" : "text-expense"
+                      )}
+                    />
+                  </li>
+                  {group.entries.map((entry) => renderEntryRow(entry))}
+                </React.Fragment>
+              ))}
+            </ul>
           ) : (
             <ul className="divide-y divide-border">
               {columnGroups.map((group) => {
@@ -4546,7 +4615,9 @@ export function LedgerWorkspace({
         inset && "px-4 sm:px-6"
       )}
     >
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:rounded-lg">
+      <div className="flex min-w-0 flex-col lg:flex-row lg:items-start lg:gap-4">
+        {desktopLeftRail}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.04)] sm:rounded-lg">
         {/* Mobile 1-Tap Column / Table Switcher (<1024px) — 40px touch-friendly height */}
         <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-1.5 lg:hidden">
           {isSmUp ? (
@@ -4676,7 +4747,11 @@ export function LedgerWorkspace({
         {!fixedMode && personFilter && personFilterName && (
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border bg-card px-4 py-1.5 sm:px-5">
             <span className="text-[11px] text-muted-foreground">
-              Showing only {personFilterName}&apos;s entries
+              {isUnassignedPersonFilter ? (
+                "Showing only Direct / Unassigned entries"
+              ) : (
+                <>Showing only {personFilterName}&apos;s entries</>
+              )}
             </span>
             <button
               type="button"
@@ -4834,6 +4909,45 @@ export function LedgerWorkspace({
                   </ul>
                 )}
               </>
+            )}
+
+            {/* Desktop person grouping toolbar (lg:+) */}
+            {!personFilter && (
+              <div className="hidden items-center justify-between gap-2 border-b border-border bg-surface-warm/70 px-4 py-1.5 sm:px-5 lg:flex">
+                <span className="text-[11px] text-muted-foreground">
+                  {desktopByPerson ? "Grouped by person" : "Chronological"}
+                </span>
+                <div
+                  role="group"
+                  aria-label="Ledger grouping"
+                  className="inline-flex rounded-lg bg-muted p-0.5 dark:bg-background"
+                >
+                  {(
+                    [
+                      { id: "person", label: "By person" },
+                      { id: "flat", label: "Flat" },
+                    ] as const
+                  ).map((option) => {
+                    const active = desktopGroupMode === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setDesktopGroupMode(option.id)}
+                        className={cn(
+                          "min-h-6 rounded-md px-2.5 text-[11px] transition-colors motion-reduce:transition-none",
+                          active
+                            ? "bg-card font-medium text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                            : "font-normal text-muted-foreground"
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             {/* Desktop 50/50 Rojmel Split (>=1024px) */}
@@ -5219,6 +5333,7 @@ export function LedgerWorkspace({
             {renderCreditGivenBand()}
           </div>
         )}
+        </div>
       </div>
 
       {/* Phone Slice-Flow: dedicated entry sheet + floating 2-button dock,
