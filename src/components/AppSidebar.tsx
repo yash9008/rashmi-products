@@ -80,7 +80,7 @@ interface SidebarBodyProps {
   onClearAll: () => void;
   onOpenShopRates?: () => void;
   onNavigate?: () => void;
-  /** Desktop (`lg:`) rail expansion state for Daily Cashbook + Udhari. */
+  /** Desktop (`lg:`) rail expansion state for Daily Cashbook, Udhari + Pre-Orders. */
   desktopRailExpanded?: boolean;
   /** Toggles between the compact 56px icon rail and the full 232px sidebar. */
   onToggleDesktopRail?: () => void;
@@ -290,7 +290,9 @@ function SidebarBody({
               Daily Cash Tally
             </span>
           </div>
-          {(activeView === "daily" || activeView === "udhari") &&
+          {(activeView === "daily" ||
+            activeView === "udhari" ||
+            activeView === "preorders") &&
             desktopRailExpanded &&
             onToggleDesktopRail && (
               <button
@@ -811,10 +813,10 @@ interface CompactSidebarRailProps {
 }
 
 /**
- * 56px desktop (`lg:`) icon rail shown by default on the Daily Cashbook and
- * Udhari tabs so the 3-pane layout has room on a 13" laptop. Every control
- * carries a title and accessible label; pressing Expand restores the full
- * 232px sidebar.
+ * 56px desktop (`lg:`) icon rail shown by default on the Daily Cashbook,
+ * Udhari and Pre-Orders tabs so the 3-pane layout has room on a 13" laptop.
+ * Every control carries a title and accessible label; pressing Expand restores
+ * the full 232px sidebar.
  */
 function CompactSidebarRail({
   activeView,
@@ -972,12 +974,15 @@ export function AppSidebar({
   onMobileOpenChange,
   ...props
 }: AppSidebarProps) {
-  // Default to the compact 56px icon rail on the Daily Cashbook and Udhari
-  // tabs at `lg:`+. Expanding is opt-in and remembered for the session; the
-  // mobile drawer and every other tab keep the full 232px sidebar untouched.
+  // Default to the compact 56px icon rail on the Daily Cashbook, Udhari and
+  // Pre-Orders tabs at `lg:`+. Expanding is opt-in and remembered for the
+  // session; the mobile drawer and every other tab keep the full 232px
+  // sidebar untouched.
   const [desktopRailExpanded, setDesktopRailExpanded] = React.useState(false);
   const usesDesktopRail =
-    props.activeView === "daily" || props.activeView === "udhari";
+    props.activeView === "daily" ||
+    props.activeView === "udhari" ||
+    props.activeView === "preorders";
   const compactDesktopRail = usesDesktopRail && !desktopRailExpanded;
   // Four tabs keep every label whole at 375px (Pre-Orders stays reachable from
   // the sidebar drawer, where it carries its pending badge).

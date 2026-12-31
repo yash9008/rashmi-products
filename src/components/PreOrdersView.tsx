@@ -34,7 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatINR } from "@/lib/format";
+import { formatINR, formatShortDate, parseISODate, toISODate } from "@/lib/format";
 import {
   collectUdhariPartyKeys,
   resolvePartyChannel,
@@ -49,6 +49,11 @@ import {
   formatPreOrderDateLabel,
   type KitchenPrepItem,
 } from "@/lib/preorders";
+import {
+  buildPreOrdersScheduleRail,
+  matchesScheduleSelection,
+  type ScheduleRailSelection,
+} from "@/lib/preorders-rail";
 import type {
   CustomerChannel,
   LedgerStore,
@@ -111,6 +116,157 @@ function formatUnitLabel(unit: ProductUnit): string {
   if (unit === "pkt") return "pkt";
   if (unit === "kg") return "kg";
   return "pc";
+}
+
+function compareQueueOrders(a: PreOrder, b: PreOrder): number {
+  if (a.deliveryDate !== b.deliveryDate) {
+    return a.deliveryDate.localeCompare(b.deliveryDate);
+  }
+  const slotA = a.deliverySlot ?? "";
+  const slotB = b.deliverySlot ?? "";
+  if (slotA !== slotB) {
+    if (!slotA) return 1;
+    if (!slotB) return -1;
+    return slotA.localeCompare(slotB);
+  }
+  return a.createdAt.localeCompare(b.createdAt);
+}
+
+function matchesOrderSearch(order: PreOrder, query: string): boolean {
+  if (!query) return true;
+  const haystack = [
+    order.customer,
+    order.phone ?? "",
+    order.campaign ?? "",
+    order.deliverySlot ?? "",
+    order.note ?? "",
+    ...order.items.map((item) => item.productName),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(query);
+}
+
+const LG_QUERY = "(min-width: 1024px)";
+function subscribeLg(onChange: () => void) {
+  const mql = window.matchMedia(LG_QUERY);
+  mql.addEventListener("change", onChange);
+  return () => mql.removeEventListener("change", onChange);
+}
+const getLgSnapshot = () => window.matchMedia(LG_QUERY).matches;
+const getServerLgSnapshot = () => false;
+
+function useIsLgUp() {
+  return React.useSyncExternalStore(
+    subscribeLg,
+    getLgSnapshot,
+    getServerLgSnapshot
+  );
+}
+
+function addDaysISO(dateStr: string, days: number): string {
+  const dt = parseISODate(dateStr);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return toISODate(dt);
+}
+
+function formatRailDateLabel(date: string, todayISO: string): string {
+  if (todayISO && date === todayISO) {
+    return `Today · ${formatShortDate(date)}`;
+  }
+  if (todayISO && date === addDaysISO(todayISO, 1)) {
+    return `Tomorrow · ${formatShortDate(date)}`;
+  }
+  return formatShortDate(date);
+}
+
+function isSameSelection(
+  a: ScheduleRailSelection,
+  b: ScheduleRailSelection
+): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "date" && b.kind === "date") return a.date === b.date;
+  if (a.kind === "campaign" && b.kind === "campaign") {
+    return a.campaignKey === b.campaignKey;
+  }
+  return true;
+}
+
+type RailValueTone = "udhari" | "income" | "expense" | "muted";
+
+const railSectionLabelClass =
+  "px-3 pt-2.5 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase";
+
+function ScheduleRailRow({
+  label,
+  sublabel,
+  value,
+  valueTone,
+  active,
+  onSelect,
+}: {
+  label: string;
+  sublabel: string;
+  value: string;
+  valueTone: RailValueTone;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onSelect}
+      className={cn(
+        "flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition-colors motion-reduce:transition-none",
+        active ? "bg-primary-soft" : "hover:bg-surface-warm/70"
+      )}
+    >
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate text-xs font-medium text-foreground">
+          {label}
+        </span>
+        <span className="num-tabular truncate text-[10.5px] leading-tight text-muted-foreground">
+          {sublabel}
+        </span>
+      </span>
+      <span
+        className={cn(
+          "num-tabular shrink-0 text-[11.5px] font-semibold whitespace-nowrap",
+          valueTone === "udhari"
+            ? "text-udhari"
+            : valueTone === "income"
+              ? "text-income"
+              : valueTone === "expense"
+                ? "text-expense"
+                : "text-muted-foreground"
+        )}
+      >
+        {value}
+      </span>
+    </button>
+  );
+}
+
+function TickerStatusPill({
+  label,
+  tone,
+}: {
+  label: string;
+  tone: "udhari" | "income";
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10.5px] leading-none font-semibold whitespace-nowrap",
+        tone === "udhari"
+          ? "border-udhari/30 bg-udhari-soft text-udhari"
+          : "border-income/30 bg-income-soft text-income"
+      )}
+    >
+      {label}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: PreOrder["status"] }) {
@@ -391,6 +547,32 @@ export function PreOrdersView({
   const [statusFilter, setStatusFilter] =
     React.useState<QueueStatusFilter>("active");
   const [prepDateFilter, setPrepDateFilter] = React.useState<string>("all");
+  // Desktop (`lg:`+) Delivery Schedule rail selection; tablet/mobile keep the
+  // existing campaign + status filter bar below.
+  const [scheduleSelection, setScheduleSelection] =
+    React.useState<ScheduleRailSelection>({ kind: "all_active" });
+
+  const rail = React.useMemo(
+    () => buildPreOrdersScheduleRail(orders, todayISO),
+    [orders, todayISO]
+  );
+
+  const selectSchedule = (next: ScheduleRailSelection) => {
+    setScheduleSelection(next);
+    // Keep Kitchen Prep in sync with the rail: a date narrows prep to that
+    // day, a campaign narrows prep to that campaign, and any other selection
+    // resets prep to all upcoming orders.
+    if (next.kind === "date") {
+      setPrepDateFilter(next.date);
+      setCampaignFilter("all");
+    } else if (next.kind === "campaign") {
+      setPrepDateFilter("all");
+      setCampaignFilter(next.label);
+    } else {
+      setPrepDateFilter("all");
+      setCampaignFilter("all");
+    }
+  };
 
   const campaigns = React.useMemo(() => {
     const seen = new Set<string>();
@@ -424,33 +606,23 @@ export function PreOrdersView({
         } else if (statusFilter === "cancelled") {
           if (order.status !== "cancelled") return false;
         }
-        if (!query) return true;
-        const haystack = [
-          order.customer,
-          order.phone ?? "",
-          order.campaign ?? "",
-          order.deliverySlot ?? "",
-          order.note ?? "",
-          ...order.items.map((item) => item.productName),
-        ]
-          .join(" ")
-          .toLowerCase();
-        return haystack.includes(query);
+        return matchesOrderSearch(order, query);
       })
-      .sort((a, b) => {
-        if (a.deliveryDate !== b.deliveryDate) {
-          return a.deliveryDate.localeCompare(b.deliveryDate);
-        }
-        const slotA = a.deliverySlot ?? "";
-        const slotB = b.deliverySlot ?? "";
-        if (slotA !== slotB) {
-          if (!slotA) return 1;
-          if (!slotB) return -1;
-          return slotA.localeCompare(slotB);
-        }
-        return a.createdAt.localeCompare(b.createdAt);
-      });
+      .sort(compareQueueOrders);
   }, [orders, campaignFilter, statusFilter, search]);
+
+  const desktopQueue = React.useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return orders
+      .filter((order) =>
+        matchesScheduleSelection(order, scheduleSelection, todayISO)
+      )
+      .filter((order) => matchesOrderSearch(order, query))
+      .sort(compareQueueOrders);
+  }, [orders, scheduleSelection, search, todayISO]);
+
+  const isLgUp = useIsLgUp();
+  const activeQueue = isLgUp ? desktopQueue : queue;
 
   const activeOrders = React.useMemo(
     () =>
@@ -777,8 +949,8 @@ export function PreOrdersView({
           </div>
         </div>
 
-        {/* Unified 4-column hairline KPI bar (sm+) */}
-        <div className="mt-4 hidden grid-cols-2 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:grid lg:grid-cols-[1.25fr_1fr_1fr_1fr] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+        {/* Unified 4-column hairline KPI bar (sm..lg tablet) */}
+        <div className="mt-4 hidden grid-cols-2 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:grid lg:hidden dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="col-span-2 min-w-0 border-b border-border/70 bg-surface-warm/65 px-4 py-3.5 sm:px-5 sm:py-4 lg:col-span-1 lg:border-r lg:border-b-0 dark:bg-surface-warm/40">
             <span className="metric-label">Total Booked</span>
             <div className="mt-1.5">
@@ -848,8 +1020,111 @@ export function PreOrdersView({
           </div>
         </div>
 
-        {/* De-boxed campaign & status filter bar */}
-        <div className="mt-4 flex flex-col gap-2.5">
+        {/* Desktop Pre-Orders Ticker — one slim hairline bar at lg+: warm
+            pending-delivery hero cell, advance/balance/kitchen cells, and the
+            primary New Pre-Order CTA. Mobile hero and tablet bar stay as-is. */}
+        <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:divide-x lg:divide-border/70">
+          <div className="flex min-w-0 flex-col justify-center gap-1 bg-surface-warm/65 px-4 py-3 dark:bg-surface-warm/40">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="metric-label shrink-0 whitespace-nowrap">
+                Pending Delivery
+              </span>
+              {rail.dueTodayCount > 0 ? (
+                <TickerStatusPill
+                  label={`${rail.dueTodayCount} today`}
+                  tone="udhari"
+                />
+              ) : rail.activeCount === 0 ? (
+                <TickerStatusPill label="All clear" tone="income" />
+              ) : null}
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="num-tabular text-[25px] leading-none font-semibold tracking-[-0.025em] text-foreground">
+                {rail.activeCount}
+              </span>
+              <span className="text-xs font-medium text-muted-foreground">
+                {rail.activeCount === 1 ? "order" : "orders"}
+              </span>
+            </div>
+            <span className="num-tabular truncate text-[10.5px] leading-tight text-muted-foreground">
+              Booked {formatINR(kpis.totalBooked)} · {kpis.shopCount} shops ·{" "}
+              {kpis.directCount} direct
+            </span>
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
+            <span className="metric-label whitespace-nowrap">
+              Advance &amp; Collected (जमा)
+            </span>
+            <CurrencyAmount
+              value={kpis.totalCollected}
+              className={cn(
+                "text-[19px] leading-none font-semibold tracking-[-0.02em]",
+                kpis.totalCollected > 0
+                  ? "text-income"
+                  : "text-muted-foreground"
+              )}
+            />
+            <span className="text-[10.5px] leading-tight text-muted-foreground">
+              Synced to Cashbook
+            </span>
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
+            <span className="metric-label whitespace-nowrap">
+              Balance on Delivery
+            </span>
+            <CurrencyAmount
+              value={kpis.totalBalanceDue}
+              className={cn(
+                "text-[19px] leading-none font-semibold tracking-[-0.02em]",
+                kpis.totalBalanceDue > 0
+                  ? "text-udhari"
+                  : "text-muted-foreground"
+              )}
+            />
+            <span className="num-tabular text-[10.5px] leading-tight text-muted-foreground">
+              {kpis.pendingCount} pending{" "}
+              {kpis.pendingCount === 1 ? "order" : "orders"}
+            </span>
+          </div>
+
+          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
+            <span className="metric-label whitespace-nowrap">
+              Kitchen Target
+            </span>
+            <div className="num-tabular text-[19px] leading-none font-semibold tracking-[-0.02em] text-foreground">
+              {topPrep
+                ? `${topPrep.totalQty} ${formatUnitLabel(topPrep.unit)}`
+                : "—"}
+            </div>
+            <span className="truncate text-[10.5px] leading-tight text-muted-foreground">
+              {topPrep
+                ? `${topPrep.productName} · ${slotCount} ${
+                    slotCount === 1 ? "slot" : "slots"
+                  }`
+                : "No active prep"}
+            </span>
+          </div>
+
+          {onOpenNewPreOrder && (
+            <div className="flex items-center px-4 py-3">
+              <Button
+                type="button"
+                size="sm"
+                onClick={onOpenNewPreOrder}
+                className="h-8 text-xs font-medium whitespace-nowrap"
+              >
+                <Plus data-icon="inline-start" strokeWidth={1.6} />
+                <span>New Pre-Order</span>
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* De-boxed campaign & status filter bar (hidden at lg+ where the
+            Delivery Schedule rail owns desktop filtering) */}
+        <div className="mt-4 flex flex-col gap-2.5 lg:hidden">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
               Campaign
@@ -956,7 +1231,142 @@ export function PreOrdersView({
           )}
         </div>
       ) : (
-        <div className="mx-4 mb-6 flex flex-col gap-3 sm:mx-6">
+        <div className="mx-4 mb-6 flex flex-col gap-3 sm:mx-6 lg:flex-row lg:items-start lg:gap-4">
+          {/* Desktop Delivery Schedule rail (lg+ only) */}
+          <aside
+            aria-label="Delivery schedule"
+            className="hidden w-[256px] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.03)] lg:flex xl:w-[272px] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-2">
+              <h2 className="min-w-0 truncate text-xs font-semibold text-foreground">
+                Delivery Schedule
+              </h2>
+              <span className="num-tabular inline-flex shrink-0 items-center rounded-full border border-border bg-card px-2 py-0.5 text-[10.5px] leading-none font-medium whitespace-nowrap text-muted-foreground">
+                {rail.activeCount} open
+              </span>
+            </div>
+
+            <div className="flex flex-col py-1">
+              <ScheduleRailRow
+                label="All upcoming"
+                sublabel={`${rail.activeCount} ${
+                  rail.activeCount === 1 ? "order" : "orders"
+                }${
+                  rail.overdueCount > 0
+                    ? ` · ${rail.overdueCount} overdue`
+                    : ""
+                }`}
+                value={formatINR(rail.activeBalanceDue)}
+                valueTone={rail.activeBalanceDue > 0 ? "udhari" : "muted"}
+                active={isSameSelection(scheduleSelection, {
+                  kind: "all_active",
+                })}
+                onSelect={() => selectSchedule({ kind: "all_active" })}
+              />
+              {rail.overdueCount > 0 && (
+                <ScheduleRailRow
+                  label="Overdue"
+                  sublabel={`${rail.overdueCount} ${
+                    rail.overdueCount === 1 ? "order" : "orders"
+                  } past delivery date`}
+                  value={formatINR(rail.overdueBalanceDue)}
+                  valueTone="expense"
+                  active={isSameSelection(scheduleSelection, {
+                    kind: "overdue",
+                  })}
+                  onSelect={() => selectSchedule({ kind: "overdue" })}
+                />
+              )}
+              {rail.upcomingDates.length > 0 && (
+                <>
+                  <span className={railSectionLabelClass}>Dates</span>
+                  {rail.upcomingDates.map((row) => (
+                    <ScheduleRailRow
+                      key={row.date}
+                      label={formatRailDateLabel(row.date, todayISO)}
+                      sublabel={`${row.count} ${
+                        row.count === 1 ? "order" : "orders"
+                      }${
+                        row.readyCount > 0
+                          ? ` · ${row.readyCount} ready`
+                          : ""
+                      }`}
+                      value={formatINR(row.balanceDue)}
+                      valueTone={row.balanceDue > 0 ? "udhari" : "muted"}
+                      active={isSameSelection(scheduleSelection, {
+                        kind: "date",
+                        date: row.date,
+                      })}
+                      onSelect={() =>
+                        selectSchedule({ kind: "date", date: row.date })
+                      }
+                    />
+                  ))}
+                </>
+              )}
+            </div>
+
+            {(rail.campaigns.length > 1 ||
+              rail.campaigns.some((c) => c.campaignKey !== "general")) && (
+              <div className="flex flex-col border-t border-border/70 py-1">
+                <span className={railSectionLabelClass}>Campaigns</span>
+                {rail.campaigns.map((campaign) => (
+                  <ScheduleRailRow
+                    key={campaign.campaignKey}
+                    label={campaign.label}
+                    sublabel={`${campaign.count} ${
+                      campaign.count === 1 ? "order" : "orders"
+                    }`}
+                    value={formatINR(campaign.balanceDue)}
+                    valueTone={campaign.balanceDue > 0 ? "udhari" : "muted"}
+                    active={isSameSelection(scheduleSelection, {
+                      kind: "campaign",
+                      campaignKey: campaign.campaignKey,
+                      label: campaign.label,
+                    })}
+                    onSelect={() =>
+                      selectSchedule({
+                        kind: "campaign",
+                        campaignKey: campaign.campaignKey,
+                        label: campaign.label,
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-col border-t border-border/70 py-1">
+              <ScheduleRailRow
+                label="Delivered"
+                sublabel={`${rail.deliveredCount} ${
+                  rail.deliveredCount === 1 ? "order" : "orders"
+                } completed`}
+                value={String(rail.deliveredCount)}
+                valueTone="income"
+                active={isSameSelection(scheduleSelection, {
+                  kind: "delivered",
+                })}
+                onSelect={() => selectSchedule({ kind: "delivered" })}
+              />
+              {rail.cancelledCount > 0 && (
+                <ScheduleRailRow
+                  label="Cancelled"
+                  sublabel={`${rail.cancelledCount} ${
+                    rail.cancelledCount === 1 ? "order" : "orders"
+                  }`}
+                  value={String(rail.cancelledCount)}
+                  valueTone="muted"
+                  active={isSameSelection(scheduleSelection, {
+                    kind: "cancelled",
+                  })}
+                  onSelect={() => selectSchedule({ kind: "cancelled" })}
+                />
+              )}
+            </div>
+          </aside>
+
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
           {/* Kitchen Prep Target card */}
           <section
             aria-label="Kitchen prep target"
@@ -983,7 +1393,7 @@ export function PreOrdersView({
               </Button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 px-5 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 px-5 py-2.5 lg:hidden">
               <button
                 type="button"
                 onClick={() => setPrepDateFilter("all")}
@@ -1058,13 +1468,13 @@ export function PreOrdersView({
                   Delivery &amp; Collection Queue
                 </h2>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  Sorted by delivery date and slot · {queue.length}{" "}
-                  {queue.length === 1 ? "order" : "orders"} shown
+                  Sorted by delivery date and slot · {activeQueue.length}{" "}
+                  {activeQueue.length === 1 ? "order" : "orders"} shown
                 </p>
               </div>
             </div>
 
-            {queue.length === 0 ? (
+            {activeQueue.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <p className="text-[13px] font-medium text-foreground">
                   No pre-orders match these filters
@@ -1101,7 +1511,7 @@ export function PreOrdersView({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {queue.map((order) => {
+                      {activeQueue.map((order) => {
                         const balance = computePreOrderBalance(order);
                         const channel = resolveOrderChannel(
                           order,
@@ -1227,7 +1637,7 @@ export function PreOrdersView({
 
                 {/* Mobile stacked cards (< md — calm hairline cards, zero clipping) */}
                 <div className="flex flex-col gap-2.5 p-3 md:hidden">
-                  {queue.map((order) => {
+                  {activeQueue.map((order) => {
                     const balance = computePreOrderBalance(order);
                     const channel = resolveOrderChannel(
                       order,
@@ -1351,6 +1761,7 @@ export function PreOrdersView({
               </>
             )}
           </section>
+          </div>
         </div>
       )}
 
