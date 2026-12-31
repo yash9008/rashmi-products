@@ -17,6 +17,8 @@ import {
   MessageSquareText,
   Moon,
   PackageCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   RotateCcw,
   Sun,
@@ -78,6 +80,10 @@ interface SidebarBodyProps {
   onClearAll: () => void;
   onOpenShopRates?: () => void;
   onNavigate?: () => void;
+  /** Daily Cashbook-only desktop (`lg:`) rail expansion state. */
+  dailyRailExpanded?: boolean;
+  /** Toggles between the compact 56px icon rail and the full 232px sidebar. */
+  onToggleDailyRail?: () => void;
 }
 
 function formatSyncTime(ts: number | null): string {
@@ -136,6 +142,8 @@ function SidebarBody({
   onClearAll,
   onOpenShopRates,
   onNavigate,
+  dailyRailExpanded = false,
+  onToggleDailyRail,
 }: SidebarBodyProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const { isDark, toggleTheme } = useTheme();
@@ -282,6 +290,19 @@ function SidebarBody({
               Daily Cash Tally
             </span>
           </div>
+          {activeView === "daily" &&
+            dailyRailExpanded &&
+            onToggleDailyRail && (
+              <button
+                type="button"
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+                onClick={onToggleDailyRail}
+                className="ml-auto hidden size-7 shrink-0 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring lg:inline-flex"
+              >
+                <PanelLeftClose className="size-4" strokeWidth={1.6} />
+              </button>
+            )}
         </div>
 
         {/* Primary Navigation */}
@@ -771,6 +792,175 @@ function SidebarBody({
   );
 }
 
+const compactRailButtonClass = (isActive: boolean) =>
+  cn(
+    "relative inline-flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+    isActive
+      ? cn("bg-sidebar-active text-sidebar-active-foreground", activePillShadow)
+      : "text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+  );
+
+interface CompactSidebarRailProps {
+  activeView: AppView;
+  onChangeView: (view: AppView) => void;
+  totalUdhariPending: number;
+  pendingPreOrdersCount: number;
+  statementBadgeLabel: string;
+  onOpenShopRates?: () => void;
+  onToggleDailyRail: () => void;
+}
+
+/**
+ * 56px desktop (`lg:`) icon rail shown by default on the Daily Cashbook so the
+ * 3-pane layout has room on a 13" laptop. Every control carries a title and
+ * accessible label; pressing Expand restores the full 232px sidebar.
+ */
+function CompactSidebarRail({
+  activeView,
+  onChangeView,
+  totalUdhariPending,
+  pendingPreOrdersCount,
+  statementBadgeLabel,
+  onOpenShopRates,
+  onToggleDailyRail,
+}: CompactSidebarRailProps) {
+  const { isDark, toggleTheme } = useTheme();
+  const navItems: Array<{
+    id: AppView;
+    label: string;
+    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+    dot?: boolean;
+    badgeCount?: number;
+  }> = [
+    { id: "assistant", label: "Assistant", icon: MessageSquareText },
+    { id: "daily", label: "Daily Cashbook", icon: BookOpen },
+    {
+      id: "udhari",
+      label:
+        totalUdhariPending > 0
+          ? `Udhari · ${formatINR(totalUdhariPending)} pending`
+          : "Udhari",
+      icon: HandCoins,
+      dot: totalUdhariPending > 0,
+    },
+    {
+      id: "preorders",
+      label:
+        pendingPreOrdersCount > 0
+          ? `Pre-Orders · ${pendingPreOrdersCount} pending`
+          : "Pre-Orders",
+      icon: PackageCheck,
+      badgeCount: pendingPreOrdersCount,
+    },
+    {
+      id: "statements",
+      label: `Statements · ${statementBadgeLabel}`,
+      icon: BarChart3,
+    },
+  ];
+
+  return (
+    <div className="flex h-full flex-col items-center justify-between bg-sidebar text-sidebar-foreground">
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-4 px-1.5 py-4">
+        <BrandLogo className="size-8 shrink-0 rounded-lg shadow-[0_1px_2px_rgba(0,0,0,0.28)]" />
+        <nav
+          aria-label="Primary navigation"
+          className="flex shrink-0 flex-col items-center gap-1"
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={item.label}
+                aria-label={item.label}
+                aria-current={isActive ? "page" : undefined}
+                onClick={() => onChangeView(item.id)}
+                className={compactRailButtonClass(isActive)}
+              >
+                <Icon
+                  className="size-[18px]"
+                  strokeWidth={isActive ? 1.9 : 1.6}
+                />
+                {item.dot && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-udhari"
+                  />
+                )}
+                {item.badgeCount !== undefined && item.badgeCount > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "num-tabular absolute -top-0.5 -right-0.5 inline-flex min-w-4 items-center justify-center rounded-full px-1 py-0.5 text-[9px] leading-none font-semibold",
+                      isActive
+                        ? "bg-sidebar-active text-sidebar-active-foreground"
+                        : "bg-udhari-soft text-udhari dark:bg-udhari/15"
+                    )}
+                  >
+                    {item.badgeCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="flex shrink-0 flex-col items-center gap-1 border-t border-sidebar-border px-1.5 py-2.5">
+        {onOpenShopRates && (
+          <button
+            type="button"
+            title="Shop Rates"
+            aria-label="Shop Rates"
+            onClick={onOpenShopRates}
+            className={compactRailButtonClass(false)}
+          >
+            <IndianRupee
+              className="size-[18px]"
+              strokeWidth={1.6}
+              aria-hidden="true"
+            />
+          </button>
+        )}
+        <button
+          type="button"
+          title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+          aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+          onClick={toggleTheme}
+          className={compactRailButtonClass(false)}
+        >
+          <Moon
+            className="size-[18px] dark:hidden"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+          <Sun
+            className="hidden size-[18px] dark:block"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+        </button>
+        <button
+          type="button"
+          title="Expand sidebar"
+          aria-label="Expand sidebar"
+          onClick={onToggleDailyRail}
+          className={compactRailButtonClass(false)}
+        >
+          <PanelLeftOpen
+            className="size-[18px]"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface AppSidebarProps extends Omit<SidebarBodyProps, "onNavigate"> {
   mobileOpen: boolean;
   onMobileOpenChange: (open: boolean) => void;
@@ -781,6 +971,12 @@ export function AppSidebar({
   onMobileOpenChange,
   ...props
 }: AppSidebarProps) {
+  // Default to the compact 56px icon rail on the Daily Cashbook at `lg:`+.
+  // Expanding is opt-in and remembered for the session; the mobile drawer and
+  // every other tab keep the full 232px sidebar untouched.
+  const [dailyRailExpanded, setDailyRailExpanded] = React.useState(false);
+  const isDailyView = props.activeView === "daily";
+  const compactDailyRail = isDailyView && !dailyRailExpanded;
   // Four tabs keep every label whole at 375px (Pre-Orders stays reachable from
   // the sidebar drawer, where it carries its pending badge).
   const mobileTabs: Array<{
@@ -804,10 +1000,36 @@ export function AppSidebar({
     <>
       <aside
         aria-label="Workspace navigation"
-        className="no-print hidden w-[232px] shrink-0 border-r border-sidebar-border bg-sidebar md:block"
+        className={cn(
+          "no-print hidden shrink-0 border-r border-sidebar-border bg-sidebar md:block",
+          compactDailyRail ? "w-[232px] lg:w-[56px]" : "w-[232px]"
+        )}
       >
         <div className="pt-safe pb-safe sticky top-0 h-screen">
-          <SidebarBody {...props} />
+          <div className={cn("h-full", compactDailyRail && "lg:hidden")}>
+            <SidebarBody
+              {...props}
+              dailyRailExpanded={dailyRailExpanded}
+              onToggleDailyRail={
+                isDailyView
+                  ? () => setDailyRailExpanded((prev) => !prev)
+                  : undefined
+              }
+            />
+          </div>
+          {compactDailyRail && (
+            <div className="hidden h-full lg:block">
+              <CompactSidebarRail
+                activeView={props.activeView}
+                onChangeView={props.onChangeView}
+                totalUdhariPending={props.totalUdhariPending}
+                pendingPreOrdersCount={props.pendingPreOrdersCount ?? 0}
+                statementBadgeLabel={props.statementBadgeLabel}
+                onOpenShopRates={props.onOpenShopRates}
+                onToggleDailyRail={() => setDailyRailExpanded(true)}
+              />
+            </div>
+          )}
         </div>
       </aside>
 
