@@ -80,10 +80,10 @@ interface SidebarBodyProps {
   onClearAll: () => void;
   onOpenShopRates?: () => void;
   onNavigate?: () => void;
-  /** Daily Cashbook-only desktop (`lg:`) rail expansion state. */
-  dailyRailExpanded?: boolean;
+  /** Desktop (`lg:`) rail expansion state for Daily Cashbook + Udhari. */
+  desktopRailExpanded?: boolean;
   /** Toggles between the compact 56px icon rail and the full 232px sidebar. */
-  onToggleDailyRail?: () => void;
+  onToggleDesktopRail?: () => void;
 }
 
 function formatSyncTime(ts: number | null): string {
@@ -142,8 +142,8 @@ function SidebarBody({
   onClearAll,
   onOpenShopRates,
   onNavigate,
-  dailyRailExpanded = false,
-  onToggleDailyRail,
+  desktopRailExpanded = false,
+  onToggleDesktopRail,
 }: SidebarBodyProps) {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const { isDark, toggleTheme } = useTheme();
@@ -290,14 +290,14 @@ function SidebarBody({
               Daily Cash Tally
             </span>
           </div>
-          {activeView === "daily" &&
-            dailyRailExpanded &&
-            onToggleDailyRail && (
+          {(activeView === "daily" || activeView === "udhari") &&
+            desktopRailExpanded &&
+            onToggleDesktopRail && (
               <button
                 type="button"
                 title="Collapse sidebar"
                 aria-label="Collapse sidebar"
-                onClick={onToggleDailyRail}
+                onClick={onToggleDesktopRail}
                 className="ml-auto hidden size-7 shrink-0 items-center justify-center rounded-md text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring lg:inline-flex"
               >
                 <PanelLeftClose className="size-4" strokeWidth={1.6} />
@@ -807,13 +807,14 @@ interface CompactSidebarRailProps {
   pendingPreOrdersCount: number;
   statementBadgeLabel: string;
   onOpenShopRates?: () => void;
-  onToggleDailyRail: () => void;
+  onToggleDesktopRail: () => void;
 }
 
 /**
- * 56px desktop (`lg:`) icon rail shown by default on the Daily Cashbook so the
- * 3-pane layout has room on a 13" laptop. Every control carries a title and
- * accessible label; pressing Expand restores the full 232px sidebar.
+ * 56px desktop (`lg:`) icon rail shown by default on the Daily Cashbook and
+ * Udhari tabs so the 3-pane layout has room on a 13" laptop. Every control
+ * carries a title and accessible label; pressing Expand restores the full
+ * 232px sidebar.
  */
 function CompactSidebarRail({
   activeView,
@@ -822,7 +823,7 @@ function CompactSidebarRail({
   pendingPreOrdersCount,
   statementBadgeLabel,
   onOpenShopRates,
-  onToggleDailyRail,
+  onToggleDesktopRail,
 }: CompactSidebarRailProps) {
   const { isDark, toggleTheme } = useTheme();
   const navItems: Array<{
@@ -947,7 +948,7 @@ function CompactSidebarRail({
           type="button"
           title="Expand sidebar"
           aria-label="Expand sidebar"
-          onClick={onToggleDailyRail}
+          onClick={onToggleDesktopRail}
           className={compactRailButtonClass(false)}
         >
           <PanelLeftOpen
@@ -971,12 +972,13 @@ export function AppSidebar({
   onMobileOpenChange,
   ...props
 }: AppSidebarProps) {
-  // Default to the compact 56px icon rail on the Daily Cashbook at `lg:`+.
-  // Expanding is opt-in and remembered for the session; the mobile drawer and
-  // every other tab keep the full 232px sidebar untouched.
-  const [dailyRailExpanded, setDailyRailExpanded] = React.useState(false);
-  const isDailyView = props.activeView === "daily";
-  const compactDailyRail = isDailyView && !dailyRailExpanded;
+  // Default to the compact 56px icon rail on the Daily Cashbook and Udhari
+  // tabs at `lg:`+. Expanding is opt-in and remembered for the session; the
+  // mobile drawer and every other tab keep the full 232px sidebar untouched.
+  const [desktopRailExpanded, setDesktopRailExpanded] = React.useState(false);
+  const usesDesktopRail =
+    props.activeView === "daily" || props.activeView === "udhari";
+  const compactDesktopRail = usesDesktopRail && !desktopRailExpanded;
   // Four tabs keep every label whole at 375px (Pre-Orders stays reachable from
   // the sidebar drawer, where it carries its pending badge).
   const mobileTabs: Array<{
@@ -1002,22 +1004,22 @@ export function AppSidebar({
         aria-label="Workspace navigation"
         className={cn(
           "no-print hidden shrink-0 border-r border-sidebar-border bg-sidebar md:block",
-          compactDailyRail ? "w-[232px] lg:w-[56px]" : "w-[232px]"
+          compactDesktopRail ? "w-[232px] lg:w-[56px]" : "w-[232px]"
         )}
       >
         <div className="pt-safe pb-safe sticky top-0 h-screen">
-          <div className={cn("h-full", compactDailyRail && "lg:hidden")}>
+          <div className={cn("h-full", compactDesktopRail && "lg:hidden")}>
             <SidebarBody
               {...props}
-              dailyRailExpanded={dailyRailExpanded}
-              onToggleDailyRail={
-                isDailyView
-                  ? () => setDailyRailExpanded((prev) => !prev)
+              desktopRailExpanded={desktopRailExpanded}
+              onToggleDesktopRail={
+                usesDesktopRail
+                  ? () => setDesktopRailExpanded((prev) => !prev)
                   : undefined
               }
             />
           </div>
-          {compactDailyRail && (
+          {compactDesktopRail && (
             <div className="hidden h-full lg:block">
               <CompactSidebarRail
                 activeView={props.activeView}
@@ -1026,7 +1028,7 @@ export function AppSidebar({
                 pendingPreOrdersCount={props.pendingPreOrdersCount ?? 0}
                 statementBadgeLabel={props.statementBadgeLabel}
                 onOpenShopRates={props.onOpenShopRates}
-                onToggleDailyRail={() => setDailyRailExpanded(true)}
+                onToggleDesktopRail={() => setDesktopRailExpanded(true)}
               />
             </div>
           )}
