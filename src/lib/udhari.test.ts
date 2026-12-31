@@ -10,6 +10,7 @@ import {
   formatOrderQtyLabel,
   getLatestTimelineCutoff,
   getRememberedUnitRate,
+  groupUdhariTimeline,
   isValidUdhariBillCutoffs,
   moveUdhariBillCutoff,
   normalizeDeliveryCharge,
@@ -991,6 +992,152 @@ test("T17: pkt→kg normalization strips piecesPerPacket and zero/negative/NaN d
     assert.ok(!bill.includes("डिलिव्हरी"), `bill unexpectedly printed delivery:\n${bill}`);
     assert.ok(!bill.includes("+ डिलिव्हरी ₹0"));
   }
+});
+
+// --- Date-grouped Udhari timeline ------------------------------------------
+
+test("day grouping 1: same-date orders separated by a same-date payment never merge", () => {
+  const orders = [
+    makeOrder("A", "2026-12-26", 500, "Khedekar", "2026-12-26T09:00:00.000Z"),
+    makeOrder("B", "2026-12-26", 200, "Khedekar", "2026-12-26T11:00:00.000Z"),
+  ];
+  const payments = [
+    makePayment("P", "2026-12-26", 500, "Khedekar", "2026-12-26T10:00:00.000Z"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const grouped = groupUdhariTimeline(summary.timeline);
+
+  assert.equal(grouped.length, 3);
+  const first = grouped[0];
+  const middle = grouped[1];
+  const last = grouped[2];
+  assert.ok(first.kind === "order-group");
+  assert.ok(middle.kind === "payment");
+  assert.ok(last.kind === "order-group");
+  assert.deepEqual(first.items.map((item) => item.order.id), ["A"]);
+  assert.equal(first.totalAmount, 500);
+  assert.equal(first.runningBalance, 500);
+  assert.equal(middle.item.payment.id, "P");
+  assert.equal(middle.item.runningBalance, 0);
+  assert.deepEqual(last.items.map((item) => item.order.id), ["B"]);
+  assert.equal(last.totalAmount, 200);
+  assert.equal(last.runningBalance, 200);
+});
+
+test("day grouping 2: partially paid multi-item day sums billed, paid, remaining and tracks running balance", () => {
+  const orders = [
+    {
+      ...makeOrder("O1", "2026-12-26", 765, "Khedekar", "2026-12-26T09:00:00.000Z"),
+      productName: "Telpoli",
+    },
+    {
+      ...makeOrder("O2", "2026-12-26", 200, "Khedekar", "2026-12-26T09:05:00.000Z"),
+      productName: "Ladoo",
+    },
+  ];
+  const payments = [
+    makePayment("P1", "2026-12-27", 500, "Khedekar", "2026-12-27T09:00:00.000Z"),
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const grouped = groupUdhariTimeline(summary.timeline);
+
+  assert.equal(grouped.length, 2);
+  const day = grouped[0];
+  assert.ok(day.kind === "order-group");
+  assert.equal(day.date, "2026-12-26");
+  assert.equal(day.items.length, 2);
+  assert.equal(day.totalAmount, 965);
+  assert.equal(day.totalPaidToward, 500);
+  assert.equal(day.totalRemaining, 465);
+  assert.equal(day.runningBalance, day.items[1].runningBalance);
+  assert.equal(day.runningBalance, 965);
+  assert.equal(grouped[1].kind, "payment");
+});
+
+test("day grouping 3: WhatsApp bill groups multi-item dates, keeps single dates 1-line, and preserves delivery + cutoff slicing", () => {
+  const orders: UdhariOrder[] = [
+    {
+      ...makeOrder("old1", "2026-12-20", 100, "Khedekar", "2026-12-20T09:00:00.000Z"),
+      productName: "Old One",
+    },
+    {
+      ...makeOrder("old2", "2026-12-20", 200, "Khedekar", "2026-12-20T10:00:00.000Z"),
+      productName: "Old Two",
+    },
+    {
+      ...makeOrder("m1", "2026-12-26", 300, "Khedekar", "2026-12-26T09:00:00.000Z"),
+      productName: "पुरणपोळी",
+      unit: "pkt",
+      quantity: 1,
+      unitRate: 300,
+    },
+    {
+      ...makeOrder("m2", "2026-12-26", 525, "Khedekar", "2026-12-26T10:00:00.000Z"),
+      productName: "शंकरपाळी",
+      unit: "kg",
+      quantity: 1.5,
+      unitRate: 333.33,
+      deliveryCharge: 25,
+    },
+    {
+      ...makeOrder("s1", "2026-12-27", 120, "Khedekar", "2026-12-27T10:00:00.000Z"),
+      productName: "उकडीचे मोदक",
+      unit: "pc",
+      quantity: 3,
+      unitRate: 40,
+    },
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, []);
+  const cutoff = createManualDateCutoff("2026-12-20");
+  const bill = buildCustomerWhatsAppBill(summary, "since-cutoff", cutoff);
+
+  assert.match(bill, /20 डिसेंबरपर्यंतची बाकी: ₹300/);
+  assert.doesNotMatch(bill, /Old One|Old Two/);
+  assert.ok(
+    bill.includes(
+      [
+        "• 26 डिसेंबर — एकूण ₹825",
+        "   - पुरणपोळी: 1 पाकीट × ₹300 = ₹300",
+        "   - शंकरपाळी: 1.5 किलो × ₹333.33 + डिलिव्हरी ₹25 = ₹525",
+        "• 27 डिसेंबर — उकडीचे मोदक, 3 नग × ₹40 = ₹120",
+      ].join("\n")
+    ),
+    `unexpected bill:\n${bill}`
+  );
+  assert.doesNotMatch(bill, /27 डिसेंबर — एकूण/);
+  assert.match(bill, /नवीन बिल: ₹945/);
+  assert.match(bill, /\*एकूण बाकी: ₹1,245\*/);
+
+  // A cutoff between two same-date orders must not pull the earlier order into
+  // the post-cutoff group.
+  const splitOrders = [
+    {
+      ...makeOrder("X", "2026-12-26", 300, "Khedekar", "2026-12-26T09:00:00.000Z"),
+      productName: "Morning Item",
+    },
+    {
+      ...makeOrder("Y", "2026-12-26", 400, "Khedekar", "2026-12-26T10:00:00.000Z"),
+      productName: "Evening Item",
+    },
+  ];
+  const [splitSummary] = computeUdhariCustomerSummaries(splitOrders, []);
+  const splitCutoff: UdhariBillCutoff = {
+    date: "2026-12-26",
+    createdAt: "2026-12-26T09:00:00.000Z",
+  };
+  const splitBill = buildCustomerWhatsAppBill(
+    splitSummary,
+    "since-cutoff",
+    splitCutoff
+  );
+  assert.match(splitBill, /26 डिसेंबरपर्यंतची बाकी: ₹300/);
+  assert.match(
+    splitBill,
+    /• 26 डिसेंबर — Evening Item, 1 पाकीट × ₹400 = ₹400/
+  );
+  assert.doesNotMatch(splitBill, /Morning Item/);
+  assert.doesNotMatch(splitBill, /एकूण ₹/);
+  assert.match(splitBill, /नवीन बिल: ₹400/);
 });
 
 test("T17b: remembered kg rate is per-customer and falls back to defaultKgRate", () => {

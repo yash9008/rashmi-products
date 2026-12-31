@@ -58,8 +58,11 @@ import {
   createManualDateCutoff,
   formatOrderQtyLabel,
   getLatestTimelineCutoff,
+  groupUdhariTimeline,
   normalizeCustomerKey,
   resolveBillCutoffBoundary,
+  type UdhariOrderGroup,
+  type UdhariTimelineOrderItem,
 } from "@/lib/udhari";
 import { computeUdhariTickerMeta } from "@/lib/udhari-ticker";
 import {
@@ -403,6 +406,8 @@ export function UdhariView({
   const [paymentScope, setPaymentScope] = React.useState<{
     key: string;
     orderId: string;
+    groupLabel?: string;
+    groupRemaining?: number;
   } | null>(null);
   const [paymentAmount, setPaymentAmount] = React.useState("");
   const [paymentMode, setPaymentMode] = React.useState<PaymentMode>("cash");
@@ -488,6 +493,14 @@ export function UdhariView({
     }
     return filteredSummaries[0] ?? null;
   }, [summaries, filteredSummaries, selectedKey]);
+
+  // Collapse consecutive same-day orders into visual day groups without
+  // crossing a payment (so running balance and Settled dividers stay exact).
+  const groupedTimeline = React.useMemo(
+    () =>
+      activeSummary ? groupUdhariTimeline(activeSummary.timeline) : [],
+    [activeSummary]
+  );
 
   // The detail screen is only valid while the selected customer still exists.
   // If they disappear (last order/payment deleted, rename, roster emptied),
@@ -639,6 +652,27 @@ export function UdhariView({
     setPaymentNote("");
   };
 
+  // Settling a multi-item day prefills the day's remaining total and tags the
+  // payment with the first unpaid order in the group (overflow spills FIFO).
+  const handleOpenDayPaymentBar = (group: UdhariOrderGroup) => {
+    if (!activeSummary) return;
+    const firstUnpaid = group.items.find((item) => item.remaining > 0);
+    if (!firstUnpaid) return;
+    const groupRemaining = Math.round(group.totalRemaining * 100) / 100;
+    setOverpaymentConfirm(null);
+    setPaymentScope({
+      key: activeSummary.key,
+      orderId: firstUnpaid.order.id,
+      groupLabel: `${formatShortDate(group.date)} (${group.items.length} items)`,
+      groupRemaining,
+    });
+    setPaymentOpenForKey(activeSummary.key);
+    setPaymentAmount(groupRemaining > 0 ? String(groupRemaining) : "");
+    setPaymentMode("cash");
+    setPaymentDate(todayISO || selectedDate);
+    setPaymentNote("");
+  };
+
   const closePaymentBar = () => {
     setOverpaymentConfirm(null);
     setPaymentOpenForKey(null);
@@ -656,10 +690,25 @@ export function UdhariView({
     );
   };
 
-  // The "Full" reset targets the scoped order when one is being settled,
-  // otherwise the whole customer balance.
+  const scopedGroupLabel =
+    scopedOrderItem && paymentScope?.groupLabel
+      ? paymentScope.groupLabel
+      : null;
+  const scopedLeftAmount = scopedOrderItem
+    ? scopedGroupLabel !== null &&
+      typeof paymentScope?.groupRemaining === "number"
+      ? paymentScope.groupRemaining
+      : scopedOrderItem.remaining
+    : 0;
+  const scopedScopeLabel = scopedOrderItem
+    ? scopedGroupLabel ??
+      `${scopedOrderItem.order.productName} · ${formatShortDate(scopedOrderItem.order.date)}`
+    : null;
+
+  // The "Full" reset targets the scoped day group or order when one is being
+  // settled, otherwise the whole customer balance.
   const fullPaymentTarget = scopedOrderItem
-    ? scopedOrderItem.remaining
+    ? scopedLeftAmount
     : activeSummary?.balance ?? 0;
 
   const commitPayment = (roundedAmt: number) => {
@@ -707,6 +756,154 @@ export function UdhariView({
       return;
     }
     commitPayment(roundedAmt);
+  };
+
+  const renderDesktopSettledDivider = () => (
+    <TableRow className="border-b border-border/70 bg-surface-warm/70 hover:bg-surface-warm/70">
+      <TableCell colSpan={6} className="py-1.5">
+        <span className="flex items-center justify-center gap-2 text-[10px] font-medium text-income">
+          <span className="h-px w-8 bg-income/25" aria-hidden="true" />
+          Settled
+          <span className="h-px w-8 bg-income/25" aria-hidden="true" />
+        </span>
+      </TableCell>
+    </TableRow>
+  );
+
+  const renderDesktopOrderRow = (
+    item: UdhariTimelineOrderItem,
+    opts: { indented: boolean; showPay: boolean }
+  ) => {
+    const o = item.order;
+    const isSettled = item.remaining <= 0;
+    return (
+      <TableRow
+        key={o.id}
+        className={cn(
+          "group border-b border-border/70 text-[13px] hover:bg-surface-warm",
+          isSettled && "text-muted-foreground"
+        )}
+      >
+        <TableCell className="py-2.5 pl-4 text-[11px] whitespace-nowrap text-muted-foreground">
+          {opts.indented ? null : formatShortDate(o.date)}
+        </TableCell>
+        <TableCell
+          className={cn(
+            "whitespace-normal",
+            opts.indented ? "py-2" : "py-2.5"
+          )}
+        >
+          <div
+            className={cn(
+              "flex min-w-0 flex-col",
+              opts.indented && "ml-1.5 border-l border-border/60 pl-3"
+            )}
+          >
+            <span
+              className={cn(
+                "truncate font-medium",
+                isSettled ? "text-body-ink" : "text-foreground"
+              )}
+            >
+              {o.productName}
+            </span>
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
+              <OrderQtyLabel order={o} />
+              {o.unitRate > 0 && (
+                <span className="num-tabular whitespace-nowrap">
+                  × {formatINR(o.unitRate)}/{o.unit}
+                </span>
+              )}
+              {o.deliveryCharge !== undefined &&
+                o.deliveryCharge > 0 && (
+                  <span className="num-tabular whitespace-nowrap">
+                    + {formatINR(o.deliveryCharge)} delivery
+                  </span>
+                )}
+              {o.note && (
+                <span className="min-w-0">· {o.note}</span>
+              )}
+              {isSettled && (
+                <Badge
+                  variant="secondary"
+                  className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+                >
+                  Paid
+                </Badge>
+              )}
+            </span>
+          </div>
+        </TableCell>
+        <TableCell className="py-2.5 text-right">
+          <CurrencyAmount
+            value={o.amount}
+            className="text-[13px] text-body-ink"
+          />
+        </TableCell>
+        <TableCell className="py-2.5 text-right">
+          <CurrencyAmount
+            value={item.paidToward}
+            className={cn(
+              "text-[13px]",
+              item.paidToward > 0
+                ? "font-medium text-income"
+                : "text-muted-foreground"
+            )}
+          />
+        </TableCell>
+        <TableCell className="py-2.5 text-right">
+          <CurrencyAmount
+            value={item.remaining}
+            className={cn(
+              "text-[13px]",
+              isSettled
+                ? "text-muted-foreground"
+                : "font-semibold text-udhari"
+            )}
+          />
+        </TableCell>
+        <TableCell className="border-l border-border/70 py-2 pr-3 pl-2 text-right">
+          <div className="flex items-center justify-end gap-1">
+            {opts.showPay && !isSettled && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() =>
+                  handleOpenOrderPaymentBar(o.id, item.remaining)
+                }
+                aria-label={`Pay ${formatINR(item.remaining)} for ${o.productName}`}
+                className="num-tabular h-6.5 border-udhari/35 px-2 text-[11px] font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
+              >
+                Pay {formatINR(item.remaining)}
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={opts.indented ? `Edit ${o.productName}` : "Edit order"}
+              onClick={() => onEditOrder(o)}
+              className="text-muted-foreground hover:bg-primary-soft hover:text-primary"
+            >
+              <Pencil strokeWidth={1.6} />
+            </Button>
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={
+                opts.indented ? `Delete ${o.productName}` : "Delete order"
+              }
+              onClick={() => onDeleteOrder(o.id)}
+              className="text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+            >
+              <Trash2 strokeWidth={1.6} />
+            </Button>
+          </div>
+        </TableCell>
+      </TableRow>
+    );
   };
 
   const whatsappText = React.useMemo(() => {
@@ -1788,16 +1985,15 @@ export function UdhariView({
                           <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-1.5 gap-y-1 text-[11px] leading-4 text-muted-foreground">
                             <Badge
                               variant="outline"
-                              title={`For: ${scopedOrderItem.order.productName} · ${formatShortDate(scopedOrderItem.order.date)}`}
+                              title={`For: ${scopedScopeLabel ?? ""}`}
                               className="h-5 max-w-full min-w-0 overflow-hidden border-udhari/35 bg-udhari-soft px-1.5 text-[10px] font-medium text-udhari"
                             >
                               <span className="block truncate">
-                                For: {scopedOrderItem.order.productName} ·{" "}
-                                {formatShortDate(scopedOrderItem.order.date)}
+                                For: {scopedScopeLabel}
                               </span>
                             </Badge>
                             <span className="num-tabular whitespace-nowrap">
-                              {formatINR(scopedOrderItem.remaining)} left
+                              {formatINR(scopedLeftAmount)} left
                             </span>
                             <button
                               type="button"
@@ -1992,110 +2188,275 @@ export function UdhariView({
 
                 {/* Stacked statement cards (< lg — calm, airy, zero horizontal clipping) */}
                 <div className="flex flex-col gap-2.5 bg-surface-warm/30 p-3 sm:p-4 lg:hidden">
-                  {activeSummary.timeline.map((item, idx) => {
+                  {groupedTimeline.map((entry, idx) => {
+                    const entryRunningBalance =
+                      entry.kind === "order-group"
+                        ? entry.runningBalance
+                        : entry.item.runningBalance;
                     const showSettledDivider =
-                      item.runningBalance === 0 &&
-                      idx < activeSummary.timeline.length - 1;
+                      entryRunningBalance === 0 &&
+                      idx < groupedTimeline.length - 1;
 
-                    if (item.kind === "order") {
-                      const o = item.order;
-                      const isSettled = item.remaining <= 0;
-                      return (
-                        <React.Fragment key={o.id}>
-                          <div className="rounded-2xl border border-border/80 bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(22,22,20,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <p
-                                  className={cn(
-                                    "truncate text-[13px] leading-5 font-medium",
-                                    isSettled
-                                      ? "text-body-ink"
-                                      : "text-foreground"
-                                  )}
-                                >
-                                  {o.productName}
-                                </p>
-                                <p className="num-tabular mt-0.5 text-[11px] leading-4 text-muted-foreground">
-                                  {formatShortDate(o.date)} ·{" "}
-                                  <OrderQtyLabel order={o} />
-                                  {o.unitRate > 0 ? (
-                                    <>
-                                      {" "}
-                                      <span className="whitespace-nowrap">
-                                        × {formatINR(o.unitRate)}/{o.unit}
-                                      </span>
-                                    </>
-                                  ) : null}
-                                  {o.deliveryCharge && o.deliveryCharge > 0 ? (
-                                    <>
-                                      {" "}
-                                      <span className="whitespace-nowrap">
-                                        · + {formatINR(o.deliveryCharge)} delivery
-                                      </span>
-                                    </>
-                                  ) : null}
-                                </p>
-                                {o.note && (
-                                  <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-                                    {o.note}
+                    if (entry.kind === "order-group") {
+                      if (entry.items.length === 1) {
+                        const item = entry.items[0];
+                        const o = item.order;
+                        const isSettled = item.remaining <= 0;
+                        return (
+                          <React.Fragment key={o.id}>
+                            <div className="rounded-2xl border border-border/80 bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(22,22,20,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p
+                                    className={cn(
+                                      "truncate text-[13px] leading-5 font-medium",
+                                      isSettled
+                                        ? "text-body-ink"
+                                        : "text-foreground"
+                                    )}
+                                  >
+                                    {o.productName}
                                   </p>
-                                )}
+                                  <p className="num-tabular mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                                    {formatShortDate(o.date)} ·{" "}
+                                    <OrderQtyLabel order={o} />
+                                    {o.unitRate > 0 ? (
+                                      <>
+                                        {" "}
+                                        <span className="whitespace-nowrap">
+                                          × {formatINR(o.unitRate)}/{o.unit}
+                                        </span>
+                                      </>
+                                    ) : null}
+                                    {o.deliveryCharge && o.deliveryCharge > 0 ? (
+                                      <>
+                                        {" "}
+                                        <span className="whitespace-nowrap">
+                                          · + {formatINR(o.deliveryCharge)} delivery
+                                        </span>
+                                      </>
+                                    ) : null}
+                                  </p>
+                                  {o.note && (
+                                    <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                                      {o.note}
+                                    </p>
+                                  )}
+                                </div>
+                                <CurrencyAmount
+                                  value={o.amount}
+                                  className={cn(
+                                    "shrink-0 text-[13px] font-medium",
+                                    isSettled
+                                      ? "text-muted-foreground"
+                                      : "text-body-ink"
+                                  )}
+                                />
                               </div>
+
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
+                                <UdhariOrderStatus
+                                  paidToward={item.paidToward}
+                                  remaining={item.remaining}
+                                />
+                                <div className="flex shrink-0 items-center gap-1">
+                                  {item.remaining > 0 && (
+                                    <Button
+                                      type="button"
+                                      size="xs"
+                                      variant="outline"
+                                      onClick={() =>
+                                        handleOpenOrderPaymentBar(
+                                          o.id,
+                                          item.remaining
+                                        )
+                                      }
+                                      aria-label={`Pay ${formatINR(item.remaining)} for ${o.productName}`}
+                                      className="num-tabular h-11 border-udhari/35 px-3 text-xs font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
+                                    >
+                                      Pay {formatINR(item.remaining)}
+                                    </Button>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    aria-label="Edit order"
+                                    onClick={() => onEditOrder(o)}
+                                    className="size-11 text-muted-foreground hover:bg-primary-soft hover:text-primary"
+                                  >
+                                    <Pencil className="size-4" strokeWidth={1.6} />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    aria-label="Delete order"
+                                    onClick={() => onDeleteOrder(o.id)}
+                                    className="size-11 text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+                                  >
+                                    <Trash2 className="size-4" strokeWidth={1.6} />
+                                  </Button>
+                                </div>
+                              </div>
+                            </div>
+                            {showSettledDivider && (
+                              <div className="flex items-center gap-2 px-2 py-0.5">
+                                <span
+                                  className="h-px flex-1 bg-income/25"
+                                  aria-hidden="true"
+                                />
+                                <span className="text-[10px] font-medium text-income">
+                                  Settled
+                                </span>
+                                <span
+                                  className="h-px flex-1 bg-income/25"
+                                  aria-hidden="true"
+                                />
+                              </div>
+                            )}
+                          </React.Fragment>
+                        );
+                      }
+
+                      const group = entry;
+                      const isDaySettled = group.totalRemaining <= 0;
+                      const isDayPartial = group.totalRemaining > 0;
+                      return (
+                        <React.Fragment
+                          key={`day-${group.date}-${group.items[0].order.id}`}
+                        >
+                          <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(22,22,20,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
+                            <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-surface-warm/50 px-3.5 py-2">
+                              <span className="num-tabular text-[11px] font-medium text-muted-foreground">
+                                {formatShortDate(group.date)} ·{" "}
+                                {group.items.length} items
+                              </span>
                               <CurrencyAmount
-                                value={o.amount}
+                                value={group.totalAmount}
                                 className={cn(
-                                  "shrink-0 text-[13px] font-medium",
-                                  isSettled
+                                  "text-[13px] font-semibold",
+                                  isDaySettled
                                     ? "text-muted-foreground"
-                                    : "text-body-ink"
+                                    : "text-foreground"
                                 )}
                               />
                             </div>
-
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-2">
-                              <UdhariOrderStatus
-                                paidToward={item.paidToward}
-                                remaining={item.remaining}
-                              />
-                              <div className="flex shrink-0 items-center gap-1">
-                                {item.remaining > 0 && (
-                                  <Button
-                                    type="button"
-                                    size="xs"
-                                    variant="outline"
-                                    onClick={() =>
-                                      handleOpenOrderPaymentBar(
-                                        o.id,
-                                        item.remaining
-                                      )
-                                    }
-                                    aria-label={`Pay ${formatINR(item.remaining)} for ${o.productName}`}
-                                    className="num-tabular h-11 border-udhari/35 px-3 text-xs font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
+                            <div className="divide-y divide-border/50 px-3.5">
+                              {group.items.map((item) => {
+                                const o = item.order;
+                                const isItemSettled = item.remaining <= 0;
+                                return (
+                                  <div
+                                    key={o.id}
+                                    className="flex items-start justify-between gap-3 py-2.5"
                                   >
-                                    Pay {formatINR(item.remaining)}
-                                  </Button>
-                                )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <p
+                                          className={cn(
+                                            "truncate text-[13px] leading-5 font-medium",
+                                            isItemSettled
+                                              ? "text-body-ink"
+                                              : "text-foreground"
+                                          )}
+                                        >
+                                          {o.productName}
+                                        </p>
+                                        {isItemSettled && isDayPartial && (
+                                          <Badge
+                                            variant="secondary"
+                                            className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+                                          >
+                                            Paid
+                                          </Badge>
+                                        )}
+                                      </div>
+                                      <p className="num-tabular mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                                        <OrderQtyLabel order={o} />
+                                        {o.unitRate > 0 ? (
+                                          <>
+                                            {" "}
+                                            <span className="whitespace-nowrap">
+                                              × {formatINR(o.unitRate)}/{o.unit}
+                                            </span>
+                                          </>
+                                        ) : null}
+                                        {o.deliveryCharge &&
+                                        o.deliveryCharge > 0 ? (
+                                          <>
+                                            {" "}
+                                            <span className="whitespace-nowrap">
+                                              · + {formatINR(o.deliveryCharge)}{" "}
+                                              delivery
+                                            </span>
+                                          </>
+                                        ) : null}
+                                      </p>
+                                      {o.note && (
+                                        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+                                          {o.note}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <div className="flex shrink-0 items-center gap-0.5">
+                                      <CurrencyAmount
+                                        value={o.amount}
+                                        className={cn(
+                                          "mr-0.5 text-[13px] font-medium",
+                                          isItemSettled
+                                            ? "text-muted-foreground"
+                                            : "text-body-ink"
+                                        )}
+                                      />
+                                      <Button
+                                        type="button"
+                                        size="icon-sm"
+                                        variant="ghost"
+                                        aria-label={`Edit ${o.productName}`}
+                                        onClick={() => onEditOrder(o)}
+                                        className="size-11 text-muted-foreground hover:bg-primary-soft hover:text-primary"
+                                      >
+                                        <Pencil
+                                          className="size-4"
+                                          strokeWidth={1.6}
+                                        />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="icon-sm"
+                                        variant="ghost"
+                                        aria-label={`Delete ${o.productName}`}
+                                        onClick={() => onDeleteOrder(o.id)}
+                                        className="size-11 text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
+                                      >
+                                        <Trash2
+                                          className="size-4"
+                                          strokeWidth={1.6}
+                                        />
+                                      </Button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-3.5 py-2.5">
+                              <UdhariOrderStatus
+                                paidToward={group.totalPaidToward}
+                                remaining={group.totalRemaining}
+                              />
+                              {isDayPartial && (
                                 <Button
                                   type="button"
-                                  size="icon-sm"
-                                  variant="ghost"
-                                  aria-label="Edit order"
-                                  onClick={() => onEditOrder(o)}
-                                  className="size-11 text-muted-foreground hover:bg-primary-soft hover:text-primary"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => handleOpenDayPaymentBar(group)}
+                                  aria-label={`Pay ${formatINR(group.totalRemaining)} for ${formatShortDate(group.date)} (${group.items.length} items)`}
+                                  className="num-tabular h-11 border-udhari/35 px-3 text-xs font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
                                 >
-                                  <Pencil className="size-4" strokeWidth={1.6} />
+                                  Pay {formatINR(group.totalRemaining)}
                                 </Button>
-                                <Button
-                                  type="button"
-                                  size="icon-sm"
-                                  variant="ghost"
-                                  aria-label="Delete order"
-                                  onClick={() => onDeleteOrder(o.id)}
-                                  className="size-11 text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
-                                >
-                                  <Trash2 className="size-4" strokeWidth={1.6} />
-                                </Button>
-                              </div>
+                              )}
                             </div>
                           </div>
                           {showSettledDivider && (
@@ -2117,7 +2478,7 @@ export function UdhariView({
                       );
                     }
 
-                    const p = item.payment;
+                    const p = entry.item.payment;
                     return (
                       <React.Fragment key={p.id}>
                         <div className="rounded-2xl border border-income/20 bg-income-soft/45 px-3.5 py-3">
@@ -2229,158 +2590,108 @@ export function UdhariView({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {activeSummary.timeline.map((item, idx) => {
+                      {groupedTimeline.map((entry, idx) => {
+                        const entryRunningBalance =
+                          entry.kind === "order-group"
+                            ? entry.runningBalance
+                            : entry.item.runningBalance;
                         const showSettledDivider =
-                          item.runningBalance === 0 &&
-                          idx < activeSummary.timeline.length - 1;
+                          entryRunningBalance === 0 &&
+                          idx < groupedTimeline.length - 1;
 
-                        if (item.kind === "order") {
-                          const o = item.order;
-                          const isSettled = item.remaining <= 0;
-                          return (
-                            <React.Fragment key={o.id}>
-                              <TableRow
-                                className={cn(
-                                  "group border-b border-border/70 text-[13px] hover:bg-surface-warm",
-                                  isSettled && "text-muted-foreground"
-                                )}
+                        if (entry.kind === "order-group") {
+                          if (entry.items.length === 1) {
+                            return (
+                              <React.Fragment
+                                key={entry.items[0].order.id}
                               >
-                                <TableCell className="py-2.5 pl-4 text-[11px] whitespace-nowrap text-muted-foreground">
-                                  {formatShortDate(o.date)}
+                                {renderDesktopOrderRow(entry.items[0], {
+                                  indented: false,
+                                  showPay: true,
+                                })}
+                                {showSettledDivider &&
+                                  renderDesktopSettledDivider()}
+                              </React.Fragment>
+                            );
+                          }
+
+                          const group = entry;
+                          return (
+                            <React.Fragment
+                              key={`day-${group.date}-${group.items[0].order.id}`}
+                            >
+                              <TableRow className="border-b border-border/70 bg-surface-warm/60 text-[13px] hover:bg-surface-warm/60">
+                                <TableCell className="py-2 pl-4 text-[11px] whitespace-nowrap text-muted-foreground">
+                                  {formatShortDate(group.date)}
                                 </TableCell>
-                                <TableCell className="py-2.5 whitespace-normal">
-                                  <div className="flex min-w-0 flex-col">
-                                    <span
-                                      className={cn(
-                                        "truncate font-medium",
-                                        isSettled
-                                          ? "text-body-ink"
-                                          : "text-foreground"
-                                      )}
-                                    >
-                                      {o.productName}
+                                <TableCell className="py-2 whitespace-normal">
+                                  <div className="flex flex-col">
+                                    <span className="font-medium text-foreground">
+                                      {group.items.length} items
                                     </span>
-                                    <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
-                                      <OrderQtyLabel order={o} />
-                                      {o.unitRate > 0 && (
-                                        <span className="num-tabular whitespace-nowrap">
-                                          × {formatINR(o.unitRate)}/{o.unit}
-                                        </span>
-                                      )}
-                                      {o.deliveryCharge !== undefined &&
-                                        o.deliveryCharge > 0 && (
-                                          <span className="num-tabular whitespace-nowrap">
-                                            + {formatINR(o.deliveryCharge)} delivery
-                                          </span>
-                                        )}
-                                      {o.note && (
-                                        <span className="min-w-0">
-                                          · {o.note}
-                                        </span>
-                                      )}
-                                      {isSettled && (
-                                        <Badge
-                                          variant="secondary"
-                                          className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
-                                        >
-                                          Paid
-                                        </Badge>
-                                      )}
+                                    <span className="text-[11px] leading-4 text-muted-foreground">
+                                      Day total
                                     </span>
                                   </div>
                                 </TableCell>
-                                <TableCell className="py-2.5 text-right">
+                                <TableCell className="py-2 text-right">
                                   <CurrencyAmount
-                                    value={o.amount}
-                                    className="text-[13px] text-body-ink"
+                                    value={group.totalAmount}
+                                    className="text-[13px] font-semibold text-foreground"
                                   />
                                 </TableCell>
-                                <TableCell className="py-2.5 text-right">
+                                <TableCell className="py-2 text-right">
                                   <CurrencyAmount
-                                    value={item.paidToward}
+                                    value={group.totalPaidToward}
                                     className={cn(
                                       "text-[13px]",
-                                      item.paidToward > 0
+                                      group.totalPaidToward > 0
                                         ? "font-medium text-income"
                                         : "text-muted-foreground"
                                     )}
                                   />
                                 </TableCell>
-                                <TableCell className="py-2.5 text-right">
+                                <TableCell className="py-2 text-right">
                                   <CurrencyAmount
-                                    value={item.remaining}
+                                    value={group.totalRemaining}
                                     className={cn(
                                       "text-[13px]",
-                                      isSettled
+                                      group.totalRemaining <= 0
                                         ? "text-muted-foreground"
                                         : "font-semibold text-udhari"
                                     )}
                                   />
                                 </TableCell>
                                 <TableCell className="border-l border-border/70 py-2 pr-3 pl-2 text-right">
-                                  <div className="flex items-center justify-end gap-1">
-                                    {!isSettled && (
-                                      <Button
-                                        type="button"
-                                        size="xs"
-                                        variant="outline"
-                                        onClick={() =>
-                                          handleOpenOrderPaymentBar(
-                                            o.id,
-                                            item.remaining
-                                          )
-                                        }
-                                        aria-label={`Pay ${formatINR(item.remaining)} for ${o.productName}`}
-                                        className="num-tabular h-6.5 border-udhari/35 px-2 text-[11px] font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
-                                      >
-                                        Pay {formatINR(item.remaining)}
-                                      </Button>
-                                    )}
+                                  {group.totalRemaining > 0 && (
                                     <Button
                                       type="button"
-                                      size="icon-xs"
-                                      variant="ghost"
-                                      aria-label="Edit order"
-                                      onClick={() => onEditOrder(o)}
-                                      className="text-muted-foreground hover:bg-primary-soft hover:text-primary"
+                                      size="xs"
+                                      variant="outline"
+                                      onClick={() =>
+                                        handleOpenDayPaymentBar(group)
+                                      }
+                                      aria-label={`Pay ${formatINR(group.totalRemaining)} for ${formatShortDate(group.date)} (${group.items.length} items)`}
+                                      className="num-tabular h-6.5 border-udhari/35 px-2 text-[11px] font-medium text-udhari hover:bg-udhari-soft hover:text-udhari"
                                     >
-                                      <Pencil strokeWidth={1.6} />
+                                      Pay {formatINR(group.totalRemaining)}
                                     </Button>
-                                    <Button
-                                      type="button"
-                                      size="icon-xs"
-                                      variant="ghost"
-                                      aria-label="Delete order"
-                                      onClick={() => onDeleteOrder(o.id)}
-                                      className="text-muted-foreground/70 hover:bg-expense-soft hover:text-expense"
-                                    >
-                                      <Trash2 strokeWidth={1.6} />
-                                    </Button>
-                                  </div>
+                                  )}
                                 </TableCell>
                               </TableRow>
-                              {showSettledDivider && (
-                                <TableRow className="border-b border-border/70 bg-surface-warm/70 hover:bg-surface-warm/70">
-                                  <TableCell colSpan={6} className="py-1.5">
-                                    <span className="flex items-center justify-center gap-2 text-[10px] font-medium text-income">
-                                      <span
-                                        className="h-px w-8 bg-income/25"
-                                        aria-hidden="true"
-                                      />
-                                      Settled
-                                      <span
-                                        className="h-px w-8 bg-income/25"
-                                        aria-hidden="true"
-                                      />
-                                    </span>
-                                  </TableCell>
-                                </TableRow>
+                              {group.items.map((item) =>
+                                renderDesktopOrderRow(item, {
+                                  indented: true,
+                                  showPay: false,
+                                })
                               )}
+                              {showSettledDivider &&
+                                renderDesktopSettledDivider()}
                             </React.Fragment>
                           );
                         }
 
-                        const p = item.payment;
+                        const p = entry.item.payment;
                         return (
                           <React.Fragment key={p.id}>
                             <TableRow className="group border-b border-border/70 bg-income-soft/50 text-[13px] hover:bg-income-soft/80">

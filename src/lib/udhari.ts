@@ -52,6 +52,76 @@ export function formatOrderQtyLabel(
   return order.quantity === 1 ? "1 pc" : `${order.quantity} pcs`;
 }
 
+export type UdhariTimelineOrderItem = Extract<
+  UdhariTimelineItem,
+  { kind: "order" }
+>;
+export type UdhariTimelinePaymentItem = Extract<
+  UdhariTimelineItem,
+  { kind: "payment" }
+>;
+
+export interface UdhariOrderGroup {
+  kind: "order-group";
+  date: string;
+  items: UdhariTimelineOrderItem[];
+  totalAmount: number;
+  totalPaidToward: number;
+  totalRemaining: number;
+  runningBalance: number;
+}
+
+export type UdhariGroupedTimelineEntry =
+  | UdhariOrderGroup
+  | { kind: "payment"; item: UdhariTimelinePaymentItem };
+
+/**
+ * Collapse consecutive same-day orders into one visual day group while keeping
+ * the exact chronological order of payments. A payment never crosses an order
+ * group: even a same-date payment splits the group so running balances and
+ * `Settled` dividers stay exact.
+ */
+export function groupUdhariTimeline(
+  timeline: UdhariTimelineItem[]
+): UdhariGroupedTimelineEntry[] {
+  const grouped: UdhariGroupedTimelineEntry[] = [];
+  let current: UdhariOrderGroup | null = null;
+
+  for (const entry of timeline) {
+    if (entry.kind === "payment") {
+      current = null;
+      grouped.push({ kind: "payment", item: entry });
+      continue;
+    }
+
+    if (current && current.date === entry.order.date) {
+      current.items.push(entry);
+      current.totalAmount = roundMoney(current.totalAmount + entry.order.amount);
+      current.totalPaidToward = roundMoney(
+        current.totalPaidToward + entry.paidToward
+      );
+      current.totalRemaining = roundMoney(
+        current.totalRemaining + entry.remaining
+      );
+      current.runningBalance = entry.runningBalance;
+      continue;
+    }
+
+    current = {
+      kind: "order-group",
+      date: entry.order.date,
+      items: [entry],
+      totalAmount: roundMoney(entry.order.amount),
+      totalPaidToward: roundMoney(entry.paidToward),
+      totalRemaining: roundMoney(entry.remaining),
+      runningBalance: entry.runningBalance,
+    };
+    grouped.push(current);
+  }
+
+  return grouped;
+}
+
 export interface UdhariOrderAllocation {
   paidToward: number;
   remaining: number;
@@ -656,27 +726,40 @@ export function buildCustomerWhatsAppBill(
     }
   }
 
-  for (const item of items) {
-    if (item.kind === "order") {
-      const o = item.order;
-      scopeBilled = roundMoney(scopeBilled + o.amount);
-      const qtyDetail =
-        o.unit === "kg"
-          ? `${o.quantity} किलो`
-          : o.unit === "pkt"
-            ? o.piecesPerPacket && o.piecesPerPacket > 1
-              ? `${o.quantity} पाकीट (${o.quantity * o.piecesPerPacket} नग)`
-              : `${o.quantity} पाकीट`
-            : `${o.quantity} नग`;
-      const rateDetail = o.unitRate > 0 ? ` × ${formatINR(o.unitRate)}` : "";
-      const delivery = normalizeDeliveryCharge(o.deliveryCharge);
-      const deliveryDetail =
-        delivery !== undefined ? ` + डिलिव्हरी ${formatINR(delivery)}` : "";
-      lines.push(
-        `• ${formatMarathiShortDate(o.date)} — ${o.productName}, ${qtyDetail}${rateDetail}${deliveryDetail} = ${formatINR(o.amount)}`
-      );
+  for (const entry of groupUdhariTimeline(items)) {
+    if (entry.kind === "order-group") {
+      for (const item of entry.items) {
+        const o = item.order;
+        scopeBilled = roundMoney(scopeBilled + o.amount);
+        const qtyDetail =
+          o.unit === "kg"
+            ? `${o.quantity} किलो`
+            : o.unit === "pkt"
+              ? o.piecesPerPacket && o.piecesPerPacket > 1
+                ? `${o.quantity} पाकीट (${o.quantity * o.piecesPerPacket} नग)`
+                : `${o.quantity} पाकीट`
+              : `${o.quantity} नग`;
+        const rateDetail = o.unitRate > 0 ? ` × ${formatINR(o.unitRate)}` : "";
+        const delivery = normalizeDeliveryCharge(o.deliveryCharge);
+        const deliveryDetail =
+          delivery !== undefined ? ` + डिलिव्हरी ${formatINR(delivery)}` : "";
+        const detail = `${qtyDetail}${rateDetail}${deliveryDetail} = ${formatINR(o.amount)}`;
+
+        if (entry.items.length === 1) {
+          lines.push(
+            `• ${formatMarathiShortDate(o.date)} — ${o.productName}, ${detail}`
+          );
+        } else {
+          if (item === entry.items[0]) {
+            lines.push(
+              `• ${formatMarathiShortDate(entry.date)} — एकूण ${formatINR(entry.totalAmount)}`
+            );
+          }
+          lines.push(`   - ${o.productName}: ${detail}`);
+        }
+      }
     } else {
-      const p = item.payment;
+      const p = entry.item.payment;
       scopePaid = roundMoney(scopePaid + p.amount);
       const modeLabel = p.mode === "upi" ? "जीपे/यूपीआय" : "रोख";
       const noteLabel = p.note ? ` — ${p.note}` : "";
