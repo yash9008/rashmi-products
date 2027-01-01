@@ -73,6 +73,17 @@
 
 ---
 
+## January 2027 Roadmap (Post-Dec Audit)
+
+- [ ] **Jan 1 (In-App Setup, No Code):** Fill in **Direct** default rates in `Shop Rates → Catalog Defaults` (e.g., Telpoli `Shop ₹60` / `Direct ₹70`) and start logging **Yojak Bhide** daily deliveries (`Maruti Mandir`, `Gokhale Naka`, `Congress Bhavan`) right from `Add Income`.
+- [ ] **Jan 1–2 (Android Parity & APK Install):** Port Monthly-billing Udhari, native `Add Income` (`Cash | UPI | Udhari`) + 3-branch Yojak Bhide `Save & next`, 2-tier `Shop`/`Direct` default rates, and Udhari Day Grouping to `rashmi-products-android` and install the fresh signed APK on Mother's phone.
+- [ ] **Jan 2–5 (Before Logging Dec Rent & Labour):** Add optional **`For month` (`accrual_month`)** on expenses (`ledger_entries.accrual_month`, nullable `YYYY-MM`, blank by default) so December's ~₹90k Rent & Labour paid in Jan Week 1 keeps Cash Box / Bank exact on the Jan payment date while **Earned Profit** in Monthly Statements attributes the cost to December.
+- [ ] **Jan 10–14 (Before 15th Billing Cycle):** Add quiet **`Billed Xd ago`** cue on `Regular` Udhari customer cards using existing `udhari_bill_cutoffs` (zero DB changes; hidden on `Monthly` accounts like Yojak Bhide) to support the 1st & 15th billing rhythm.
+- [ ] **[Deferred / Watch in January] Bank-Side Owner Salary & Equipment FD:** Keep Mother's monthly salary transfer (~₹75k–80k on 10th) and Equipment FD (~₹30k/mo) out of the daily Cashbook so business profit stays undistorted; only add a lightweight *Bank Transfers* section inside Monthly Statements later if exact closing Business Bank tracking is needed.
+- [ ] **[Deferred / Watch in January] Bilingual Expense Name Aliases (`Samartha`/`समर्थ`, `oil box`/`तेल`):** Only build a lightweight statement alias map if English/Marathi duplicates keep recurring in January.
+
+---
+
 ## Phase 2: Daily Speed Helpers & Operations Scale
 
 - [ ] **Android 2-tap wholesale shop & expense shortcuts** (and home-screen widget) for rapid road entry
