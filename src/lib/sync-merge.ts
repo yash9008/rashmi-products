@@ -18,7 +18,11 @@ import {
   sanitizeSaleLineItemsForEntry,
 } from "@/lib/party-rates";
 import { normalizeProfiles, normalizePouchHandedOver, sanitizeEntrySettlementFields } from "@/lib/cash-profiles";
-import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
+import {
+  normalizeDeliveryCharge,
+  normalizeUdhariBillCutoffs,
+  normalizeUdhariBillingCycles,
+} from "@/lib/udhari";
 import { normalizePreOrder } from "@/lib/preorders";
 import {
   type DayRecord,
@@ -188,6 +192,15 @@ function stripProductMeta(row: SyncProductRow): ProductItem {
       : {}),
     ...(row.defaultKgRate !== undefined
       ? { defaultKgRate: row.defaultKgRate }
+      : {}),
+    ...(row.directPacketRate !== undefined
+      ? { directPacketRate: row.directPacketRate }
+      : {}),
+    ...(row.directPieceRate !== undefined
+      ? { directPieceRate: row.directPieceRate }
+      : {}),
+    ...(row.directKgRate !== undefined
+      ? { directKgRate: row.directKgRate }
       : {}),
   };
 }
@@ -386,6 +399,14 @@ export function storeToSyncRows(
     ...(store.udhariBillCutoffs &&
     Object.keys(store.udhariBillCutoffs).length > 0
       ? { udhariBillCutoffs: { ...store.udhariBillCutoffs } }
+      : {}),
+    ...(store.udhariBillingCycles &&
+    Object.keys(normalizeUdhariBillingCycles(store.udhariBillingCycles)).length > 0
+      ? {
+          udhariBillingCycles: normalizeUdhariBillingCycles(
+            store.udhariBillingCycles
+          ),
+        }
       : {}),
     profiles: normalizeProfiles(store.profiles).map((profile) => ({ ...profile })),
     updatedAt: nowIso,
@@ -750,6 +771,13 @@ export function applySyncOperationToStore(
         ...(op.udhariBillCutoffs !== undefined
           ? { udhariBillCutoffs: normalizeUdhariBillCutoffs(op.udhariBillCutoffs) }
           : {}),
+        ...(op.udhariBillingCycles !== undefined
+          ? {
+              udhariBillingCycles: normalizeUdhariBillingCycles(
+                op.udhariBillingCycles
+              ),
+            }
+          : {}),
         ...(op.profiles !== undefined
           ? { profiles: normalizeProfiles(op.profiles) }
           : {}),
@@ -1010,6 +1038,9 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
   const udhariBillCutoffs = normalizeUdhariBillCutoffs(
     settings?.udhariBillCutoffs
   );
+  const udhariBillingCycles = normalizeUdhariBillingCycles(
+    settings?.udhariBillingCycles
+  );
   const maxClientTs = Math.max(
     settings?.clientUpdatedAt ?? 0,
     ...changes.ledgerEntries.map((r) => r.clientUpdatedAt),
@@ -1053,6 +1084,9 @@ function buildStoreFromFullChanges(changes: SyncPullChanges): LedgerStore {
     ...(Object.keys(partyRates).length > 0 ? { partyRates } : {}),
     ...(Object.keys(udhariBillCutoffs).length > 0
       ? { udhariBillCutoffs }
+      : {}),
+    ...(Object.keys(udhariBillingCycles).length > 0
+      ? { udhariBillingCycles }
       : {}),
     days,
   };
@@ -1103,6 +1137,13 @@ export function mergeSyncPullIntoStore(
         : {}),
       ...(currentStore.udhariBillCutoffs
         ? { udhariBillCutoffs: { ...currentStore.udhariBillCutoffs } }
+        : {}),
+      ...(currentStore.udhariBillingCycles
+        ? {
+            udhariBillingCycles: {
+              ...currentStore.udhariBillingCycles,
+            },
+          }
         : {}),
       profiles: normalizeProfiles(currentStore.profiles).map((profile) => ({
         ...profile,
@@ -1346,6 +1387,11 @@ export function mergeSyncPullIntoStore(
             pull.changes.settings.udhariBillCutoffs
           );
         }
+        if (pull.changes.settings.udhariBillingCycles !== undefined) {
+          next.udhariBillingCycles = normalizeUdhariBillingCycles(
+            pull.changes.settings.udhariBillingCycles
+          );
+        }
         if (pull.changes.settings.profiles !== undefined) {
           next.profiles = normalizeProfiles(pull.changes.settings.profiles);
         }
@@ -1427,6 +1473,14 @@ export function coalesceOutbox(
       nextOp.udhariBillCutoffs !== undefined
         ? nextOp.udhariBillCutoffs
         : last.udhariBillCutoffs;
+    // Billing cycles are whole-map LWW like cutoffs so flipping Monthly -> Regular
+    // (clearing the map to `{}`) is never resurrected by outbox coalescing.
+    const coalescedBillingCycles =
+      nextOp.udhariBillingCycles !== undefined
+        ? normalizeUdhariBillingCycles(nextOp.udhariBillingCycles)
+        : last.udhariBillingCycles !== undefined
+          ? normalizeUdhariBillingCycles(last.udhariBillingCycles)
+          : undefined;
     const coalescedPartyRates =
       nextOp.partyRates !== undefined
         ? normalizePartyRates(nextOp.partyRates)
@@ -1463,6 +1517,9 @@ export function coalesceOutbox(
           : {}),
         ...(coalescedCutoffs !== undefined
           ? { udhariBillCutoffs: coalescedCutoffs }
+          : {}),
+        ...(coalescedBillingCycles !== undefined
+          ? { udhariBillingCycles: coalescedBillingCycles }
           : {}),
         ...(nextOp.profiles !== undefined || last.profiles !== undefined
           ? { profiles: nextOp.profiles ?? last.profiles }

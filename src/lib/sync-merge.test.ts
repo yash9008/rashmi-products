@@ -1438,3 +1438,184 @@ test("Settlement sync 4: Supabase row mapping carries the fields, applies Pouch 
   assert.equal("changeReimburseMode" in legacy, false);
   assert.equal("personalUpi" in legacy, false);
 });
+
+test("billing cycle sync 1: older client omitting udhariBillingCycles never wipes stored cycles", () => {
+  const store: LedgerStore = {
+    ...createEmptyStore(),
+    udhariBillingCycles: { "shree sweets": "monthly" },
+  };
+
+  // Older client settings op (no field) leaves cycles untouched.
+  const applied = applySyncOperationToStore(
+    store,
+    settingsOp({ cashBoxMode: "monthly-reset" })
+  );
+  assert.deepEqual(applied.udhariBillingCycles, {
+    "shree sweets": "monthly",
+  });
+  assert.equal(applied.cashBoxMode, "monthly-reset");
+
+  // Delta pull whose settings omit the field keeps local cycles.
+  const merged = mergeSyncPullIntoStore(
+    store,
+    makePull(makeSettings({ knownIncomeParties: ["दादा"], clientUpdatedAt: 5000 })),
+    []
+  );
+  assert.deepEqual(merged.udhariBillingCycles, {
+    "shree sweets": "monthly",
+  });
+
+  // Coalesced offline ops keep cycles when a later unrelated op omits them.
+  let outbox: SyncOperation[] = [];
+  outbox = coalesceOutbox(
+    outbox,
+    settingsOp({
+      opId: "a",
+      clientTs: 1000,
+      udhariBillingCycles: { "shree sweets": "monthly" },
+    })
+  );
+  outbox = coalesceOutbox(
+    outbox,
+    settingsOp({ opId: "b", clientTs: 1001, cashBoxMode: "daily-zero" })
+  );
+  assert.equal(outbox.length, 1);
+  const coalesced = outbox[0] as Extract<
+    SyncOperation,
+    { kind: "update_settings" }
+  >;
+  assert.deepEqual(coalesced.udhariBillingCycles, {
+    "shree sweets": "monthly",
+  });
+
+  // storeToSyncRows forwards non-empty maps and omits empty ones.
+  assert.deepEqual(storeToSyncRows(store).settings?.udhariBillingCycles, {
+    "shree sweets": "monthly",
+  });
+  assert.equal(
+    storeToSyncRows(createEmptyStore()).settings?.udhariBillingCycles,
+    undefined
+  );
+
+  // Explicit remote map replaces local (LWW) on delta and full pulls.
+  const replaced = mergeSyncPullIntoStore(
+    store,
+    makePull(
+      makeSettings({
+        udhariBillingCycles: { "shree sweets": "regular", other: "monthly" },
+        clientUpdatedAt: 6000,
+      })
+    ),
+    []
+  );
+  assert.deepEqual(replaced.udhariBillingCycles, {
+    "shree sweets": "regular",
+    other: "monthly",
+  });
+
+  const full = mergeSyncPullIntoStore(
+    null,
+    makePull(
+      makeSettings({
+        udhariBillingCycles: { fresh: "monthly" },
+        clientUpdatedAt: 7000,
+      }),
+      "full"
+    ),
+    []
+  );
+  assert.deepEqual(full.udhariBillingCycles, { fresh: "monthly" });
+
+  // normalizeStore canonicalizes keys and invalid values.
+  const replayed = normalizeStore(
+    applySyncOperationToStore(
+      createEmptyStore(),
+      settingsOp({
+        udhariBillingCycles: { " Shree Sweets ": "monthly" },
+      })
+    )
+  );
+  assert.ok(replayed);
+  assert.deepEqual(replayed.udhariBillingCycles, {
+    "shree sweets": "monthly",
+  });
+});
+
+test("direct rates sync 1: product rows round-trip Direct tier rates without clobbering Shop defaults", () => {
+  const telpoli = {
+    id: "telpoli",
+    name: "Telpoli",
+    defaultUnit: "pkt" as const,
+    allowedUnits: ["pkt" as const, "pc" as const],
+    piecesPerPacket: 2,
+    defaultPacketRate: 60,
+    defaultPieceRate: 35,
+    directPacketRate: 70,
+    directPieceRate: 40,
+  };
+  const store: LedgerStore = { ...createEmptyStore(), products: [telpoli] };
+
+  const rows = storeToSyncRows(store);
+  const row = rows.products[0];
+  assert.equal(row.defaultPacketRate, 60);
+  assert.equal(row.defaultPieceRate, 35);
+  assert.equal(row.directPacketRate, 70);
+  assert.equal(row.directPieceRate, 40);
+  assert.equal(row.directKgRate, undefined);
+
+  const upserted = applySyncOperationToStore(createEmptyStore(), {
+    kind: "upsert_product",
+    opId: "op-telpoli",
+    clientTs: 3000,
+    product: telpoli,
+    sortOrder: 0,
+  });
+  const upsertedProduct = upserted.products.find((p) => p.id === "telpoli");
+  assert.equal(upsertedProduct?.defaultPacketRate, 60);
+  assert.equal(upsertedProduct?.directPacketRate, 70);
+  assert.equal(upsertedProduct?.directPieceRate, 40);
+
+  // Full pull carries Direct rates alongside untouched Shop defaults.
+  const pulled = mergeSyncPullIntoStore(
+    null,
+    {
+      backend: "local",
+      mode: "full",
+      cursor: "2026-12-10T10:00:00.000Z",
+      changes: {
+        ledgerEntries: [],
+        dayReconciliations: [],
+        products: [
+          {
+            ...telpoli,
+            sortOrder: 0,
+            updatedAt: "2026-12-10T10:00:00.000Z",
+            clientUpdatedAt: 1000,
+            deletedAt: null,
+          },
+        ],
+        udhariOrders: [],
+        udhariPayments: [],
+        settings: null,
+      },
+    },
+    []
+  );
+  const pulledProduct = pulled.products.find((p) => p.id === "telpoli");
+  assert.equal(pulledProduct?.defaultPacketRate, 60);
+  assert.equal(pulledProduct?.defaultPieceRate, 35);
+  assert.equal(pulledProduct?.directPacketRate, 70);
+  assert.equal(pulledProduct?.directPieceRate, 40);
+
+  // normalizeStore keeps valid non-negative Direct rates and drops negatives.
+  const normalized = normalizeStore({
+    ...createEmptyStore(),
+    products: [{ ...telpoli, directPacketRate: 72, directKgRate: -1 }],
+  });
+  assert.ok(normalized);
+  const normalizedProduct = normalized.products.find(
+    (p) => p.id === "telpoli"
+  );
+  assert.equal(normalizedProduct?.directPacketRate, 72);
+  assert.equal("directKgRate" in (normalizedProduct ?? {}), false);
+});

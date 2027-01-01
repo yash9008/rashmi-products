@@ -24,8 +24,10 @@ import {
 } from "@/lib/party-rates";
 import {
   isValidUdhariBillCutoffs,
+  isValidUdhariBillingCycles,
   normalizeDeliveryCharge,
   normalizeUdhariBillCutoffs,
+  normalizeUdhariBillingCycles,
 } from "@/lib/udhari";
 import { normalizePreOrder } from "@/lib/preorders";
 import {
@@ -144,6 +146,12 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
   ).udhari_bill_cutoffs;
   const hasCutoffs = rawCutoffs !== undefined && rawCutoffs !== null;
   const udhariBillCutoffs = normalizeUdhariBillCutoffs(rawCutoffs);
+  const rawBillingCycles = (
+    row as DbLedgerSettings & { udhari_billing_cycles?: unknown }
+  ).udhari_billing_cycles;
+  const hasBillingCycles =
+    rawBillingCycles !== undefined && rawBillingCycles !== null;
+  const udhariBillingCycles = normalizeUdhariBillingCycles(rawBillingCycles);
   // Absent/empty map (pre-migration row) stays `undefined` so the client keeps
   // its own overrides instead of treating the row as an explicit wipe.
   const rawProfiles = (row as DbLedgerSettings & { profiles?: unknown }).profiles;
@@ -156,6 +164,7 @@ function mapSettingsRow(row: DbLedgerSettings): SyncSettingsRow {
     ...(Object.keys(partyChannels).length > 0 ? { partyChannels } : {}),
     ...(hasPartyRates ? { partyRates } : {}),
     ...(hasCutoffs ? { udhariBillCutoffs } : {}),
+    ...(hasBillingCycles ? { udhariBillingCycles } : {}),
     ...(profiles !== undefined ? { profiles } : {}),
   };
 }
@@ -338,6 +347,8 @@ function validateOperation(op: unknown): op is SyncOperation {
           isValidPartyRates(candidate.partyRates)) &&
         (candidate.udhariBillCutoffs === undefined ||
           isValidUdhariBillCutoffs(candidate.udhariBillCutoffs)) &&
+        (candidate.udhariBillingCycles === undefined ||
+          isValidUdhariBillingCycles(candidate.udhariBillingCycles)) &&
         (candidate.profiles === undefined || isValidProfiles(candidate.profiles))
       );
     case "upsert_pouch_settlement": {
@@ -792,7 +803,7 @@ async function applySupabaseOperation(
         op.product.id
       );
       if (!existing.exists || existing.clientUpdatedAt <= op.clientTs) {
-        const productPayload = {
+        let productPayload: Record<string, unknown> = {
           id: op.product.id,
           name: op.product.name,
           marathi_name: op.product.marathiName ?? null,
@@ -802,6 +813,9 @@ async function applySupabaseOperation(
           default_packet_rate: op.product.defaultPacketRate ?? null,
           default_piece_rate: op.product.defaultPieceRate ?? null,
           default_kg_rate: op.product.defaultKgRate ?? null,
+          direct_packet_rate: op.product.directPacketRate ?? null,
+          direct_piece_rate: op.product.directPieceRate ?? null,
+          direct_kg_rate: op.product.directKgRate ?? null,
           sort_order: op.sortOrder ?? 0,
           updated_at: serverNowIso,
           client_updated_at: op.clientTs,
@@ -811,13 +825,31 @@ async function applySupabaseOperation(
         let { error } = await supabase
           .from("products")
           .upsert(productPayload, { onConflict: "id" });
-        if (error && isMissingColumnError(error, "default_kg_rate")) {
-          const legacyPayload = { ...productPayload };
-          delete (legacyPayload as { default_kg_rate?: number | null })
-            .default_kg_rate;
+        if (
+          error &&
+          isMissingNamedColumnError(error, [
+            "direct_packet_rate",
+            "direct_piece_rate",
+            "direct_kg_rate",
+          ])
+        ) {
+          productPayload = stripEntryColumns(productPayload, [
+            "direct_packet_rate",
+            "direct_piece_rate",
+            "direct_kg_rate",
+          ]);
           const retry = await supabase
             .from("products")
-            .upsert(legacyPayload, { onConflict: "id" });
+            .upsert(productPayload, { onConflict: "id" });
+          error = retry.error;
+        }
+        if (error && isMissingColumnError(error, "default_kg_rate")) {
+          productPayload = stripEntryColumns(productPayload, [
+            "default_kg_rate",
+          ]);
+          const retry = await supabase
+            .from("products")
+            .upsert(productPayload, { onConflict: "id" });
           error = retry.error;
         }
         if (error) {
@@ -1254,6 +1286,20 @@ async function applySupabaseOperation(
       const shouldWritePartyRates =
         op.partyRates !== undefined ||
         (hasExistingPartyRates && Object.keys(nextPartyRates).length > 0);
+      // Same omission rule for billing cycles: older clients omit the map and
+      // must leave the persisted cycles untouched.
+      const existingBillingCyclesRaw = (
+        existing as
+          | (DbLedgerSettings & { udhari_billing_cycles?: unknown })
+          | null
+      )?.udhari_billing_cycles;
+      const nextBillingCycles =
+        op.udhariBillingCycles !== undefined
+          ? normalizeUdhariBillingCycles(op.udhariBillingCycles)
+          : normalizeUdhariBillingCycles(existingBillingCyclesRaw);
+      const shouldWriteBillingCycles =
+        op.udhariBillingCycles !== undefined ||
+        Object.keys(nextBillingCycles).length > 0;
       const existingProfilesRaw = (
         existing as (DbLedgerSettings & { profiles?: unknown }) | null
       )?.profiles;
@@ -1280,6 +1326,9 @@ async function applySupabaseOperation(
         ...(shouldWritePartyRates ? { party_rates: nextPartyRates } : {}),
         ...(shouldWriteCutoffs
           ? { udhari_bill_cutoffs: nextUdhariBillCutoffs }
+          : {}),
+        ...(shouldWriteBillingCycles
+          ? { udhari_billing_cycles: nextBillingCycles }
           : {}),
         ...(nextProfiles !== undefined ? { profiles: nextProfiles } : {}),
       };
@@ -1550,7 +1599,7 @@ async function replaceStoreInSupabase(
   ]);
 
   if (rows.products.length > 0) {
-    const productRows = rows.products.map((p) => ({
+    let productRows: Record<string, unknown>[] = rows.products.map((p) => ({
       id: p.id,
       name: p.name,
       marathi_name: p.marathiName ?? null,
@@ -1560,6 +1609,9 @@ async function replaceStoreInSupabase(
       default_packet_rate: p.defaultPacketRate ?? null,
       default_piece_rate: p.defaultPieceRate ?? null,
       default_kg_rate: p.defaultKgRate ?? null,
+      direct_packet_rate: p.directPacketRate ?? null,
+      direct_piece_rate: p.directPieceRate ?? null,
+      direct_kg_rate: p.directKgRate ?? null,
       sort_order: p.sortOrder,
       updated_at: serverNowIso,
       client_updated_at: clientTs,
@@ -1569,15 +1621,33 @@ async function replaceStoreInSupabase(
     let { error } = await supabase
       .from("products")
       .upsert(productRows, { onConflict: "id" });
-    if (error && isMissingColumnError(error, "default_kg_rate")) {
-      const legacyRows = productRows.map((row) => {
-        const rest = { ...row };
-        delete (rest as { default_kg_rate?: number | null }).default_kg_rate;
-        return rest;
-      });
+    if (
+      error &&
+      isMissingNamedColumnError(error, [
+        "direct_packet_rate",
+        "direct_piece_rate",
+        "direct_kg_rate",
+      ])
+    ) {
+      productRows = productRows.map((row) =>
+        stripEntryColumns(row, [
+          "direct_packet_rate",
+          "direct_piece_rate",
+          "direct_kg_rate",
+        ])
+      );
       const retry = await supabase
         .from("products")
-        .upsert(legacyRows, { onConflict: "id" });
+        .upsert(productRows, { onConflict: "id" });
+      error = retry.error;
+    }
+    if (error && isMissingColumnError(error, "default_kg_rate")) {
+      productRows = productRows.map((row) =>
+        stripEntryColumns(row, ["default_kg_rate"])
+      );
+      const retry = await supabase
+        .from("products")
+        .upsert(productRows, { onConflict: "id" });
       error = retry.error;
     }
     if (error) throw new Error(`[supabase] products upsert failed: ${error.message}`);
@@ -1955,6 +2025,30 @@ async function replaceStoreInSupabase(
       rows.settings.udhariBillCutoffs !== undefined
         ? normalizeUdhariBillCutoffs(rows.settings.udhariBillCutoffs)
         : preservedUdhariBillCutoffs;
+    // Same preservation rule for billing cycles: a `replace_store` from a
+    // client that omits the map must not wipe stored cycles.
+    let preservedUdhariBillingCycles: ReturnType<
+      typeof normalizeUdhariBillingCycles
+    > | null = null;
+    if (rows.settings.udhariBillingCycles === undefined) {
+      const { data: existingSettings, error: settingsReadErr } = await supabase
+        .from("ledger_settings")
+        .select("udhari_billing_cycles")
+        .eq("id", "default")
+        .maybeSingle();
+      if (!settingsReadErr && existingSettings) {
+        const raw = (
+          existingSettings as { udhari_billing_cycles?: unknown }
+        ).udhari_billing_cycles;
+        if (raw !== undefined && raw !== null) {
+          preservedUdhariBillingCycles = normalizeUdhariBillingCycles(raw);
+        }
+      }
+    }
+    const incomingUdhariBillingCycles =
+      rows.settings.udhariBillingCycles !== undefined
+        ? normalizeUdhariBillingCycles(rows.settings.udhariBillingCycles)
+        : preservedUdhariBillingCycles;
     // `normalizeStore` seeds default profiles when the client omitted them;
     // only write profiles back when the incoming store actually carried a list
     // (older clients/backups omit it and must preserve the stored column).
@@ -1975,6 +2069,9 @@ async function replaceStoreInSupabase(
           : {}),
         ...(incomingUdhariBillCutoffs !== null
           ? { udhari_bill_cutoffs: incomingUdhariBillCutoffs }
+          : {}),
+        ...(incomingUdhariBillingCycles !== null
+          ? { udhari_billing_cycles: incomingUdhariBillingCycles }
           : {}),
         ...(incomingProfiles !== undefined ? { profiles: incomingProfiles } : {}),
       },

@@ -322,6 +322,11 @@ export function PreOrderSheet({
         party: targetCustomer,
         product,
         unit,
+        channel: resolvePartyChannel(
+          targetCustomer,
+          partyChannels,
+          udhariPartyKeys
+        ),
         partyRates,
         days: allDays,
         udhariOrders: allUdhariOrders,
@@ -330,7 +335,7 @@ export function PreOrderSheet({
         ? String(resolved.rate)
         : "";
     },
-    [partyRates, allDays, allUdhariOrders]
+    [partyRates, allDays, allUdhariOrders, partyChannels, udhariPartyKeys]
   );
 
   const resolvedRates = React.useMemo(() => {

@@ -58,6 +58,15 @@ test("2b: Udhari customers default wholesale; explicit direct wins", () => {
   assert.equal(resolvePartyChannel("Random Buyer", undefined, udhariKeys), "direct");
 });
 
+test("2b2: Yojak Bhide is pre-seeded as a wholesale shop", () => {
+  assert.equal(resolvePartyChannel("Yojak Bhide"), "wholesale");
+  assert.equal(resolvePartyChannel("  yojak bhide  "), "wholesale");
+  assert.equal(
+    WHOLESALE_DEFAULT_PARTY_KEYS.has(normalizePartyKey("Yojak Bhide")),
+    true
+  );
+});
+
 test("2c: समर्थ stays direct while Hotel Samarth is a seeded wholesale shop", () => {
   assert.equal(resolvePartyChannel("समर्थ"), "direct");
   assert.equal(resolvePartyChannel("hotel samarth"), "wholesale");

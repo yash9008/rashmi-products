@@ -17,7 +17,11 @@ import {
   normalizePartyRates,
   sanitizeSaleLineItemsForEntry,
 } from "@/lib/party-rates";
-import { normalizeDeliveryCharge, normalizeUdhariBillCutoffs } from "@/lib/udhari";
+import {
+  normalizeDeliveryCharge,
+  normalizeUdhariBillCutoffs,
+  normalizeUdhariBillingCycles,
+} from "@/lib/udhari";
 import {
   cloneDefaultProfiles,
   normalizeProfiles,
@@ -464,6 +468,21 @@ function normalizeProducts(raw: unknown): ProductItem[] {
       candidate.defaultKgRate >= 0
         ? { defaultKgRate: candidate.defaultKgRate }
         : {}),
+      ...(typeof candidate.directPacketRate === "number" &&
+      Number.isFinite(candidate.directPacketRate) &&
+      candidate.directPacketRate >= 0
+        ? { directPacketRate: candidate.directPacketRate }
+        : {}),
+      ...(typeof candidate.directPieceRate === "number" &&
+      Number.isFinite(candidate.directPieceRate) &&
+      candidate.directPieceRate >= 0
+        ? { directPieceRate: candidate.directPieceRate }
+        : {}),
+      ...(typeof candidate.directKgRate === "number" &&
+      Number.isFinite(candidate.directKgRate) &&
+      candidate.directKgRate >= 0
+        ? { directKgRate: candidate.directKgRate }
+        : {}),
     };
     result.push(normalized);
   }
@@ -784,6 +803,9 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
   const partyChannels = normalizePartyChannels(candidate.partyChannels);
   const partyRates = normalizePartyRates(candidate.partyRates);
   const udhariBillCutoffs = normalizeUdhariBillCutoffs(candidate.udhariBillCutoffs);
+  const udhariBillingCycles = normalizeUdhariBillingCycles(
+    candidate.udhariBillingCycles
+  );
   const profiles = normalizeProfiles(candidate.profiles);
   const pouchDailyTarget =
     typeof candidate.pouchDailyTarget === "number" &&
@@ -826,6 +848,9 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
     ...(Object.keys(partyRates).length > 0 ? { partyRates } : {}),
     ...(Object.keys(udhariBillCutoffs).length > 0
       ? { udhariBillCutoffs }
+      : {}),
+    ...(Object.keys(udhariBillingCycles).length > 0
+      ? { udhariBillingCycles }
       : {}),
     days: normalizedDays,
   };

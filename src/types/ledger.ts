@@ -16,6 +16,13 @@ export type EntryType = "income" | "expense";
 /** Wholesale (`Shop`) business accounts vs Direct (`Counter`) retail buyers. */
 export type CustomerChannel = "wholesale" | "direct";
 
+/**
+ * How a Udhari customer is billed: `"regular"` (default, ongoing Khata) or
+ * `"monthly"` (shop billed month-by-month, with month-scoped WhatsApp bills
+ * and collapsible month sections).
+ */
+export type UdhariBillingCycle = "regular" | "monthly";
+
 export type PreOrderStatus =
   | "booked"
   | "preparing"
@@ -89,9 +96,14 @@ export interface ProductItem {
   defaultUnit: ProductUnit;
   allowedUnits: ProductUnit[];
   piecesPerPacket?: number;
+  /** Wholesale (`Shop`) defaults — also the fallback for `Direct` buyers. */
   defaultPacketRate?: number;
   defaultPieceRate?: number;
   defaultKgRate?: number;
+  /** Optional `Direct` (Counter / retail) defaults; fall back to `default*Rate`. */
+  directPacketRate?: number;
+  directPieceRate?: number;
+  directKgRate?: number;
 }
 
 export interface SaleLineItem {
@@ -249,6 +261,8 @@ export interface LedgerStore {
   partyRates?: PartyRateMap;
   /** Last WhatsApp bill sent per customer, keyed by `normalizeCustomerKey(name)`. */
   udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
+  /** Per-customer billing cycle keyed by `normalizeCustomerKey(name)` (absent = regular). */
+  udhariBillingCycles?: Record<string, UdhariBillingCycle>;
   /** Synced cashbook profiles (seeded with Yash / Rashmi / Vinod when absent). */
   profiles?: CashProfile[];
 }

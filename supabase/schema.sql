@@ -66,6 +66,9 @@ create table if not exists public.products (
   default_packet_rate numeric(12,2) check (default_packet_rate is null or default_packet_rate >= 0),
   default_piece_rate numeric(12,2) check (default_piece_rate is null or default_piece_rate >= 0),
   default_kg_rate numeric(12,2) check (default_kg_rate is null or default_kg_rate >= 0),
+  direct_packet_rate numeric(12,2) check (direct_packet_rate is null or direct_packet_rate >= 0),
+  direct_piece_rate numeric(12,2) check (direct_piece_rate is null or direct_piece_rate >= 0),
+  direct_kg_rate numeric(12,2) check (direct_kg_rate is null or direct_kg_rate >= 0),
   sort_order integer not null default 0,
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
@@ -154,6 +157,7 @@ create table if not exists public.ledger_settings (
   party_channels jsonb not null default '{}'::jsonb,
   party_rates jsonb not null default '{}'::jsonb,
   udhari_bill_cutoffs jsonb,
+  udhari_billing_cycles jsonb not null default '{}'::jsonb,
   profiles jsonb not null default '[]'::jsonb,
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
@@ -203,6 +207,9 @@ alter table public.ledger_settings
 alter table public.ledger_settings
   add column if not exists udhari_bill_cutoffs jsonb;
 
+alter table public.ledger_settings
+  add column if not exists udhari_billing_cycles jsonb not null default '{}'::jsonb;
+
 alter table public.ledger_entries
   add column if not exists items jsonb;
 
@@ -230,6 +237,15 @@ alter table public.ledger_settings
 -- kg unit support + optional Udhari delivery charge (additive, idempotent)
 alter table public.products
   add column if not exists default_kg_rate numeric(12,2) check (default_kg_rate is null or default_kg_rate >= 0);
+
+alter table public.products
+  add column if not exists direct_packet_rate numeric(12,2) check (direct_packet_rate is null or direct_packet_rate >= 0);
+
+alter table public.products
+  add column if not exists direct_piece_rate numeric(12,2) check (direct_piece_rate is null or direct_piece_rate >= 0);
+
+alter table public.products
+  add column if not exists direct_kg_rate numeric(12,2) check (direct_kg_rate is null or direct_kg_rate >= 0);
 
 alter table public.udhari_orders
   add column if not exists delivery_charge numeric(12,2) not null default 0 check (delivery_charge >= 0);

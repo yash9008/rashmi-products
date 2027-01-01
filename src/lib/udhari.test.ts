@@ -4,19 +4,33 @@ import {
   allocatePaymentsOldestFirst,
   buildCustomerWhatsAppBill,
   canEditOrderToAmount,
+  canonicalizeBranchCustomerName,
   computeUdhariCustomerSummaries,
+  composeOrderNoteWithBranch,
   computeUdhariOrderAmount,
   createManualDateCutoff,
+  extractOrderBranch,
   formatOrderQtyLabel,
+  getCustomerLastDayOrders,
   getLatestTimelineCutoff,
+  getLoggedBranchTotalsForDate,
   getRememberedUnitRate,
   groupUdhariTimeline,
+  groupUdhariTimelineByMonth,
   isValidUdhariBillCutoffs,
+  isValidUdhariBillingCycles,
+  listCustomerBillingMonths,
   moveUdhariBillCutoff,
+  moveUdhariBillingCycle,
   normalizeDeliveryCharge,
   normalizeUdhariBillCutoffs,
+  normalizeUdhariBillingCycles,
+  pickDefaultCustomerBillingMonth,
+  pickNextUnloggedBranch,
   planCustomerRename,
   resolveBillCutoffBoundary,
+  resolveCustomerBranches,
+  resolveUdhariBillingCycle,
 } from "@/lib/udhari";
 import { createEmptyStore, normalizeStore } from "@/lib/storage";
 import {
@@ -1176,4 +1190,451 @@ test("T17b: remembered kg rate is per-customer and falls back to defaultKgRate",
     getRememberedUnitRate([], products, "Other", "shakarpali", "kg"),
     420
   );
+});
+
+// --- Monthly-billing Udhari (month-scoped bill + month grouping) -----------
+
+test("month bill 1: month-scoped bill isolates January and excludes February orders", () => {
+  const orders = [
+    makeOrder("dec", "2026-12-20", 5000),
+    makeOrder("jan", "2027-01-10", 60000),
+    makeOrder("feb1", "2027-02-02", 7000),
+    makeOrder("feb2", "2027-02-05", 3000),
+  ];
+  const payments = [makePayment("janpay", "2027-01-20", 5000)];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  // Overall Khata balance includes December carry-forward + February orders.
+  assert.equal(summary.balance, 70000);
+
+  assert.deepEqual(listCustomerBillingMonths(summary), [
+    "2027-02",
+    "2027-01",
+    "2026-12",
+  ]);
+  // Most recent month with unpaid orders is February.
+  assert.equal(pickDefaultCustomerBillingMonth(summary), "2027-02");
+
+  const bill = buildCustomerWhatsAppBill(summary, "month", null, "2027-01");
+  assert.match(bill, /\*जानेवारी 2027 चे बिल\*/);
+  assert.match(bill, /मागील बाकी: ₹5,000/);
+  assert.match(bill, /Item jan/);
+  assert.match(bill, /या महिन्याचे बिल: ₹60,000/);
+  assert.match(bill, /या महिन्यात जमा: ₹5,000/);
+  assert.match(bill, /\*एकूण बाकी: ₹60,000\*/);
+  // February items and the overall ₹70,000 balance must never leak in.
+  assert.doesNotMatch(bill, /Item feb1|Item feb2/);
+  assert.doesNotMatch(bill, /फेब्रुवारी/);
+  assert.doesNotMatch(bill, /10,000|70,000/);
+
+  const febBill = buildCustomerWhatsAppBill(summary, "month", null, "2027-02");
+  assert.match(febBill, /\*फेब्रुवारी 2027 चे बिल\*/);
+  assert.match(febBill, /मागील बाकी: ₹60,000/);
+  assert.match(febBill, /या महिन्याचे बिल: ₹10,000/);
+  assert.match(febBill, /\*एकूण बाकी: ₹70,000\*/);
+  assert.doesNotMatch(febBill, /Item jan|Item dec/);
+});
+
+test("month bill 2: month scope defaults to latest month and shows advance carry-forward", () => {
+  const orders = [
+    makeOrder("novpay", "2026-11-10", 100),
+    makeOrder("jan", "2027-01-10", 500),
+  ];
+  const payments = [makePayment("overpay", "2026-11-15", 400)];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  assert.equal(summary.balance, 200);
+
+  const bill = buildCustomerWhatsAppBill(summary, "month");
+  assert.match(bill, /\*जानेवारी 2027 चे बिल\*/);
+  // Nov running balance is −₹300 → carried into January as advance.
+  assert.match(bill, /मागील आगाऊ जमा: −₹300/);
+  assert.match(bill, /या महिन्याचे बिल: ₹500/);
+  assert.match(bill, /\*एकूण बाकी: ₹200\*/);
+});
+
+test("month grouping 1: FIFO payment in Month 2 settles Month 1 orders without double-counting", () => {
+  const orders = [
+    makeOrder("jan", "2027-01-10", 500),
+    makeOrder("feb1", "2027-02-05", 300),
+    makeOrder("feb2", "2027-02-20", 200),
+  ];
+  const payments = [makePayment("febpay", "2027-02-10", 800)];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+
+  const buckets = groupUdhariTimelineByMonth(
+    groupUdhariTimeline(summary.timeline)
+  );
+  assert.equal(buckets.length, 2);
+  const [jan, feb] = buckets;
+  assert.equal(jan.monthKey, "2027-01");
+  assert.equal(jan.orderDaysCount, 1);
+  assert.equal(jan.totalBilled, 500);
+  assert.equal(jan.totalPaid, 0);
+  assert.equal(jan.totalRemaining, 0);
+  assert.equal(jan.isFullySettled, true);
+
+  assert.equal(feb.monthKey, "2027-02");
+  assert.equal(feb.orderDaysCount, 2);
+  assert.equal(feb.totalBilled, 500);
+  assert.equal(feb.totalPaid, 800);
+  assert.equal(feb.totalRemaining, 200);
+  assert.equal(feb.isFullySettled, false);
+
+  // Month totals reconcile with the customer's overall invariants.
+  assert.equal(jan.totalBilled + feb.totalBilled, summary.totalBilled);
+  assert.equal(jan.totalPaid + feb.totalPaid, summary.totalPaid);
+  assert.equal(jan.totalRemaining + feb.totalRemaining, summary.balance);
+});
+
+test("month grouping 2: payment-only month is not marked fully settled", () => {
+  const orders = [makeOrder("dec", "2026-12-28", 300)];
+  const payments = [makePayment("janpay", "2027-01-05", 300)];
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  const buckets = groupUdhariTimelineByMonth(
+    groupUdhariTimeline(summary.timeline)
+  );
+  assert.deepEqual(
+    buckets.map((b) => b.monthKey),
+    ["2026-12", "2027-01"]
+  );
+  assert.equal(buckets[0].isFullySettled, true);
+  assert.equal(buckets[0].totalRemaining, 0);
+  assert.equal(buckets[1].totalBilled, 0);
+  assert.equal(buckets[1].totalPaid, 300);
+  assert.equal(buckets[1].totalRemaining, 0);
+  assert.equal(buckets[1].isFullySettled, false);
+});
+
+// --- Branch labels inside UdhariOrder.note --------------------------------
+
+test("branch helpers 1: extractOrderBranch + composeOrderNoteWithBranch parse and round-trip", () => {
+  const branches = resolveCustomerBranches("Yojak Bhide");
+  assert.deepEqual(branches, [
+    "Maruti Mandir",
+    "Gokhale Naka",
+    "Congress Bhavan",
+  ]);
+  assert.deepEqual(resolveCustomerBranches("Yojak Bhidhe"), branches);
+  assert.deepEqual(resolveCustomerBranches("Other Shop"), []);
+
+  assert.deepEqual(extractOrderBranch("Maruti Mandir", branches), {
+    branch: "Maruti Mandir",
+    restNote: "",
+  });
+  assert.deepEqual(extractOrderBranch("Gokhale Naka · morning", branches), {
+    branch: "Gokhale Naka",
+    restNote: "morning",
+  });
+  assert.deepEqual(extractOrderBranch("  congress bhavan  ", branches), {
+    branch: "Congress Bhavan",
+    restNote: "",
+  });
+  assert.deepEqual(extractOrderBranch("congress bhavan: urgent", branches), {
+    branch: "Congress Bhavan",
+    restNote: "urgent",
+  });
+  assert.deepEqual(extractOrderBranch("Maruti Mandir - crate", branches), {
+    branch: "Maruti Mandir",
+    restNote: "crate",
+  });
+  assert.deepEqual(extractOrderBranch("urgent", branches), {
+    branch: null,
+    restNote: "urgent",
+  });
+  assert.deepEqual(extractOrderBranch(undefined, branches), {
+    branch: null,
+    restNote: "",
+  });
+  assert.deepEqual(extractOrderBranch("Maruti Mandir", []), {
+    branch: null,
+    restNote: "Maruti Mandir",
+  });
+
+  assert.equal(
+    composeOrderNoteWithBranch("Maruti Mandir", "crate"),
+    "Maruti Mandir · crate"
+  );
+  assert.equal(composeOrderNoteWithBranch("Maruti Mandir", ""), "Maruti Mandir");
+  assert.equal(composeOrderNoteWithBranch(null, "urgent"), "urgent");
+  assert.equal(composeOrderNoteWithBranch(null, "   "), undefined);
+  assert.equal(composeOrderNoteWithBranch("  ", undefined), undefined);
+
+  const composed = composeOrderNoteWithBranch("Gokhale Naka", "morning");
+  assert.deepEqual(extractOrderBranch(composed, branches), {
+    branch: "Gokhale Naka",
+    restNote: "morning",
+  });
+});
+
+test("branch helpers 2: getCustomerLastDayOrders returns latest day's 3 items across 2 branches in createdAt order", () => {
+  const orders: UdhariOrder[] = [
+    makeOrder("old", "2027-01-01", 100, "Yojak Bhide", "2027-01-01T09:00:00.000Z"),
+    makeOrder(
+      "other",
+      "2027-01-03",
+      999,
+      "Someone Else",
+      "2027-01-03T21:00:00.000Z"
+    ),
+    {
+      ...makeOrder(
+        "mm-late",
+        "2027-01-02",
+        300,
+        "Yojak Bhide",
+        "2027-01-02T12:00:00.000Z"
+      ),
+      productName: "Puranpoli",
+      note: "Maruti Mandir",
+    },
+    {
+      ...makeOrder(
+        "gn",
+        "2027-01-02",
+        200,
+        "Yojak Bhide",
+        "2027-01-02T10:30:00.000Z"
+      ),
+      productName: "Telpoli",
+      note: "Gokhale Naka",
+    },
+    {
+      ...makeOrder(
+        "mm-early",
+        "2027-01-02",
+        150,
+        "Yojak Bhide",
+        "2027-01-02T08:00:00.000Z"
+      ),
+      productName: "Theple",
+      note: "Maruti Mandir · morning",
+    },
+  ];
+
+  const lastDay = getCustomerLastDayOrders(orders, "  yojak bhide ");
+  assert.deepEqual(
+    lastDay.map((o) => o.id),
+    ["mm-early", "gn", "mm-late"]
+  );
+  const branches = resolveCustomerBranches("Yojak Bhide");
+  assert.deepEqual(
+    lastDay.map((o) => extractOrderBranch(o.note, branches).branch),
+    ["Maruti Mandir", "Gokhale Naka", "Maruti Mandir"]
+  );
+  assert.deepEqual(getCustomerLastDayOrders(orders, "Nobody"), []);
+});
+
+test("branch bill 3: Yojak Bhide month bill tags branches, prints per-branch subtotal, and excludes other months", () => {
+  const orders: UdhariOrder[] = [
+    {
+      ...makeOrder(
+        "jan-mm",
+        "2027-01-05",
+        1200,
+        "Yojak Bhide",
+        "2027-01-05T10:00:00.000Z"
+      ),
+      productName: "Puranpoli",
+      note: "Maruti Mandir",
+    },
+    {
+      ...makeOrder(
+        "jan-gn",
+        "2027-01-06",
+        840,
+        "Yojak Bhide",
+        "2027-01-06T10:00:00.000Z"
+      ),
+      productName: "Telpoli",
+      note: "Gokhale Naka · morning",
+    },
+    {
+      ...makeOrder(
+        "feb-cb",
+        "2027-02-02",
+        500,
+        "Yojak Bhide",
+        "2027-02-02T10:00:00.000Z"
+      ),
+      productName: "Shakarpali",
+      note: "Congress Bhavan",
+    },
+  ];
+  const [summary] = computeUdhariCustomerSummaries(orders, []);
+  const bill = buildCustomerWhatsAppBill(summary, "month", null, "2027-01");
+
+  assert.match(bill, /Puranpoli \(Maruti Mandir\)/);
+  assert.match(bill, /Telpoli \(Gokhale Naka\)/);
+  assert.ok(
+    bill.includes(
+      "शाखानिहाय: Maruti Mandir ₹1,200 · Gokhale Naka ₹840\nया महिन्याचे बिल: ₹2,040"
+    ),
+    `unexpected bill:\n${bill}`
+  );
+  assert.doesNotMatch(bill, /Congress Bhavan/);
+  assert.doesNotMatch(bill, /Shakarpali/);
+  assert.doesNotMatch(bill, /फेब्रुवारी/);
+});
+
+test("billing cycle helpers: normalize, resolve, validate and move on rename", () => {
+  assert.deepEqual(
+    normalizeUdhariBillingCycles({
+      " Shree Sweets ": "monthly",
+      "Bad Value": "weekly",
+      "": "monthly",
+      "Regular Shop": "regular",
+    }),
+    { "shree sweets": "monthly", "regular shop": "regular" }
+  );
+  assert.equal(isValidUdhariBillingCycles({ a: "monthly", b: "regular" }), true);
+  assert.equal(isValidUdhariBillingCycles({ a: "weekly" }), false);
+  assert.equal(isValidUdhariBillingCycles([]), false);
+
+  const cycles = { "shree sweets": "monthly" as const };
+  assert.equal(resolveUdhariBillingCycle("Shree Sweets", cycles), "monthly");
+  assert.equal(resolveUdhariBillingCycle("Shree Sweets ", cycles), "monthly");
+  assert.equal(resolveUdhariBillingCycle("Other Shop", cycles), "regular");
+  assert.equal(resolveUdhariBillingCycle("Shree Sweets", null), "regular");
+
+  assert.deepEqual(
+    moveUdhariBillingCycle(cycles, "Shree Sweets", "Shree Sweets & Co"),
+    { "shree sweets & co": "monthly" }
+  );
+  assert.equal(moveUdhariBillingCycle(cycles, "Unknown", "New"), undefined);
+  assert.equal(moveUdhariBillingCycle(cycles, "shree sweets", "SHREE SWEETS"), undefined);
+  assert.deepEqual(
+    moveUdhariBillingCycle(
+      { old: "monthly", target: "regular" },
+      "old",
+      "target"
+    ),
+    { target: "regular" }
+  );
+});
+
+// --- Add-Income native Udhari helpers --------------------------------------
+
+test("add-income branch totals: sums Maruti Mandir on 2027-01-01, ignores other dates/customers/zero branches", () => {
+  const orders: UdhariOrder[] = [
+    {
+      ...makeOrder("mm-1", "2027-01-01", 300, "Yojak Bhide", "2027-01-01T08:00:00.000Z"),
+      note: "Maruti Mandir",
+    },
+    {
+      ...makeOrder("mm-2", "2027-01-01", 150.5, "Yojak Bhide", "2027-01-01T09:00:00.000Z"),
+      note: "Maruti Mandir · morning",
+    },
+    {
+      ...makeOrder("gn-1", "2027-01-01", 0.1, "Yojak Bhidhe", "2027-01-01T10:00:00.000Z"),
+      note: "Gokhale Naka",
+    },
+    {
+      ...makeOrder("gn-2", "2027-01-01", 0.2, "Yojak Bhidhe", "2027-01-01T10:05:00.000Z"),
+      note: "Gokhale Naka · evening",
+    },
+    {
+      ...makeOrder("cb-zero", "2027-01-01", 0, "Yojak Bhide", "2027-01-01T11:00:00.000Z"),
+      note: "Congress Bhavan",
+    },
+    {
+      ...makeOrder("mm-old", "2026-12-31", 999, "Yojak Bhide", "2026-12-31T10:00:00.000Z"),
+      note: "Maruti Mandir",
+    },
+    {
+      ...makeOrder("cb-old", "2026-12-31", 400, "Yojak Bhide", "2026-12-31T11:00:00.000Z"),
+      note: "Congress Bhavan",
+    },
+    {
+      ...makeOrder("other-customer", "2027-01-01", 500, "Anand Sweets", "2027-01-01T12:00:00.000Z"),
+      note: "Maruti Mandir",
+    },
+    {
+      ...makeOrder("no-branch", "2027-01-01", 250, "Yojak Bhide", "2027-01-01T13:00:00.000Z"),
+      note: "no branch label",
+    },
+  ];
+
+  assert.deepEqual(
+    getLoggedBranchTotalsForDate(orders, "  yojak bhide ", "2027-01-01"),
+    { "Maruti Mandir": 450.5, "Gokhale Naka": 0.3 }
+  );
+  assert.deepEqual(
+    getLoggedBranchTotalsForDate(orders, "Yojak Bhide", "2026-12-31"),
+    { "Maruti Mandir": 999, "Congress Bhavan": 400 }
+  );
+  assert.deepEqual(
+    getLoggedBranchTotalsForDate(orders, "Anand Sweets", "2027-01-01"),
+    {}
+  );
+  assert.deepEqual(
+    getLoggedBranchTotalsForDate(orders, "Yojak Bhide", "2027-01-05"),
+    {}
+  );
+});
+
+test("pickNextUnloggedBranch: advances, skips logged branches, wraps, and falls back to branches[0] when all logged", () => {
+  const branches = resolveCustomerBranches("Yojak Bhide");
+  assert.equal(pickNextUnloggedBranch(branches, {}, "Maruti Mandir"), "Gokhale Naka");
+  assert.equal(pickNextUnloggedBranch(branches, {}, "Gokhale Naka"), "Congress Bhavan");
+  assert.equal(pickNextUnloggedBranch(branches, {}, "Congress Bhavan"), "Maruti Mandir");
+  assert.equal(pickNextUnloggedBranch(branches, {}, null), "Maruti Mandir");
+  assert.equal(pickNextUnloggedBranch(branches, {}, undefined), "Maruti Mandir");
+
+  assert.equal(
+    pickNextUnloggedBranch(branches, { "Maruti Mandir": 300 }, "Maruti Mandir"),
+    "Gokhale Naka"
+  );
+  assert.equal(
+    pickNextUnloggedBranch(
+      branches,
+      { "Maruti Mandir": 300, "Gokhale Naka": 200 },
+      "Maruti Mandir"
+    ),
+    "Congress Bhavan"
+  );
+  assert.equal(
+    pickNextUnloggedBranch(
+      branches,
+      { "Maruti Mandir": 300, "Gokhale Naka": 200 },
+      undefined
+    ),
+    "Congress Bhavan"
+  );
+  // A zero total is treated as unlogged (not a finished branch): from Gokhale
+  // Naka, Congress Bhavan is skipped and the zero-total Maruti Mandir wins.
+  assert.equal(
+    pickNextUnloggedBranch(
+      branches,
+      { "Maruti Mandir": 0, "Gokhale Naka": 200, "Congress Bhavan": 100 },
+      "Gokhale Naka"
+    ),
+    "Maruti Mandir"
+  );
+  // Wrapping from Gokhale Naka with Congress already logged lands on Maruti Mandir.
+  assert.equal(
+    pickNextUnloggedBranch(
+      branches,
+      { "Maruti Mandir": 300, "Gokhale Naka": 200, "Congress Bhavan": 100 },
+      "Gokhale Naka"
+    ),
+    "Maruti Mandir"
+  );
+
+  const allLogged = {
+    "Maruti Mandir": 300,
+    "Gokhale Naka": 200,
+    "Congress Bhavan": 100,
+  };
+  assert.equal(pickNextUnloggedBranch(branches, allLogged, "Maruti Mandir"), "Maruti Mandir");
+  assert.equal(pickNextUnloggedBranch(branches, allLogged, "Gokhale Naka"), "Maruti Mandir");
+  assert.equal(pickNextUnloggedBranch(branches, allLogged, null), "Maruti Mandir");
+  assert.equal(pickNextUnloggedBranch([], {}, "Maruti Mandir"), null);
+});
+
+test("canonicalizeBranchCustomerName: maps Yojak Bhide spelling variants and trims other names", () => {
+  assert.equal(canonicalizeBranchCustomerName("yojak bhidhe"), "Yojak Bhide");
+  assert.equal(canonicalizeBranchCustomerName("  yojak bhide  "), "Yojak Bhide");
+  assert.equal(canonicalizeBranchCustomerName("YOJAK BHIDE"), "Yojak Bhide");
+  assert.equal(canonicalizeBranchCustomerName("Anand Sweets"), "Anand Sweets");
+  assert.equal(canonicalizeBranchCustomerName("  Suruchi Sweets  "), "Suruchi Sweets");
+  assert.equal(canonicalizeBranchCustomerName("   "), "");
 });

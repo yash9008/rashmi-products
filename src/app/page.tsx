@@ -100,9 +100,12 @@ import {
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
   moveUdhariBillCutoff,
+  moveUdhariBillingCycle,
   normalizeCustomerKey,
   normalizeDeliveryCharge,
   planCustomerRename,
+  resolveCustomerBranches,
+  resolveUdhariBillingCycle,
 } from "@/lib/udhari";
 import { normalizePreOrder, planPreOrderDelivery } from "@/lib/preorders";
 import {
@@ -153,6 +156,7 @@ import {
   type ProductItem,
   type SaleLineItem,
   type UdhariBillCutoff,
+  type UdhariBillingCycle,
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
@@ -1262,6 +1266,44 @@ export default function DailyCashTallyPage() {
     [commitMutation]
   );
 
+  /**
+   * Persist a customer's billing cycle (`regular` ↔ `monthly`). The op carries
+   * the complete next map; toggling back to `regular` writes the explicit
+   * value (never deletes the key) so offline outbox coalescing can never
+   * resurrect an earlier `monthly` flip.
+   */
+  const handleSetUdhariBillingCycle = React.useCallback(
+    (customer: string, cycle: UdhariBillingCycle) => {
+      const key = normalizeCustomerKey(customer);
+      if (!key) return;
+      const current = storeRef.current;
+      if (
+        resolveUdhariBillingCycle(customer, current.udhariBillingCycles) ===
+        cycle
+      ) {
+        return;
+      }
+      const udhariBillingCycles: Record<string, UdhariBillingCycle> = {
+        ...(current.udhariBillingCycles ?? {}),
+        [key]: cycle,
+      };
+      commitMutation(
+        (prev) => ({ ...prev, udhariBillingCycles }),
+        [createSyncOp("update_settings", { udhariBillingCycles })]
+      );
+      toast.success(
+        `${customer.trim()} · ${cycle === "monthly" ? "Monthly billing" : "Regular billing"}`,
+        {
+          description:
+            cycle === "monthly"
+              ? "WhatsApp bills default to month-by-month and Khata groups by month."
+              : "Back to the regular running Khata bill.",
+        }
+      );
+    },
+    [commitMutation]
+  );
+
   const partyChannelControls = React.useMemo(
     () => ({
       partyChannels: store.partyChannels,
@@ -1605,6 +1647,21 @@ export default function DailyCashTallyPage() {
         }
         if ("defaultKgRate" in patch && patch.defaultKgRate === undefined) {
           delete merged.defaultKgRate;
+        }
+        if (
+          "directPacketRate" in patch &&
+          patch.directPacketRate === undefined
+        ) {
+          delete merged.directPacketRate;
+        }
+        if (
+          "directPieceRate" in patch &&
+          patch.directPieceRate === undefined
+        ) {
+          delete merged.directPieceRate;
+        }
+        if ("directKgRate" in patch && patch.directKgRate === undefined) {
+          delete merged.directKgRate;
         }
         updateMap.set(id, merged);
         ops.push(
@@ -2267,6 +2324,19 @@ export default function DailyCashTallyPage() {
       partyRatesChanged && nextPartyRates
         ? { partyRates: nextPartyRates }
         : {};
+    // First monthly branch order without an explicit cycle defaults to monthly;
+    // an explicit `regular` choice is never overwritten.
+    const billingKey = normalizeCustomerKey(newOrder.customer);
+    const shouldAutoMonthly =
+      Boolean(billingKey) &&
+      storeRef.current.udhariBillingCycles?.[billingKey] === undefined &&
+      resolveCustomerBranches(newOrder.customer).length > 0;
+    const nextBillingCycles = shouldAutoMonthly
+      ? {
+          ...(storeRef.current.udhariBillingCycles ?? {}),
+          [billingKey]: "monthly" as const,
+        }
+      : storeRef.current.udhariBillingCycles;
     const ops: SyncOperation[] = [
       createSyncOp("upsert_udhari_order", { order: newOrder }),
     ];
@@ -2274,6 +2344,7 @@ export default function DailyCashTallyPage() {
       knownUdhariCustomers?: string[];
       partyChannels?: Record<string, CustomerChannel>;
       partyRates?: PartyRateMap;
+      udhariBillingCycles?: Record<string, UdhariBillingCycle>;
     } = {
       ...(nextCustomers !== storeRef.current.knownUdhariCustomers
         ? { knownUdhariCustomers: nextCustomers }
@@ -2282,6 +2353,9 @@ export default function DailyCashTallyPage() {
         ? { partyChannels: channelPatch }
         : {}),
       ...partyRatesPatch,
+      ...(shouldAutoMonthly
+        ? { udhariBillingCycles: nextBillingCycles }
+        : {}),
     };
     if (Object.keys(settingsPatch).length > 0) {
       ops.push(createSyncOp("update_settings", settingsPatch));
@@ -2298,6 +2372,9 @@ export default function DailyCashTallyPage() {
           ? { partyChannels: channelPatch }
           : {}),
         ...partyRatesPatch,
+        ...(shouldAutoMonthly
+          ? { udhariBillingCycles: nextBillingCycles }
+          : {}),
         udhariOrders: [...prev.udhariOrders, newOrder],
       }),
       ops
@@ -2344,6 +2421,7 @@ export default function DailyCashTallyPage() {
 
     let nextCustomers = current.knownUdhariCustomers;
     let nextChannels = current.partyChannels;
+    let nextBillingCycles = current.udhariBillingCycles;
     for (let i = 0; i < newOrders.length; i += 1) {
       const order = newOrders[i];
       nextCustomers = prependUniqueLabel(nextCustomers, order.customer);
@@ -2352,7 +2430,22 @@ export default function DailyCashTallyPage() {
         payloads[i].channel,
         nextChannels
       );
+      // First order for a branch-configured customer (e.g. Yojak Bhide)
+      // defaults to monthly billing; an explicit cycle is never overwritten.
+      const billingKey = normalizeCustomerKey(order.customer);
+      if (
+        billingKey &&
+        (nextBillingCycles ?? {})[billingKey] === undefined &&
+        resolveCustomerBranches(order.customer).length > 0
+      ) {
+        nextBillingCycles = {
+          ...(nextBillingCycles ?? {}),
+          [billingKey]: "monthly",
+        };
+      }
     }
+    const billingCyclesChanged =
+      nextBillingCycles !== current.udhariBillingCycles;
 
     const currentPartyRates = current.partyRates;
     let nextPartyRates = currentPartyRates;
@@ -2384,6 +2477,7 @@ export default function DailyCashTallyPage() {
       knownUdhariCustomers?: string[];
       partyChannels?: Record<string, CustomerChannel>;
       partyRates?: PartyRateMap;
+      udhariBillingCycles?: Record<string, UdhariBillingCycle>;
     } = {
       ...(nextCustomers !== current.knownUdhariCustomers
         ? { knownUdhariCustomers: nextCustomers }
@@ -2392,6 +2486,9 @@ export default function DailyCashTallyPage() {
         ? { partyChannels: nextChannels }
         : {}),
       ...partyRatesPatch,
+      ...(billingCyclesChanged && nextBillingCycles
+        ? { udhariBillingCycles: nextBillingCycles }
+        : {}),
     };
     if (Object.keys(settingsPatch).length > 0) {
       ops.push(createSyncOp("update_settings", settingsPatch));
@@ -2405,6 +2502,9 @@ export default function DailyCashTallyPage() {
           ? { partyChannels: nextChannels }
           : {}),
         ...partyRatesPatch,
+        ...(billingCyclesChanged && nextBillingCycles
+          ? { udhariBillingCycles: nextBillingCycles }
+          : {}),
         udhariOrders: [...prev.udhariOrders, ...newOrders],
       }),
       ops
@@ -2579,6 +2679,15 @@ export default function DailyCashTallyPage() {
     );
     const cutoffsChanged = movedCutoffs !== undefined;
     const nextCutoffs = movedCutoffs ?? currentCutoffs;
+    // The billing cycle moves with the Khata too.
+    const currentBillingCycles = storeRef.current.udhariBillingCycles;
+    const movedBillingCycles = moveUdhariBillingCycle(
+      currentBillingCycles,
+      existing.customer,
+      updated.customer
+    );
+    const billingCyclesChanged = movedBillingCycles !== undefined;
+    const nextBillingCycles = movedBillingCycles ?? currentBillingCycles;
     // Per-shop rates follow a Khata rename, and the edited order's rate is
     // remembered for the (possibly new) customer name.
     const currentPartyRates = storeRef.current.partyRates;
@@ -2630,6 +2739,7 @@ export default function DailyCashTallyPage() {
       knownUdhariCustomers?: string[];
       partyChannels?: Record<string, CustomerChannel>;
       udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
+      udhariBillingCycles?: Record<string, UdhariBillingCycle>;
       partyRates?: PartyRateMap;
     } = {
       ...(nextCustomers !== storeRef.current.knownUdhariCustomers
@@ -2637,6 +2747,9 @@ export default function DailyCashTallyPage() {
         : {}),
       ...(channelsChanged ? { partyChannels: nextChannels } : {}),
       ...(cutoffsChanged ? { udhariBillCutoffs: nextCutoffs } : {}),
+      ...(billingCyclesChanged
+        ? { udhariBillingCycles: nextBillingCycles }
+        : {}),
       ...partyRatesPatch,
     };
     if (Object.keys(settingsPatch).length > 0) {
@@ -2652,6 +2765,9 @@ export default function DailyCashTallyPage() {
         ),
         ...(channelsChanged ? { partyChannels: nextChannels } : {}),
         ...(cutoffsChanged ? { udhariBillCutoffs: nextCutoffs } : {}),
+        ...(billingCyclesChanged
+          ? { udhariBillingCycles: nextBillingCycles }
+          : {}),
         ...partyRatesPatch,
         udhariOrders: prev.udhariOrders.map((o) => (o.id === id ? updated : o)),
         udhariPayments:
@@ -4221,6 +4337,9 @@ export default function DailyCashTallyPage() {
               partyRates={store.partyRates}
               allDays={store.days}
               allUdhariOrders={store.udhariOrders}
+              selectedDate={selectedDate}
+              udhariBillingCycles={store.udhariBillingCycles}
+              onAddUdhariOrders={handleAddUdhariOrders}
               onOpenShopRates={openShopRates}
               onAddEntry={handleAddEntry}
               onUpdateEntry={handleUpdateEntry}
@@ -4260,6 +4379,8 @@ export default function DailyCashTallyPage() {
               onSetPartyChannel={handleSetPartyChannel}
               udhariBillCutoffs={store.udhariBillCutoffs}
               onUpdateUdhariBillCutoff={handleUpdateUdhariBillCutoff}
+              udhariBillingCycles={store.udhariBillingCycles}
+              onSetUdhariBillingCycle={handleSetUdhariBillingCycle}
             />
           </main>
         ) : activeView === "preorders" ? (
@@ -4403,6 +4524,8 @@ export default function DailyCashTallyPage() {
         knownIncomeParties={store.knownIncomeParties}
         knownUdhariCustomers={store.knownUdhariCustomers}
         partyRates={store.partyRates}
+        partyChannels={store.partyChannels}
+        udhariPartyKeys={udhariPartyKeys}
         allDays={store.days}
         allUdhariOrders={store.udhariOrders}
         onSavePartyRates={handleSavePartyRates}

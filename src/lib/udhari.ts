@@ -3,6 +3,7 @@ import {
   type ProductItem,
   type ProductUnit,
   type UdhariBillCutoff,
+  type UdhariBillingCycle,
   type UdhariCustomerSummary,
   type UdhariOrder,
   type UdhariPayment,
@@ -34,6 +35,174 @@ export function computeUdhariOrderAmount(
 
 export function normalizeCustomerKey(name: string): string {
   return name.trim().toLowerCase();
+}
+
+/**
+ * Per-customer delivery branches stored inside the existing `UdhariOrder.note`
+ * field (branch prefix `·` remainder), so no schema or sync change is needed.
+ * Other customers have no branches and stay completely uncluttered.
+ */
+const YOJAK_BHIDE_BRANCHES: readonly string[] = [
+  "Maruti Mandir",
+  "Gokhale Naka",
+  "Congress Bhavan",
+];
+
+export const DEFAULT_CUSTOMER_BRANCHES: Record<string, readonly string[]> = {
+  "yojak bhide": YOJAK_BHIDE_BRANCHES,
+  "yojak bhidhe": YOJAK_BHIDE_BRANCHES,
+};
+
+/** Configured branches for a customer in canonical order; `[]` when none. */
+export function resolveCustomerBranches(customer: string): readonly string[] {
+  const key = normalizeCustomerKey(customer);
+  if (!key) return [];
+  return DEFAULT_CUSTOMER_BRANCHES[key] ?? [];
+}
+
+/**
+ * Canonical display name for a branch-configured customer. Known spelling
+ * variants of Yojak Bhide collapse to `"Yojak Bhide"`; every other name is
+ * returned trimmed and untouched.
+ */
+export function canonicalizeBranchCustomerName(name: string): string {
+  const key = normalizeCustomerKey(name);
+  if (key === "yojak bhide" || key === "yojak bhidhe") return "Yojak Bhide";
+  return name.trim();
+}
+
+/**
+ * Split a stored order note into its canonical branch label and the remaining
+ * free-text note. Matches the whole note (`"Maruti Mandir"`) or a leading
+ * `<branch> · `, `<branch> - `, or `<branch>: ` prefix case-insensitively.
+ */
+export function extractOrderBranch(
+  note: string | undefined,
+  branches: readonly string[]
+): { branch: string | null; restNote: string } {
+  const trimmed = (note ?? "").trim();
+  if (!trimmed || branches.length === 0) {
+    return { branch: null, restNote: trimmed };
+  }
+  const lower = trimmed.toLowerCase();
+  const sorted = [...branches].sort((a, b) => b.length - a.length);
+  for (const branch of sorted) {
+    const bLower = branch.trim().toLowerCase();
+    if (!bLower) continue;
+    if (lower === bLower) {
+      return { branch, restNote: "" };
+    }
+    for (const sep of [" · ", " - ", ": "]) {
+      if (lower.startsWith(bLower + sep)) {
+        return {
+          branch,
+          restNote: trimmed.slice(bLower.length + sep.length).trim(),
+        };
+      }
+    }
+  }
+  return { branch: null, restNote: trimmed };
+}
+
+/**
+ * Compose a branch label and an optional free-text note into the single
+ * `UdhariOrder.note` string: `"<branch> · <restNote>"`, or whichever one is
+ * present, or `undefined` when both are empty.
+ */
+export function composeOrderNoteWithBranch(
+  branch: string | null | undefined,
+  restNote: string | undefined
+): string | undefined {
+  const b = (branch ?? "").trim();
+  const r = (restNote ?? "").trim();
+  if (b && r) return `${b} · ${r}`;
+  if (b) return b;
+  if (r) return r;
+  return undefined;
+}
+
+/**
+ * All orders for `customer` on their latest order date, sorted by `createdAt`
+ * ascending — the last delivery run, ready to repeat item-for-item.
+ */
+export function getCustomerLastDayOrders(
+  orders: ReadonlyArray<UdhariOrder>,
+  customer: string
+): UdhariOrder[] {
+  const key = normalizeCustomerKey(customer);
+  if (!key) return [];
+  let latestDate = "";
+  for (const order of orders) {
+    if (normalizeCustomerKey(order.customer) !== key) continue;
+    if (!latestDate || order.date > latestDate) latestDate = order.date;
+  }
+  if (!latestDate) return [];
+  return orders
+    .filter(
+      (order) =>
+        normalizeCustomerKey(order.customer) === key &&
+        order.date === latestDate
+    )
+    .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+}
+
+/**
+ * Total billed amount per canonical branch for one customer on one date.
+ * Branch labels come from the order note via `extractOrderBranch`; branches
+ * with no orders (or a ₹0 total) on `date` are omitted.
+ */
+export function getLoggedBranchTotalsForDate(
+  orders: ReadonlyArray<UdhariOrder>,
+  customer: string,
+  date: string
+): Record<string, number> {
+  const totals: Record<string, number> = {};
+  const customerKey = normalizeCustomerKey(customer);
+  const branches = resolveCustomerBranches(customer);
+  if (!customerKey || !date || branches.length === 0) return totals;
+  const canonicalCustomer = canonicalizeBranchCustomerName(customer);
+  for (const order of orders) {
+    if (order.date !== date) continue;
+    if (canonicalizeBranchCustomerName(order.customer) !== canonicalCustomer) {
+      continue;
+    }
+    const { branch } = extractOrderBranch(order.note, branches);
+    if (!branch) continue;
+    const amount = Number.isFinite(order.amount) ? order.amount : 0;
+    totals[branch] = roundMoney((totals[branch] ?? 0) + amount);
+  }
+  const result: Record<string, number> = {};
+  for (const [branch, total] of Object.entries(totals)) {
+    if (total > 0) result[branch] = total;
+  }
+  return result;
+}
+
+/**
+ * Next branch still unlogged in `loggedTotals`, searching forward from
+ * `currentBranch` and wrapping around; falls back to the first unlogged
+ * branch, then `branches[0] ?? null` when every branch is already logged.
+ */
+export function pickNextUnloggedBranch(
+  branches: readonly string[],
+  loggedTotals: Record<string, number>,
+  currentBranch?: string | null
+): string | null {
+  if (branches.length === 0) return null;
+  const isUnlogged = (branch: string) =>
+    !((loggedTotals[branch] ?? 0) > 0);
+  const currentIndex = currentBranch ? branches.indexOf(currentBranch) : -1;
+  if (currentIndex >= 0) {
+    for (let offset = 1; offset <= branches.length; offset += 1) {
+      const candidate = branches[(currentIndex + offset) % branches.length];
+      if (isUnlogged(candidate)) return candidate;
+    }
+    return branches[0];
+  }
+  for (const branch of branches) {
+    if (isUnlogged(branch)) return branch;
+  }
+  return branches[0] ?? null;
 }
 
 export function formatOrderQtyLabel(
@@ -120,6 +289,78 @@ export function groupUdhariTimeline(
   }
 
   return grouped;
+}
+
+export interface UdhariMonthGroup {
+  /** `YYYY-MM` bucket key. */
+  monthKey: string;
+  entries: UdhariGroupedTimelineEntry[];
+  /** Distinct order dates in this month (day-card count). */
+  orderDaysCount: number;
+  /** Sum of order amounts dated in this month. */
+  totalBilled: number;
+  /** Sum of payments received in this month. */
+  totalPaid: number;
+  /** Sum of FIFO-allocated remaining balance on this month's orders. */
+  totalRemaining: number;
+  /** True when the month has billed orders and every one is settled. */
+  isFullySettled: boolean;
+}
+
+/**
+ * Bucket a grouped timeline into chronological month sections. `totalRemaining`
+ * uses the per-order FIFO allocation already on each entry, so a payment in a
+ * later month that settles an earlier month marks that earlier month fully
+ * settled (never double-counting the payment across months).
+ */
+export function groupUdhariTimelineByMonth(
+  grouped: UdhariGroupedTimelineEntry[]
+): UdhariMonthGroup[] {
+  const buckets: UdhariMonthGroup[] = [];
+  const byKey = new Map<string, UdhariMonthGroup>();
+  const orderDatesByKey = new Map<string, Set<string>>();
+
+  for (const entry of grouped) {
+    const date =
+      entry.kind === "order-group" ? entry.date : entry.item.payment.date;
+    const monthKey = date.slice(0, 7);
+    let bucket = byKey.get(monthKey);
+    if (!bucket) {
+      bucket = {
+        monthKey,
+        entries: [],
+        orderDaysCount: 0,
+        totalBilled: 0,
+        totalPaid: 0,
+        totalRemaining: 0,
+        isFullySettled: false,
+      };
+      byKey.set(monthKey, bucket);
+      buckets.push(bucket);
+      orderDatesByKey.set(monthKey, new Set());
+    }
+    bucket.entries.push(entry);
+    if (entry.kind === "order-group") {
+      bucket.totalBilled = roundMoney(bucket.totalBilled + entry.totalAmount);
+      bucket.totalRemaining = roundMoney(
+        bucket.totalRemaining + entry.totalRemaining
+      );
+      orderDatesByKey.get(monthKey)!.add(entry.date);
+    } else {
+      bucket.totalPaid = roundMoney(
+        bucket.totalPaid + entry.item.payment.amount
+      );
+    }
+  }
+
+  for (const bucket of buckets) {
+    bucket.orderDaysCount =
+      orderDatesByKey.get(bucket.monthKey)?.size ?? 0;
+    bucket.isFullySettled =
+      bucket.totalBilled > 0 && bucket.totalRemaining <= 0;
+  }
+
+  return buckets;
 }
 
 export interface UdhariOrderAllocation {
@@ -567,6 +808,66 @@ export function moveUdhariBillCutoff(
   return { ...rest, [newKey]: oldCutoff };
 }
 
+/** Sanitize a `customerKey -> billingCycle` map (absent/invalid = omitted). */
+export function normalizeUdhariBillingCycles(
+  raw: unknown
+): Record<string, UdhariBillingCycle> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const result: Record<string, UdhariBillingCycle> = {};
+  for (const [rawKey, rawValue] of Object.entries(
+    raw as Record<string, unknown>
+  )) {
+    if (rawValue !== "regular" && rawValue !== "monthly") continue;
+    const key =
+      typeof rawKey === "string" ? normalizeCustomerKey(rawKey) : "";
+    if (!key) continue;
+    result[key] = rawValue;
+  }
+  return result;
+}
+
+/** Strict shape check for an incoming sync payload. `{}` is valid. */
+export function isValidUdhariBillingCycles(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  for (const [rawKey, rawValue] of Object.entries(
+    raw as Record<string, unknown>
+  )) {
+    if (typeof rawKey !== "string" || rawKey.trim().length === 0) return false;
+    if (rawValue !== "regular" && rawValue !== "monthly") return false;
+  }
+  return true;
+}
+
+/** Resolve one customer's billing cycle; defaults to `"regular"`. */
+export function resolveUdhariBillingCycle(
+  customer: string,
+  map?: Record<string, UdhariBillingCycle> | null
+): UdhariBillingCycle {
+  const key = normalizeCustomerKey(customer);
+  if (!key || !map) return "regular";
+  const value = map[key];
+  return value === "monthly" || value === "regular" ? value : "regular";
+}
+
+/**
+ * Carry a customer's billing cycle across a Khata rename. Returns the complete
+ * next map, or `undefined` when there is nothing to move.
+ */
+export function moveUdhariBillingCycle(
+  cycles: Record<string, UdhariBillingCycle> | null | undefined,
+  oldCustomer: string,
+  newCustomer: string
+): Record<string, UdhariBillingCycle> | undefined {
+  const current = normalizeUdhariBillingCycles(cycles);
+  const oldKey = normalizeCustomerKey(oldCustomer);
+  const newKey = normalizeCustomerKey(newCustomer);
+  if (!oldKey || !newKey || oldKey === newKey) return undefined;
+  if (!(oldKey in current)) return undefined;
+  const { [oldKey]: oldCycle, ...rest } = current;
+  if (newKey in rest) return rest;
+  return { ...rest, [newKey]: oldCycle };
+}
+
 /** Last timeline event expressed as a `(date, createdAt)` cutoff position. */
 export function getLatestTimelineCutoff(
   summary: UdhariCustomerSummary
@@ -674,11 +975,255 @@ function formatMarathiShortDate(dateStr: string): string {
   return `${dt.getUTCDate()} ${MARATHI_SHORT_MONTHS[dt.getUTCMonth()]}`;
 }
 
+const ENGLISH_SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+export type UdhariBillScope = "since-cutoff" | "cycle" | "all" | "month";
+
+function getTimelineItemDate(item: UdhariTimelineItem): string {
+  return item.kind === "order" ? item.order.date : item.payment.date;
+}
+
+/** Distinct `YYYY-MM` keys present in the customer's timeline, newest first. */
+export function listCustomerBillingMonths(
+  summary: UdhariCustomerSummary
+): string[] {
+  const months = new Set<string>();
+  for (const item of summary.timeline) {
+    const date = getTimelineItemDate(item);
+    if (/^\d{4}-\d{2}/.test(date)) months.add(date.slice(0, 7));
+  }
+  return Array.from(months).sort((a, b) => b.localeCompare(a));
+}
+
+/**
+ * Default month for a monthly-billed WhatsApp bill: the most recent month
+ * that still has unpaid orders, else the latest month in the timeline.
+ */
+export function pickDefaultCustomerBillingMonth(
+  summary: UdhariCustomerSummary
+): string | null {
+  const months = listCustomerBillingMonths(summary);
+  if (months.length === 0) return null;
+  for (const monthKey of months) {
+    const prefix = `${monthKey}-`;
+    const hasUnpaid = summary.timeline.some(
+      (item) =>
+        item.kind === "order" &&
+        getTimelineItemDate(item).startsWith(prefix) &&
+        item.remaining > 0
+    );
+    if (hasUnpaid) return monthKey;
+  }
+  return months[0];
+}
+
+/** `2027-01` → `Jan 2027` (English chrome label for month pickers). */
+export function formatUdhariMonthLabel(monthKey: string): string {
+  const [year, month] = monthKey.split("-");
+  const index = Number(month) - 1;
+  if (!year || !Number.isInteger(index) || index < 0 || index > 11) {
+    return monthKey;
+  }
+  return `${ENGLISH_SHORT_MONTHS[index]} ${year}`;
+}
+
+/** `2027-01` → `जानेवारी 2027` (Marathi bill header). */
+function formatMarathiMonthYear(monthKey: string): string {
+  const [year, month] = monthKey.split("-");
+  const index = Number(month) - 1;
+  if (!year || !Number.isInteger(index) || index < 0 || index > 11) {
+    return monthKey;
+  }
+  return `${MARATHI_SHORT_MONTHS[index]} ${year}`;
+}
+
+function buildUdhariBillEventLines(
+  items: UdhariTimelineItem[],
+  customerBranches: readonly string[] = []
+): {
+  lines: string[];
+  billed: number;
+  paid: number;
+} {
+  const lines: string[] = [];
+  let billed = 0;
+  let paid = 0;
+
+  for (const entry of groupUdhariTimeline(items)) {
+    if (entry.kind === "order-group") {
+      for (const item of entry.items) {
+        const o = item.order;
+        billed = roundMoney(billed + o.amount);
+        const branch = extractOrderBranch(o.note, customerBranches).branch;
+        const productLabel = branch ? `${o.productName} (${branch})` : o.productName;
+        const qtyDetail =
+          o.unit === "kg"
+            ? `${o.quantity} किलो`
+            : o.unit === "pkt"
+              ? o.piecesPerPacket && o.piecesPerPacket > 1
+                ? `${o.quantity} पाकीट (${o.quantity * o.piecesPerPacket} नग)`
+                : `${o.quantity} पाकीट`
+              : `${o.quantity} नग`;
+        const rateDetail = o.unitRate > 0 ? ` × ${formatINR(o.unitRate)}` : "";
+        const delivery = normalizeDeliveryCharge(o.deliveryCharge);
+        const deliveryDetail =
+          delivery !== undefined ? ` + डिलिव्हरी ${formatINR(delivery)}` : "";
+        const detail = `${qtyDetail}${rateDetail}${deliveryDetail} = ${formatINR(o.amount)}`;
+
+        if (entry.items.length === 1) {
+          lines.push(
+            `• ${formatMarathiShortDate(o.date)} — ${productLabel}, ${detail}`
+          );
+        } else {
+          if (item === entry.items[0]) {
+            lines.push(
+              `• ${formatMarathiShortDate(entry.date)} — एकूण ${formatINR(entry.totalAmount)}`
+            );
+          }
+          lines.push(`   - ${productLabel}: ${detail}`);
+        }
+      }
+    } else {
+      const p = entry.item.payment;
+      paid = roundMoney(paid + p.amount);
+      const modeLabel = p.mode === "upi" ? "जीपे/यूपीआय" : "रोख";
+      const noteLabel = p.note ? ` — ${p.note}` : "";
+      lines.push(
+        `• ${formatMarathiShortDate(p.date)} — ${formatINR(p.amount)} मिळाले (${modeLabel})${noteLabel}`
+      );
+    }
+  }
+
+  return { lines, billed, paid };
+}
+
+function buildMonthScopedBill(
+  summary: UdhariCustomerSummary,
+  monthKey: string
+): string {
+  const monthPrefix = `${monthKey}-`;
+  const monthStart = `${monthKey}-01`;
+  const beforeMonth = summary.timeline.filter(
+    (item) => getTimelineItemDate(item) < monthStart
+  );
+  const inMonth = summary.timeline.filter((item) =>
+    getTimelineItemDate(item).startsWith(monthPrefix)
+  );
+  const previousBalance =
+    beforeMonth.length > 0
+      ? beforeMonth[beforeMonth.length - 1].runningBalance
+      : 0;
+
+  let monthBilled = 0;
+  let monthPaid = 0;
+  for (const item of inMonth) {
+    if (item.kind === "order") {
+      monthBilled = roundMoney(monthBilled + item.order.amount);
+    } else {
+      monthPaid = roundMoney(monthPaid + item.payment.amount);
+    }
+  }
+  const monthEndBalance = roundMoney(
+    previousBalance + monthBilled - monthPaid
+  );
+
+  const lines: string[] = [];
+  lines.push(`नमस्कार ${summary.customer} जी 🙏`);
+  lines.push("तुमचा उधारीचा हिशोब खाली दिला आहे, कृपया पाहून घ्या.");
+  lines.push("");
+  lines.push("*राश्मी प्रोडक्ट्स*");
+  lines.push(`*${formatMarathiMonthYear(monthKey)} चे बिल*`);
+  lines.push("");
+
+  if (previousBalance !== 0) {
+    if (previousBalance < 0) {
+      lines.push(
+        `मागील आगाऊ जमा: −${formatINR(Math.abs(previousBalance))}`
+      );
+    } else {
+      lines.push(`मागील बाकी: ${formatINR(previousBalance)}`);
+    }
+  }
+
+  const customerBranches = resolveCustomerBranches(summary.customer);
+  const eventLines = buildUdhariBillEventLines(inMonth, customerBranches);
+  lines.push(...eventLines.lines);
+
+  lines.push("");
+  const branchSubtotals = new Map<string, number>();
+  for (const item of inMonth) {
+    if (item.kind !== "order") continue;
+    const branch = extractOrderBranch(item.order.note, customerBranches).branch;
+    if (!branch) continue;
+    branchSubtotals.set(
+      branch,
+      roundMoney((branchSubtotals.get(branch) ?? 0) + item.order.amount)
+    );
+  }
+  const branchSummaryParts = customerBranches
+    .filter((branch) => (branchSubtotals.get(branch) ?? 0) > 0)
+    .map((branch) => `${branch} ${formatINR(branchSubtotals.get(branch) ?? 0)}`);
+  if (branchSummaryParts.length > 0) {
+    lines.push(`शाखानिहाय: ${branchSummaryParts.join(" · ")}`);
+  }
+  lines.push(`या महिन्याचे बिल: ${formatINR(monthBilled)}`);
+  if (monthPaid > 0) {
+    lines.push(`या महिन्यात जमा: ${formatINR(monthPaid)}`);
+  }
+
+  if (monthEndBalance > 0) {
+    lines.push(`*एकूण बाकी: ${formatINR(monthEndBalance)}*`);
+  } else if (monthEndBalance < 0) {
+    lines.push(
+      `*तुमची ${formatINR(Math.abs(monthEndBalance))} आगाऊ रक्कम जमा आहे.*`
+    );
+  } else {
+    lines.push("*हिशोब पूर्ण झाला ✅ काही बाकी नाही.*");
+  }
+
+  lines.push("");
+  if (monthEndBalance > 0) {
+    lines.push("कृपया रक्कम भरून द्या आणि कळवा. धन्यवाद! 🙏");
+  } else {
+    lines.push("धन्यवाद! 🙏");
+  }
+  lines.push("— राश्मी प्रोडक्ट्स");
+
+  return lines.join("\n");
+}
+
 export function buildCustomerWhatsAppBill(
   summary: UdhariCustomerSummary,
-  scope: "since-cutoff" | "cycle" | "all",
-  cutoff?: UdhariBillCutoff | null
+  scope: UdhariBillScope,
+  cutoff?: UdhariBillCutoff | null,
+  monthKey?: string
 ): string {
+  if (scope === "month") {
+    const months = listCustomerBillingMonths(summary);
+    if (months.length > 0) {
+      const resolvedMonth =
+        typeof monthKey === "string" && months.includes(monthKey)
+          ? monthKey
+          : months[0];
+      return buildMonthScopedBill(summary, resolvedMonth);
+    }
+    // No dated events at all — fall back to the current-cycle wording.
+    return buildCustomerWhatsAppBill(summary, "cycle", cutoff);
+  }
+
   const requestedBoundary =
     scope === "since-cutoff" ? resolveBillCutoffBoundary(summary, cutoff) : null;
   const activeBoundary =
@@ -726,48 +1271,13 @@ export function buildCustomerWhatsAppBill(
     }
   }
 
-  for (const entry of groupUdhariTimeline(items)) {
-    if (entry.kind === "order-group") {
-      for (const item of entry.items) {
-        const o = item.order;
-        scopeBilled = roundMoney(scopeBilled + o.amount);
-        const qtyDetail =
-          o.unit === "kg"
-            ? `${o.quantity} किलो`
-            : o.unit === "pkt"
-              ? o.piecesPerPacket && o.piecesPerPacket > 1
-                ? `${o.quantity} पाकीट (${o.quantity * o.piecesPerPacket} नग)`
-                : `${o.quantity} पाकीट`
-              : `${o.quantity} नग`;
-        const rateDetail = o.unitRate > 0 ? ` × ${formatINR(o.unitRate)}` : "";
-        const delivery = normalizeDeliveryCharge(o.deliveryCharge);
-        const deliveryDetail =
-          delivery !== undefined ? ` + डिलिव्हरी ${formatINR(delivery)}` : "";
-        const detail = `${qtyDetail}${rateDetail}${deliveryDetail} = ${formatINR(o.amount)}`;
-
-        if (entry.items.length === 1) {
-          lines.push(
-            `• ${formatMarathiShortDate(o.date)} — ${o.productName}, ${detail}`
-          );
-        } else {
-          if (item === entry.items[0]) {
-            lines.push(
-              `• ${formatMarathiShortDate(entry.date)} — एकूण ${formatINR(entry.totalAmount)}`
-            );
-          }
-          lines.push(`   - ${o.productName}: ${detail}`);
-        }
-      }
-    } else {
-      const p = entry.item.payment;
-      scopePaid = roundMoney(scopePaid + p.amount);
-      const modeLabel = p.mode === "upi" ? "जीपे/यूपीआय" : "रोख";
-      const noteLabel = p.note ? ` — ${p.note}` : "";
-      lines.push(
-        `• ${formatMarathiShortDate(p.date)} — ${formatINR(p.amount)} मिळाले (${modeLabel})${noteLabel}`
-      );
-    }
-  }
+  const eventLines = buildUdhariBillEventLines(
+    items,
+    resolveCustomerBranches(summary.customer)
+  );
+  scopeBilled = eventLines.billed;
+  scopePaid = eventLines.paid;
+  lines.push(...eventLines.lines);
 
   lines.push("");
   if (activeBoundary) {

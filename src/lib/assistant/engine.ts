@@ -1,5 +1,9 @@
 import { formatINR, formatShortDate, shiftDate } from "@/lib/format";
-import { normalizePartyKey } from "@/lib/party-channels";
+import {
+  collectUdhariPartyKeys,
+  normalizePartyKey,
+  resolvePartyChannel,
+} from "@/lib/party-channels";
 import {
   resolvePartyProductRate,
   sumSaleLineItems,
@@ -628,10 +632,20 @@ function lookupRateForItem(
   unit: ProductUnit,
   snapshot: AssistantStoreSnapshot
 ): { rate: number | undefined; source: string } {
+  const udhariPartyKeys = collectUdhariPartyKeys({
+    udhariOrders: snapshot.udhariOrders,
+    udhariPayments: snapshot.udhariPayments,
+    knownUdhariCustomers: snapshot.knownUdhariCustomers,
+  });
   return resolvePartyProductRate({
     party,
     product,
     unit,
+    channel: resolvePartyChannel(
+      party,
+      snapshot.partyChannels,
+      udhariPartyKeys
+    ),
     partyRates: snapshot.partyRates ?? ({} as PartyRateMap),
     days: buildDaysForRateLookup(snapshot),
     udhariOrders: ordersOf(snapshot),

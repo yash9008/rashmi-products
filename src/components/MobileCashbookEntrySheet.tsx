@@ -15,12 +15,14 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { toast } from "sonner";
+import { BranchPills } from "@/components/BranchPills";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { ChangeGivenCard } from "@/components/ChangeGivenCard";
 import {
   computeDraftLineAmount,
   filterPartySuggestions,
   findLastSaleItemsForParty,
+  findLastUdhariDaySaleItems,
   findProductForItem,
   formatDraftQuantity,
   parseNumericInput,
@@ -29,6 +31,7 @@ import {
   stepDraftQuantity,
 } from "@/components/mobile-cashbook-helpers";
 import { ByProfilePill, useProfileControls } from "@/components/Profiles";
+import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
 import { Input } from "@/components/ui/input";
 import { computeChangeFromReceived } from "@/lib/change-given";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
@@ -40,7 +43,15 @@ import {
   sumSaleLineItems,
 } from "@/lib/party-rates";
 import { partitionDailyProducts } from "@/lib/product-order";
-import { normalizeCustomerKey } from "@/lib/udhari";
+import {
+  canonicalizeBranchCustomerName,
+  composeOrderNoteWithBranch,
+  getLoggedBranchTotalsForDate,
+  normalizeCustomerKey,
+  pickNextUnloggedBranch,
+  resolveCustomerBranches,
+  resolveUdhariBillingCycle,
+} from "@/lib/udhari";
 import type {
   ChangeReimburseMode,
   CustomerChannel,
@@ -51,8 +62,22 @@ import type {
   ProductItem,
   ProductUnit,
   SaleLineItem,
+  UdhariBillingCycle,
   UdhariOrder,
 } from "@/types/ledger";
+
+/** Income supports the two cash modes plus native Udhari logging. */
+type EntryMode = PaymentMode | "udhari";
+
+function isMonthlyUdhariCustomer(
+  name: string,
+  cycles?: Record<string, UdhariBillingCycle> | null
+): boolean {
+  const key = normalizeCustomerKey(name);
+  if (!key) return false;
+  if (key === "yojak bhide" || key === "yojak bhidhe") return true;
+  return resolveUdhariBillingCycle(name, cycles) === "monthly";
+}
 
 interface MobileCashbookEntrySheetProps {
   open: boolean;
@@ -68,8 +93,13 @@ interface MobileCashbookEntrySheetProps {
   allUdhariOrders?: UdhariOrder[];
   partyChannels?: Record<string, CustomerChannel>;
   udhariPartyKeys?: Set<string>;
+  udhariBillingCycles?: Record<string, UdhariBillingCycle>;
   pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
+  /** The Cashbook date currently open — dates native Udhari orders. */
+  selectedDate: string;
   onOpenShopRates?: (party?: string) => void;
+  /** Native Udhari logging from Add Income; when provided, Income gets an Udhari mode. */
+  onAddUdhariOrders?: (payloads: UdhariOrderPayload[]) => void;
   onAddEntry: (payload: {
     type: EntryType;
     party: string;
@@ -205,8 +235,11 @@ function MobileEntryForm({
   allUdhariOrders,
   partyChannels,
   udhariPartyKeys,
+  udhariBillingCycles,
   pendingUdhariByCustomer,
+  selectedDate,
   onOpenShopRates,
+  onAddUdhariOrders,
   onAddEntry,
   onOpenUdhariDrawer,
   onOpenCustomerUdhari,
@@ -228,9 +261,13 @@ function MobileEntryForm({
   const [suggestionsOpen, setSuggestionsOpen] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [showNote, setShowNote] = React.useState(false);
-  const [mode, setMode] = React.useState<PaymentMode>("cash");
+  const [mode, setMode] = React.useState<EntryMode>("cash");
   const [channelOverride, setChannelOverride] =
     React.useState<CustomerChannel | null>(null);
+  const [selectedBranch, setSelectedBranch] = React.useState<string | null>(
+    null
+  );
+  const [udhariError, setUdhariError] = React.useState(false);
   const [draft, setDraft] = React.useState<Record<string, MobileItemDraft>>(
     {}
   );
@@ -280,13 +317,54 @@ function MobileEntryForm({
     [daily, extras]
   );
 
-  const lastOrderItems = React.useMemo(
-    () =>
-      isIncome
-        ? findLastSaleItemsForParty(party, allDays, allUdhariOrders)
-        : [],
-    [isIncome, party, allDays, allUdhariOrders]
+  const canNativeUdhari = isIncome && Boolean(onAddUdhariOrders);
+  const isUdhariMode = mode === "udhari";
+
+  const customerBranches = React.useMemo(
+    () => (isIncome ? resolveCustomerBranches(party) : []),
+    [isIncome, party]
   );
+  const loggedBranchTotals = React.useMemo(
+    () =>
+      isIncome && canNativeUdhari
+        ? getLoggedBranchTotalsForDate(
+            allUdhariOrders ?? [],
+            party,
+            selectedDate
+          )
+        : {},
+    [isIncome, canNativeUdhari, allUdhariOrders, party, selectedDate]
+  );
+
+  // The branch in effect for this draft: the explicit pick when it still
+  // belongs to this party, otherwise the next unlogged branch (first unlogged
+  // by default, wrapping to branches[0] when all are logged).
+  const activeBranch =
+    isIncome && isUdhariMode && customerBranches.length > 0
+      ? selectedBranch && customerBranches.includes(selectedBranch)
+        ? selectedBranch
+        : pickNextUnloggedBranch(customerBranches, loggedBranchTotals)
+      : null;
+
+  const lastOrderItems = React.useMemo(() => {
+    if (!isIncome) return [];
+    if (isUdhariMode && activeBranch) {
+      const branchItems = findLastUdhariDaySaleItems(
+        party,
+        activeBranch,
+        allUdhariOrders
+      );
+      if (branchItems.length > 0) return branchItems;
+    }
+    return findLastSaleItemsForParty(party, allDays, allUdhariOrders);
+  }, [
+    isIncome,
+    isUdhariMode,
+    activeBranch,
+    party,
+    allDays,
+    allUdhariOrders,
+  ]);
 
   const resolvedChannel: CustomerChannel = isIncome
     ? resolvePartyChannel(party, partyChannels, udhariPartyKeys)
@@ -309,6 +387,7 @@ function MobileEntryForm({
         party,
         product,
         unit,
+        channel: effectiveChannel,
         partyRates,
         days: allDays,
         udhariOrders: allUdhariOrders,
@@ -322,7 +401,15 @@ function MobileEntryForm({
       };
     }
     return map;
-  }, [orderedProducts, draft, party, partyRates, allDays, allUdhariOrders]);
+  }, [
+    orderedProducts,
+    draft,
+    party,
+    effectiveChannel,
+    partyRates,
+    allDays,
+    allUdhariOrders,
+  ]);
 
   const activeItems = React.useMemo(() => {
     if (!hasProducts) return [];
@@ -371,7 +458,18 @@ function MobileEntryForm({
     isIncome && hasProducts
       ? resolveEntryTotal(itemsTotal, overrideRaw)
       : { total: manualAmount, isOverride: false };
-  const total = totalResult.total;
+  // Native Udhari orders bill each line at qty × rate, so the round-off
+  // override never applies there — the total is the live item sum.
+  const total = isUdhariMode ? itemsTotal : totalResult.total;
+  // Derived inline error: once the draft becomes valid the message disappears
+  // on its own, with no effect-driven state sync.
+  const udhariErrorMessage = !udhariError
+    ? null
+    : activeItems.length === 0
+      ? "Add at least 1 product with quantity and rate."
+      : itemsTotal < 0.01
+        ? "Enter an item rate to save to Udhari."
+        : null;
 
   const isCashIncome = isIncome && mode === "cash";
   const billAmount = Math.round(Math.max(0, total) * 100) / 100;
@@ -407,32 +505,122 @@ function MobileEntryForm({
     setTotalEditing(false);
   };
 
-  const selectChip = (name: string) => {
+  const applyPartySelection = (name: string) => {
     setParty(name);
     setChannelOverride(null);
-    if (isIncome) setMode("cash");
-    setCustomOpen(false);
-    setSuggestionsOpen(false);
+    setUdhariError(false);
+    if (isIncome) {
+      if (
+        canNativeUdhari &&
+        isMonthlyUdhariCustomer(name, udhariBillingCycles)
+      ) {
+        setMode("udhari");
+        setChannelOverride("wholesale");
+        const branches = resolveCustomerBranches(name);
+        if (branches.length > 0) {
+          setSelectedBranch(
+            pickNextUnloggedBranch(
+              branches,
+              getLoggedBranchTotalsForDate(
+                allUdhariOrders ?? [],
+                name,
+                selectedDate
+              )
+            )
+          );
+        } else {
+          setSelectedBranch(null);
+        }
+        setOverrideRaw(null);
+        setTotalEditing(false);
+      } else {
+        setMode("cash");
+        setSelectedBranch(null);
+      }
+    }
     resetRatesForPartyChange();
   };
 
+  const selectChip = (name: string) => {
+    applyPartySelection(name);
+    setCustomOpen(false);
+    setSuggestionsOpen(false);
+  };
+
   const selectCustomSuggestion = (name: string) => {
-    setParty(name);
-    setChannelOverride(null);
-    if (isIncome) setMode("cash");
+    applyPartySelection(name);
     setCustomOpen(true);
     setSuggestionsOpen(false);
-    resetRatesForPartyChange();
   };
 
   const handlePartyInput = (next: string) => {
     if (next.trim().toLowerCase() !== party.trim().toLowerCase()) {
       setChannelOverride(null);
-      if (isIncome) setMode("cash");
+      setUdhariError(false);
+      if (isIncome) {
+        if (
+          canNativeUdhari &&
+          isMonthlyUdhariCustomer(next, udhariBillingCycles)
+        ) {
+          setMode("udhari");
+          setChannelOverride("wholesale");
+          const branches = resolveCustomerBranches(next);
+          if (branches.length > 0) {
+            setSelectedBranch(
+              pickNextUnloggedBranch(
+                branches,
+                getLoggedBranchTotalsForDate(
+                  allUdhariOrders ?? [],
+                  next,
+                  selectedDate
+                )
+              )
+            );
+          } else {
+            setSelectedBranch(null);
+          }
+          setOverrideRaw(null);
+          setTotalEditing(false);
+        } else {
+          // A free-typed name that is not a monthly Udhari customer starts
+          // from the default Cash mode (same as picking a regular chip).
+          setMode("cash");
+          setSelectedBranch(null);
+        }
+      }
       resetRatesForPartyChange();
     }
     setParty(next);
     setSuggestionsOpen(true);
+  };
+
+  const selectIncomeMode = (next: EntryMode) => {
+    if (next === "udhari") {
+      if (!canNativeUdhari) return;
+      setMode("udhari");
+      setChannelOverride("wholesale");
+      setUdhariError(false);
+      setChangeOpen(false);
+      setCustomerGaveRaw("");
+      setChangeGivenMode("cash");
+      setChangeReimburseMode("pouch");
+      setOverrideRaw(null);
+      setTotalEditing(false);
+      if (customerBranches.length > 0) {
+        setSelectedBranch((prev) =>
+          prev && customerBranches.includes(prev)
+            ? prev
+            : pickNextUnloggedBranch(customerBranches, loggedBranchTotals)
+        );
+      }
+      return;
+    }
+    setMode(next);
+    if (isUdhariMode) {
+      setChannelOverride(null);
+      setUdhariError(false);
+    }
+    setSelectedBranch(null);
   };
 
   const setQty = (product: ProductItem, qty: string) => {
@@ -509,6 +697,91 @@ function MobileEntryForm({
     setRateEditId(null);
   };
 
+  const effectiveSelectedBranch = (): string | null => activeBranch;
+
+  const buildUdhariPayloads = (
+    items: SaleLineItem[],
+    branch: string | null
+  ): UdhariOrderPayload[] => {
+    const composedNote = composeOrderNoteWithBranch(branch, note);
+    const customer = canonicalizeBranchCustomerName(party);
+    return items.map((item) => ({
+      date: selectedDate,
+      customer,
+      ...(item.productId ? { productId: item.productId } : {}),
+      productName: item.productName,
+      quantity: item.quantity,
+      unit: item.unit,
+      ...(item.unit === "pkt"
+        ? { piecesPerPacket: item.piecesPerPacket ?? 2 }
+        : {}),
+      unitRate: item.unitRate,
+      amount: item.amount,
+      ...(composedNote ? { note: composedNote } : {}),
+      channel: "wholesale" as const,
+    }));
+  };
+
+  /** Native Udhari save: never calls `onAddEntry`, so Cash Box stays untouched. */
+  const commitUdhari = (keepOpen: boolean) => {
+    const addOrders = onAddUdhariOrders;
+    if (!addOrders) return;
+    if (!hasProducts || activeItems.length === 0) {
+      setUdhariError(true);
+      toast.error("Add at least one product", {
+        description: "Tap + on a product to set its quantity for Udhari.",
+      });
+      return;
+    }
+    if (itemsTotal < 0.01) {
+      setUdhariError(true);
+      toast.error("Enter an item rate", {
+        description: "Add a rate for at least one product.",
+      });
+      return;
+    }
+    if (submittingRef.current) return;
+    setUdhariError(false);
+    const branch = effectiveSelectedBranch();
+    const payloads = buildUdhariPayloads(activeItems, branch);
+    submittingRef.current = true;
+    addOrders(payloads);
+    if (keepOpen) {
+      if (branch && customerBranches.length > 0) {
+        const addedTotal =
+          Math.round(
+            payloads.reduce((sum, payload) => sum + payload.amount, 0) * 100
+          ) / 100;
+        const nextTotals: Record<string, number> = { ...loggedBranchTotals };
+        nextTotals[branch] =
+          Math.round(((nextTotals[branch] ?? 0) + addedTotal) * 100) / 100;
+        setSelectedBranch(
+          pickNextUnloggedBranch(customerBranches, nextTotals, branch)
+        );
+      }
+      // Stay open on the same customer with a clean slate for the next branch.
+      setParty(canonicalizeBranchCustomerName(party));
+      setNote("");
+      setDraft({});
+      setOverrideRaw(null);
+      setTotalEditing(false);
+      setQtyEditId(null);
+      setRateEditId(null);
+      setAmountRaw("");
+      setCustomOpen(false);
+      setSuggestionsOpen(false);
+      submittingRef.current = false;
+      return;
+    }
+    setHandledByOverride(undefined);
+    setChangeOpen(false);
+    setCustomerGaveRaw("");
+    setChangeGivenMode("cash");
+    setChangeReimburseMode("pouch");
+    setPersonalUpiExpense(false);
+    onOpenChange(false);
+  };
+
   const commit = () => {
     if (submittingRef.current) return;
     const trimmedParty = party.trim();
@@ -521,6 +794,10 @@ function MobileEntryForm({
       setCustomOpen(true);
       setSuggestionsOpen(true);
       setTimeout(() => partyInputRef.current?.focus(), 0);
+      return;
+    }
+    if (mode === "udhari") {
+      if (onAddUdhariOrders) commitUdhari(false);
       return;
     }
     if (hasProducts) {
@@ -967,6 +1244,37 @@ function MobileEntryForm({
               </button>
             );
           })}
+          {isIncome &&
+            canNativeUdhari &&
+            !quickPick.some(
+              (chip) => normalizeCustomerKey(chip) === "yojak bhide"
+            ) && (
+              <button
+                type="button"
+                aria-pressed={
+                  !customOpen &&
+                  (normalizeCustomerKey(party) === "yojak bhide" ||
+                    normalizeCustomerKey(party) === "yojak bhidhe")
+                }
+                onClick={() => selectChip("Yojak Bhide")}
+                className={cn(
+                  "inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] leading-none font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none",
+                  party.trim().toLowerCase() === "yojak bhide" ||
+                    party.trim().toLowerCase() === "yojak bhidhe"
+                    ? "border-udhari/40 bg-udhari-soft text-udhari"
+                    : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className="size-1.5 shrink-0 rounded-full bg-udhari"
+                />
+                <span>Yojak Bhide</span>
+                <span className="text-[10px] font-semibold text-udhari/90">
+                  Udhari
+                </span>
+              </button>
+            )}
           <button
             type="button"
             aria-expanded={customOpen}
@@ -987,7 +1295,21 @@ function MobileEntryForm({
 
         {customOpen && customPartyField}
 
-        {isIncome && pendingMatch && (
+        {isIncome && isUdhariMode && customerBranches.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              Branch
+            </span>
+            <BranchPills
+              branches={customerBranches}
+              selectedBranch={activeBranch}
+              loggedTotals={loggedBranchTotals}
+              onSelect={setSelectedBranch}
+            />
+          </div>
+        )}
+
+        {isIncome && !isUdhariMode && pendingMatch && (
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-udhari/30 bg-udhari-soft px-3 py-2.5 text-[13px]">
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="num-tabular font-medium text-udhari">
@@ -1104,13 +1426,20 @@ function MobileEntryForm({
           </>
         )}
 
-        {isIncome && !hasProducts && (
+        {isIncome && !hasProducts && !isUdhariMode && (
           <>
             <span className="mt-4 block text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
               Amount
             </span>
             {amountInput}
           </>
+        )}
+
+        {isIncome && !hasProducts && isUdhariMode && (
+          <p className="mt-3 rounded-xl border border-udhari/30 bg-udhari-soft/70 px-3 py-2.5 text-[12px] leading-snug text-udhari">
+            No products in the catalog yet — add products to save an Udhari
+            order.
+          </p>
         )}
 
         {!isIncome && (
@@ -1201,34 +1530,45 @@ function MobileEntryForm({
             <div className="flex items-center gap-2">
               <SheetSegmented
                 value={mode}
-                onChange={setMode}
+                onChange={selectIncomeMode}
                 ariaLabel="Income payment mode"
                 className="min-w-0 flex-1"
                 options={[
                   { value: "cash", label: "Cash" },
                   { value: "upi", label: "UPI" },
+                  ...(canNativeUdhari
+                    ? [{ value: "udhari" as const, label: "Udhari" }]
+                    : []),
                 ]}
               />
-              <SheetSegmented
-                value={effectiveChannel}
-                onChange={setChannelOverride}
-                ariaLabel="Income channel"
-                className="min-w-0 flex-1"
-                options={[
-                  { value: "wholesale", label: "Shop" },
-                  { value: "direct", label: "Direct" },
-                ]}
-              />
+              {!isUdhariMode && (
+                <SheetSegmented
+                  value={effectiveChannel}
+                  onChange={setChannelOverride}
+                  ariaLabel="Income channel"
+                  className="min-w-0 flex-1"
+                  options={[
+                    { value: "wholesale", label: "Shop" },
+                    { value: "direct", label: "Direct" },
+                  ]}
+                />
+              )}
             </div>
             <div className="mt-2 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={openUdhari}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent bg-udhari-soft/85 px-3 text-[13px] font-medium text-udhari transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-udhari-soft active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none"
-              >
-                <Plus className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
-                Udhari
-              </button>
+              {!canNativeUdhari && onOpenUdhariDrawer && (
+                <button
+                  type="button"
+                  onClick={openUdhari}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent bg-udhari-soft/85 px-3 text-[13px] font-medium text-udhari transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-udhari-soft active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none"
+                >
+                  <Plus
+                    className="size-3.5"
+                    strokeWidth={1.9}
+                    aria-hidden="true"
+                  />
+                  Udhari
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={showNote}
@@ -1297,85 +1637,140 @@ function MobileEntryForm({
                 )}
               </div>
             )}
-            <div className="mt-2">
-              <ByProfilePill
-                valueId={effectiveHandledBy}
-                onChange={setHandledByOverride}
-                allowUnassigned
-                touch
-                mode={mode}
-                entryType="income"
-              />
-            </div>
-            <div className="mt-2.5 flex items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <span className="block text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                  Total
-                </span>
-                {totalEditing && hasProducts ? (
-                  <div className="mt-0.5 flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      step="any"
-                      autoFocus
-                      value={overrideRaw ?? ""}
-                      onChange={(e) => setOverrideRaw(e.target.value)}
-                      onBlur={() => setTotalEditing(false)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          setTotalEditing(false);
-                        }
-                        if (e.key === "Escape") setTotalEditing(false);
-                      }}
-                      aria-label="Round-off total override"
-                      placeholder={String(itemsTotal)}
-                      className="num-tabular h-11 w-28 rounded-xl border border-primary bg-card px-2.5 text-right text-base font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/20 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                    />
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setOverrideRaw(null);
-                        setTotalEditing(false);
-                      }}
-                      className="inline-flex min-h-[40px] items-center rounded-full border border-border bg-muted px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                      Auto
-                    </button>
-                  </div>
-                ) : (
+            {!isUdhariMode && (
+              <div className="mt-2">
+                <ByProfilePill
+                  valueId={effectiveHandledBy}
+                  onChange={setHandledByOverride}
+                  allowUnassigned
+                  touch
+                  mode={mode === "upi" ? "upi" : "cash"}
+                  entryType="income"
+                />
+              </div>
+            )}
+            {isUdhariMode && udhariErrorMessage && (
+              <p
+                role="alert"
+                className="mt-2 rounded-xl border border-expense/30 bg-expense-soft/70 px-3 py-2 text-[12px] leading-snug font-medium text-expense"
+              >
+                {udhariErrorMessage}
+              </p>
+            )}
+            {isUdhariMode ? (
+              <div className="mt-2.5 flex items-stretch gap-2">
+                {customerBranches.length > 0 && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (!hasProducts) return;
-                      setOverrideRaw(total > 0 ? String(total) : null);
-                      setTotalEditing(true);
+                      if (submittingRef.current) return;
+                      const trimmedParty = party.trim();
+                      if (!trimmedParty) {
+                        toast.error("Please enter a name", {
+                          description:
+                            "Pick a shop or add the customer this income came from.",
+                        });
+                        setCustomOpen(true);
+                        setSuggestionsOpen(true);
+                        setTimeout(
+                          () => partyInputRef.current?.focus(),
+                          0
+                        );
+                        return;
+                      }
+                      commitUdhari(true);
                     }}
-                    disabled={!hasProducts}
-                    aria-label="Edit round-off total"
-                    className="num-tabular inline-flex min-h-[44px] items-baseline gap-1.5 text-left text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+                    className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-2xl border border-udhari/40 bg-card px-3 text-[14px] font-semibold text-udhari transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-udhari-soft active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none"
                   >
-                    <CurrencyAmount value={total} />
-                    {totalResult.isOverride && (
-                      <span className="rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                        Round-off
-                      </span>
-                    )}
+                    Save &amp; next
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={commit}
+                  className="inline-flex min-h-[48px] flex-[1.4] items-center justify-center gap-1.5 rounded-2xl bg-udhari px-3 text-[14px] font-semibold text-white transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-udhari/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none dark:text-neutral-950"
+                >
+                  <Check className="size-4" strokeWidth={2} aria-hidden="true" />
+                  <span className="num-tabular whitespace-nowrap">
+                    {total >= 0.01
+                      ? `Save to Udhari · ${formatINR(total)}`
+                      : "Save to Udhari"}
+                  </span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={commit}
-                className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-[15px] font-semibold text-primary-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-hover active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 motion-reduce:transition-none"
-              >
-                <Check className="size-4" strokeWidth={2} aria-hidden="true" />
-                <span>{total >= 0.01 ? `Save ${formatINR(total)}` : "Save"}</span>
-              </button>
-            </div>
+            ) : (
+              <div className="mt-2.5 flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <span className="block text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                    Total
+                  </span>
+                  {totalEditing && hasProducts ? (
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="any"
+                        autoFocus
+                        value={overrideRaw ?? ""}
+                        onChange={(e) => setOverrideRaw(e.target.value)}
+                        onBlur={() => setTotalEditing(false)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            setTotalEditing(false);
+                          }
+                          if (e.key === "Escape") setTotalEditing(false);
+                        }}
+                        aria-label="Round-off total override"
+                        placeholder={String(itemsTotal)}
+                        className="num-tabular h-11 w-28 rounded-xl border border-primary bg-card px-2.5 text-right text-base font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/20 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setOverrideRaw(null);
+                          setTotalEditing(false);
+                        }}
+                        className="inline-flex min-h-[40px] items-center rounded-full border border-border bg-muted px-2.5 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        Auto
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!hasProducts) return;
+                        setOverrideRaw(total > 0 ? String(total) : null);
+                        setTotalEditing(true);
+                      }}
+                      disabled={!hasProducts}
+                      aria-label="Edit round-off total"
+                      className="num-tabular inline-flex min-h-[44px] items-baseline gap-1.5 text-left text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+                    >
+                      <CurrencyAmount value={total} />
+                      {totalResult.isOverride && (
+                        <span className="rounded-full bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                          Round-off
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={commit}
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-primary px-4 text-[15px] font-semibold text-primary-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-hover active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 motion-reduce:transition-none"
+                >
+                  <Check className="size-4" strokeWidth={2} aria-hidden="true" />
+                  <span>
+                    {total >= 0.01 ? `Save ${formatINR(total)}` : "Save"}
+                  </span>
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -1385,7 +1780,7 @@ function MobileEntryForm({
                 onChange={setHandledByOverride}
                 allowUnassigned
                 touch
-                mode={mode}
+                mode={mode === "upi" ? "upi" : "cash"}
                 entryType="expense"
               />
             </div>
