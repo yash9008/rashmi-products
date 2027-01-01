@@ -9,6 +9,7 @@ import {
   DEFAULT_POUCH_START_DATE,
   DEFAULT_PRODUCTS,
   getStoreFreshness,
+  normalizeAccrualMonth,
   normalizeStore,
 } from "@/lib/storage";
 import { normalizePartyChannels } from "@/lib/party-channels";
@@ -95,6 +96,11 @@ function stripEntryMeta(row: SyncLedgerEntryRow): LedgerEntry {
     changeReimburseMode: row.changeReimburseMode,
     personalUpi: row.personalUpi,
   });
+  const accrualMonth = normalizeAccrualMonth(
+    row.accrualMonth,
+    row.type,
+    row.date
+  );
   return {
     id: row.id,
     type: row.type,
@@ -106,6 +112,7 @@ function stripEntryMeta(row: SyncLedgerEntryRow): LedgerEntry {
     ...(items ? { items } : {}),
     ...(row.handledBy ? { handledBy: row.handledBy } : {}),
     ...settlementFields,
+    ...(accrualMonth ? { accrualMonth } : {}),
     createdAt: row.createdAt,
   };
 }
@@ -129,13 +136,15 @@ function findExistingEntry(
  */
 function resolveEntryItemsForStore(
   incoming: LedgerEntry,
-  existing?: LedgerEntry
+  existing?: LedgerEntry,
+  entryDate?: string
 ): LedgerEntry {
   const cleaned: LedgerEntry = { ...incoming };
   delete cleaned.changeGiven;
   delete cleaned.changeGivenMode;
   delete cleaned.changeReimburseMode;
   delete cleaned.personalUpi;
+  delete cleaned.accrualMonth;
   Object.assign(
     cleaned,
     sanitizeEntrySettlementFields({
@@ -148,6 +157,12 @@ function resolveEntryItemsForStore(
       personalUpi: incoming.personalUpi,
     })
   );
+  const accrualMonth = normalizeAccrualMonth(
+    incoming.accrualMonth,
+    incoming.type,
+    entryDate
+  );
+  if (accrualMonth) cleaned.accrualMonth = accrualMonth;
 
   if (incoming.type !== "income" || incoming.udhariPaymentId) {
     if (incoming.items === undefined) return cleaned;
@@ -301,13 +316,21 @@ export function storeToSyncRows(
   for (const [dateKey, day] of Object.entries(store.days)) {
     const date = day.date || dateKey;
     for (const entry of day.entries) {
-      ledgerEntries.push({
+      const accrualMonth = normalizeAccrualMonth(
+        entry.accrualMonth,
+        entry.type,
+        date
+      );
+      const row: SyncLedgerEntryRow = {
         ...entry,
         date,
         updatedAt: nowIso,
         clientUpdatedAt,
         deletedAt: null,
-      });
+      };
+      if (accrualMonth) row.accrualMonth = accrualMonth;
+      else delete row.accrualMonth;
+      ledgerEntries.push(row);
     }
     if (dayHasMeaningfulReconciliation(day)) {
       dayReconciliations.push({
@@ -492,7 +515,11 @@ export function applySyncOperationToStore(
 
     case "upsert_entry": {
       const existingEntry = findExistingEntry(store.days, op.entry.id);
-      const entryToStore = resolveEntryItemsForStore(op.entry, existingEntry);
+      const entryToStore = resolveEntryItemsForStore(
+        op.entry,
+        existingEntry,
+        op.date
+      );
       const nextDays = upsertEntryInDays(store.days, op.date, entryToStore);
       const nextPayments = op.linkedUdhariPayment
         ? store.udhariPayments.some((p) => p.id === op.linkedUdhariPayment!.id)
@@ -680,7 +707,7 @@ export function applySyncOperationToStore(
       const nextDays = upsertEntryInDays(
         store.days,
         op.payment.date,
-        resolveEntryItemsForStore(op.linkedEntry)
+        resolveEntryItemsForStore(op.linkedEntry, undefined, op.payment.date)
       );
       return {
         ...store,

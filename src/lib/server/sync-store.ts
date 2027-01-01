@@ -5,6 +5,7 @@ import { type SupabaseClient } from "@supabase/supabase-js";
 import {
   createEmptyStore,
   getStoreFreshness,
+  normalizeAccrualMonth,
   normalizeStore,
 } from "@/lib/storage";
 import {
@@ -443,11 +444,14 @@ function sanitizeEntrySettlementDbFields(entry: {
   changeGivenMode?: "cash" | "upi" | null;
   changeReimburseMode?: "pouch" | "upi" | null;
   personalUpi?: boolean | null;
+  accrualMonth?: string | null;
+  entryDate?: string;
 }): {
   change_given: number | null;
   change_given_mode: string | null;
   change_reimburse_mode: string | null;
   personal_upi: boolean | null;
+  accrual_month: string | null;
 } {
   const fields = sanitizeEntrySettlementFields(entry);
   return {
@@ -455,6 +459,9 @@ function sanitizeEntrySettlementDbFields(entry: {
     change_given_mode: fields.changeGivenMode ?? null,
     change_reimburse_mode: fields.changeReimburseMode ?? null,
     personal_upi: fields.personalUpi ? true : null,
+    accrual_month:
+      normalizeAccrualMonth(entry.accrualMonth, entry.type, entry.entryDate) ??
+      null,
   };
 }
 
@@ -575,6 +582,8 @@ async function applySupabaseOperation(
             changeGivenMode: op.entry.changeGivenMode,
             changeReimburseMode: op.entry.changeReimburseMode,
             personalUpi: op.entry.personalUpi,
+            accrualMonth: op.entry.accrualMonth,
+            entryDate: op.date,
           }),
           ...(incomingItems !== undefined
             ? { items: incomingItems.length > 0 ? incomingItems : null }
@@ -615,6 +624,17 @@ async function applySupabaseOperation(
             "change_reimburse_mode",
             "personal_upi",
           ]);
+          const retry = await supabase
+            .from("ledger_entries")
+            .upsert(payload, { onConflict: "id" });
+          error = retry.error;
+        }
+        if (
+          error &&
+          "accrual_month" in payload &&
+          isMissingNamedColumnError(error, ["accrual_month"])
+        ) {
+          payload = stripEntryColumns(payload, ["accrual_month"]);
           const retry = await supabase
             .from("ledger_entries")
             .upsert(payload, { onConflict: "id" });
@@ -1095,6 +1115,8 @@ async function applySupabaseOperation(
             changeGivenMode: op.linkedEntry.changeGivenMode,
             changeReimburseMode: op.linkedEntry.changeReimburseMode,
             personalUpi: op.linkedEntry.personalUpi,
+            accrualMonth: op.linkedEntry.accrualMonth,
+            entryDate: op.payment.date,
           }),
           created_at: op.linkedEntry.createdAt || serverNowIso,
           updated_at: serverNowIso,
@@ -1123,6 +1145,19 @@ async function applySupabaseOperation(
             "change_given_mode",
             "change_reimburse_mode",
             "personal_upi",
+          ]);
+          const retry = await supabase
+            .from("ledger_entries")
+            .upsert(linkedEntryPayload, { onConflict: "id" });
+          entryError = retry.error;
+        }
+        if (
+          entryError &&
+          "accrual_month" in linkedEntryPayload &&
+          isMissingNamedColumnError(entryError, ["accrual_month"])
+        ) {
+          linkedEntryPayload = stripEntryColumns(linkedEntryPayload, [
+            "accrual_month",
           ]);
           const retry = await supabase
             .from("ledger_entries")
@@ -1729,6 +1764,8 @@ async function replaceStoreInSupabase(
         changeGivenMode: e.changeGivenMode,
         changeReimburseMode: e.changeReimburseMode,
         personalUpi: e.personalUpi,
+        accrualMonth: e.accrualMonth,
+        entryDate: e.date,
       }),
       items:
         sanitizeSaleLineItemsForEntry(e.items, e.type, e.udhariPaymentId) ??
@@ -1773,6 +1810,19 @@ async function replaceStoreInSupabase(
           "change_reimburse_mode",
           "personal_upi",
         ])
+      );
+      const retry = await supabase
+        .from("ledger_entries")
+        .upsert(payloadRows, { onConflict: "id" });
+      error = retry.error;
+    }
+    if (
+      error &&
+      payloadRows.some((row) => "accrual_month" in row) &&
+      isMissingNamedColumnError(error, ["accrual_month"])
+    ) {
+      payloadRows = payloadRows.map((row) =>
+        stripEntryColumns(row, ["accrual_month"])
       );
       const retry = await supabase
         .from("ledger_entries")

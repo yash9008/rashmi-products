@@ -8,6 +8,7 @@ import {
   type ProductUnit,
 } from "@/types/ledger";
 import { normalizePouchHandedOver, sanitizeEntrySettlementFields } from "@/lib/cash-profiles";
+import { normalizeAccrualMonth } from "@/lib/storage";
 import {
   normalizeSaleLineItems,
   sanitizeSaleLineItemsForEntry,
@@ -84,6 +85,7 @@ export interface DbLedgerEntry {
   change_given_mode?: string | null;
   change_reimburse_mode?: string | null;
   personal_upi?: boolean | null;
+  accrual_month?: string | null;
   created_at: string;
   updated_at: string;
   client_updated_at: number | string;
@@ -257,6 +259,11 @@ export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
     changeReimburseMode,
     personalUpi: row.personal_upi === true,
   });
+  const accrualMonth = normalizeAccrualMonth(
+    row.accrual_month,
+    type,
+    row.date
+  );
   return {
     id: row.id,
     date: row.date,
@@ -269,6 +276,7 @@ export function dbToEntryRow(row: DbLedgerEntry): SyncLedgerEntryRow {
     ...(items !== undefined ? { items } : {}),
     ...(handledBy !== undefined ? { handledBy } : {}),
     ...settlementFields,
+    ...(accrualMonth !== undefined ? { accrualMonth } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     clientUpdatedAt: toFiniteNumber(row.client_updated_at, 0),

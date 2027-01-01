@@ -1,4 +1,5 @@
 import {
+  type AccrualExpenseAdjustment,
   type AvailableMonthSummary,
   type DayRecord,
   type DaySummary,
@@ -25,6 +26,7 @@ import {
   computeUdhariTotals,
 } from "@/lib/udhari";
 import { getCashBoxChangeOffset } from "@/lib/cash-profiles";
+import { normalizeAccrualMonth } from "@/lib/storage";
 
 export function createBlankDayRecord(date: string): DayRecord {
   return {
@@ -671,9 +673,63 @@ function buildStatementRange({
   const earnedIncome = roundMoney(
     totalIncome - linkedUdhariCollectedInPeriod + udhariBilledThisMonth
   );
-  const earnedProfit = roundMoney(
-    netProfit - linkedUdhariCollectedInPeriod + udhariBilledThisMonth
+
+  // Expense accrual ("For month"): cash leaves the pouch on the physical
+  // payment date (summaries/cash bridge untouched), while the P&L counts the
+  // expense in its assigned `accrualMonth`. Monthly statements walk every
+  // stored day so an expense paid in another month can land in this one and an
+  // in-month expense assigned elsewhere can be excluded. Custom ranges stay
+  // cash-basis over the picked dates.
+  let accrualExpensesIncluded = 0;
+  let accrualExpensesExcluded = 0;
+  const accrualIncludedItems: AccrualExpenseAdjustment[] = [];
+  const accrualExcludedItems: AccrualExpenseAdjustment[] = [];
+
+  if (mode === "monthly" && yearMonth !== null) {
+    for (const [date, dayRecord] of Object.entries(store.days)) {
+      if (!dayRecord) continue;
+      const paidYM = getYearMonth(date);
+      for (const entry of dayRecord.entries) {
+        if (entry.type !== "expense") continue;
+        const accrualMonth = normalizeAccrualMonth(
+          entry.accrualMonth,
+          entry.type,
+          date
+        );
+        if (!accrualMonth) continue;
+        const amt = Number.isFinite(entry.amount) ? entry.amount : 0;
+        const adjustment: AccrualExpenseAdjustment = {
+          id: entry.id,
+          paidDate: date,
+          party:
+            entry.party.trim() ||
+            getDefaultEntryLabel(entry.type, entry.mode),
+          amount: amt,
+          mode: entry.mode,
+          ...(entry.note ? { note: entry.note } : {}),
+          accrualMonth,
+        };
+        if (paidYM === yearMonth && accrualMonth !== yearMonth) {
+          accrualExpensesExcluded = roundMoney(accrualExpensesExcluded + amt);
+          accrualExcludedItems.push(adjustment);
+        } else if (paidYM !== yearMonth && accrualMonth === yearMonth) {
+          accrualExpensesIncluded = roundMoney(accrualExpensesIncluded + amt);
+          accrualIncludedItems.push(adjustment);
+        }
+      }
+    }
+    const sortAdjustments = (a: AccrualExpenseAdjustment, b: AccrualExpenseAdjustment) =>
+      a.paidDate.localeCompare(b.paidDate) ||
+      a.party.localeCompare(b.party) ||
+      a.id.localeCompare(b.id);
+    accrualIncludedItems.sort(sortAdjustments);
+    accrualExcludedItems.sort(sortAdjustments);
+  }
+
+  const earnedExpenses = roundMoney(
+    operatingExpenses - accrualExpensesExcluded + accrualExpensesIncluded
   );
+  const earnedProfit = roundMoney(earnedIncome - earnedExpenses);
   const earnedProfitMarginPercent =
     earnedIncome > 0
       ? Math.round((earnedProfit / earnedIncome) * 1000) / 10
@@ -697,6 +753,11 @@ function buildStatementRange({
     netProfit,
     profitMarginPercent,
     earnedIncome,
+    earnedExpenses,
+    accrualExpensesIncluded,
+    accrualExpensesExcluded,
+    accrualIncludedItems,
+    accrualExcludedItems,
     earnedProfit,
     earnedProfitMarginPercent,
     avgDailyIncome,
@@ -832,7 +893,7 @@ export function computeMonthlyStatement(
       isSamePeriodMTD,
       comparisonRangeLabel,
       prevIncome: prevStatement.totalIncome,
-      prevExpenses: prevStatement.totalExpenses,
+      prevExpenses: prevStatement.earnedExpenses,
       prevNet: prevStatement.netProfit,
       prevEarnedNet: prevStatement.earnedProfit,
       incomeDeltaAmount: roundMoney(0),
@@ -869,10 +930,10 @@ export function computeMonthlyStatement(
       momComparison.prevIncome
     );
     momComparison.expenseDeltaAmount = roundMoney(
-      currentStatement.totalExpenses - momComparison.prevExpenses
+      currentStatement.earnedExpenses - momComparison.prevExpenses
     );
     momComparison.expenseDeltaPercent = computePercentDelta(
-      currentStatement.totalExpenses,
+      currentStatement.earnedExpenses,
       momComparison.prevExpenses
     );
     momComparison.netDeltaAmount = roundMoney(
@@ -901,8 +962,17 @@ export function listAvailableMonths(store: LedgerStore): AvailableMonthSummary[]
   const monthSet = new Set<string>();
 
   for (const date of Object.keys(store.days)) {
-    if (dayHasData(store.days[date])) {
+    const day = store.days[date];
+    if (dayHasData(day)) {
       monthSet.add(getYearMonth(date));
+    }
+    for (const entry of day.entries) {
+      const accrualMonth = normalizeAccrualMonth(
+        entry.accrualMonth,
+        entry.type,
+        date
+      );
+      if (accrualMonth) monthSet.add(accrualMonth);
     }
   }
   for (const order of store.udhariOrders ?? []) {

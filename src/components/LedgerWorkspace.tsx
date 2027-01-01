@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   ArrowLeftRight,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronRight,
@@ -47,7 +48,16 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { computeChangeFromReceived } from "@/lib/change-given";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
-import { formatINR, getDefaultEntryLabel } from "@/lib/format";
+import {
+  formatINR,
+  formatMonthNameShort,
+  formatMonthYear,
+  formatShortDate,
+  getDefaultEntryLabel,
+  getYearMonth,
+  shiftYearMonth,
+} from "@/lib/format";
+import { normalizeAccrualMonth } from "@/lib/storage";
 import { groupLedgerEntries, normalizeLedgerPartyAndMode } from "@/lib/ledger-groups";
 import { matchesPersonFilter } from "@/lib/cashbook-people-rail";
 import {
@@ -1315,6 +1325,8 @@ interface ComposerProps {
     changeReimburseMode?: ChangeReimburseMode;
     /** True when the handler paid a UPI expense from personal UPI. */
     personalUpi?: boolean;
+    /** Expense only: `YYYY-MM` P&L month when it differs from the paid month. */
+    accrualMonth?: string;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => void;
@@ -1371,6 +1383,14 @@ function QuickAddComposer({
     React.useState<ChangeReimburseMode>("pouch");
   // UPI expenses default OFF so logging Mom's expense stays clean.
   const [personalUpiExpense, setPersonalUpiExpense] = React.useState(false);
+  // Expense P&L month: default follows the selected day's month; one tap files
+  // the expense into the prior month's profit without moving its cash date.
+  const [expenseForPriorMonth, setExpenseForPriorMonth] =
+    React.useState(false);
+  const composerDayYM = getYearMonth(selectedDate);
+  const composerPrevYM = shiftYearMonth(composerDayYM, -1);
+  const composerAccrualMonth =
+    !isIncome && expenseForPriorMonth ? composerPrevYM : undefined;
 
   const showItemsControl = isIncome && products.length > 0;
   const composerItemsTotal = React.useMemo(
@@ -1798,6 +1818,7 @@ function QuickAddComposer({
       ...(!isIncome && canComposerPersonalUpiExpense && personalUpiExpense
         ? { personalUpi: true }
         : {}),
+      ...(composerAccrualMonth ? { accrualMonth: composerAccrualMonth } : {}),
       ...(entryItems ? { items: entryItems } : {}),
     });
     setParty("");
@@ -1814,6 +1835,7 @@ function QuickAddComposer({
     setChangeGivenMode("cash");
     setChangeReimburseMode("pouch");
     setPersonalUpiExpense(false);
+    setExpenseForPriorMonth(false);
     setItemsOpen(false);
     setComposerItems([]);
     setAutoSumPaused(false);
@@ -1909,6 +1931,28 @@ function QuickAddComposer({
             )}
           >
             {personalUpiExpense ? "ON" : "OFF"}
+          </span>
+        </button>
+      )}
+      {!isIncome && (
+        <button
+          type="button"
+          aria-pressed={expenseForPriorMonth}
+          onClick={() => setExpenseForPriorMonth((prev) => !prev)}
+          title="Choose which month's P&L counts this expense"
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap transition-colors",
+            expenseForPriorMonth
+              ? "border-udhari/40 bg-udhari-soft font-medium text-udhari"
+              : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+          )}
+        >
+          <CalendarDays className="size-3" strokeWidth={1.6} aria-hidden="true" />
+          <span>
+            For:{" "}
+            {formatMonthNameShort(
+              expenseForPriorMonth ? composerPrevYM : composerDayYM
+            )}
           </span>
         </button>
       )}
@@ -2405,6 +2449,28 @@ function QuickAddComposer({
                   {showNote ? "Hide note" : "Add note"}
                 </span>
               </button>
+              {!isIncome && (
+                <button
+                  type="button"
+                  aria-pressed={expenseForPriorMonth}
+                  onClick={() => setExpenseForPriorMonth((prev) => !prev)}
+                  title="Choose which month's P&L counts this expense"
+                  className={cn(
+                    "inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border px-2 text-[13px] font-medium transition-colors",
+                    expenseForPriorMonth
+                      ? "border-udhari/40 bg-udhari-soft text-udhari"
+                      : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                  )}
+                >
+                  <CalendarDays className="size-4 shrink-0" strokeWidth={1.6} />
+                  <span className="truncate">
+                    For:{" "}
+                    {formatMonthNameShort(
+                      expenseForPriorMonth ? composerPrevYM : composerDayYM
+                    )}
+                  </span>
+                </button>
+              )}
               {canJumpToUdhari && onOpenUdhariDrawer && (
                 <button
                   type="button"
@@ -2742,6 +2808,13 @@ function QuickAddComposer({
           {noteAndUdhariPills}
         </div>
 
+        {!isIncome && expenseForPriorMonth && (
+          <p className="text-[11px] leading-snug text-udhari">
+            Cash leaves {formatShortDate(selectedDate)} pouch · Deducts from{" "}
+            {formatMonthYear(composerPrevYM)} profit
+          </p>
+        )}
+
         {activeIsUdhari && customerBranches.length > 0 && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
@@ -2912,6 +2985,8 @@ interface LedgerWorkspaceProps {
     changeReimburseMode?: ChangeReimburseMode;
     /** True when the handler paid a UPI expense from personal UPI. */
     personalUpi?: boolean;
+    /** Expense only: `YYYY-MM` P&L month when it differs from the paid month. */
+    accrualMonth?: string;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => void;
@@ -2932,6 +3007,8 @@ interface LedgerWorkspaceProps {
       changeReimburseMode?: ChangeReimburseMode;
       /** True when the handler paid a UPI expense from personal UPI; omitted clears. */
       personalUpi?: boolean;
+      /** Expense only: `YYYY-MM` P&L month; omitted / same month clears. */
+      accrualMonth?: string;
       /** Income only (non-Udhari): explicit `[]` clears existing items. */
       items?: SaleLineItem[];
     }
@@ -3045,6 +3122,9 @@ export function LedgerWorkspace({
   const [editChangeReimburseMode, setEditChangeReimburseMode] =
     React.useState<ChangeReimburseMode>("pouch");
   const [editPersonalUpi, setEditPersonalUpi] = React.useState(false);
+  const [editAccrualMonth, setEditAccrualMonth] = React.useState<
+    string | undefined
+  >(undefined);
 
   const { partyChannels, udhariPartyKeys, onSetPartyChannel } =
     usePartyChannelControls();
@@ -3306,6 +3386,9 @@ export function LedgerWorkspace({
       hasChange && entry.changeReimburseMode === "upi" ? "upi" : "pouch"
     );
     setEditPersonalUpi(entry.personalUpi === true);
+    setEditAccrualMonth(
+      normalizeAccrualMonth(entry.accrualMonth, entry.type, selectedDate)
+    );
   };
 
   const editEntrySupportsItems = (entry: LedgerEntry | undefined): boolean =>
@@ -3390,6 +3473,11 @@ export function LedgerWorkspace({
       nextMode === "upi" &&
       editHandledBy !== null &&
       editPersonalUpi;
+    const normalizedEditAccrualMonth = normalizeAccrualMonth(
+      editAccrualMonth,
+      editingType,
+      selectedDate
+    );
     onUpdateEntry(editingId, {
       party: trimmedParty,
       note: editNote.trim() || undefined,
@@ -3407,6 +3495,7 @@ export function LedgerWorkspace({
           }
         : {}),
       ...(editPersonalUpiFlag ? { personalUpi: true } : {}),
+      accrualMonth: normalizedEditAccrualMonth,
       ...(supportsItems ? { items: resolvedItems } : {}),
     });
     setEditingId(null);
@@ -3418,6 +3507,7 @@ export function LedgerWorkspace({
     setEditChangeGivenMode("cash");
     setEditChangeReimburseMode("pouch");
     setEditPersonalUpi(false);
+    setEditAccrualMonth(undefined);
   };
 
   const cancelEdit = () => {
@@ -3430,6 +3520,7 @@ export function LedgerWorkspace({
     setEditChangeGivenMode("cash");
     setEditChangeReimburseMode("pouch");
     setEditPersonalUpi(false);
+    setEditAccrualMonth(undefined);
   };
 
   const editEffectiveMode: PaymentMode = fixedMode ?? editMode;
@@ -3511,6 +3602,59 @@ export function LedgerWorkspace({
           </span>
         )}
       </>
+    );
+  };
+
+  const renderEditAccrualBlock = (entry: LedgerEntry) => {
+    if (entry.type !== "expense") return null;
+    const dayYM = getYearMonth(selectedDate);
+    const prevYM = shiftYearMonth(dayYM, -1);
+    const activeAccrual = normalizeAccrualMonth(
+      editAccrualMonth,
+      entry.type,
+      selectedDate
+    );
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-pressed={Boolean(activeAccrual)}
+          onClick={() =>
+            setEditAccrualMonth(activeAccrual ? undefined : prevYM)
+          }
+          title="Choose which month's P&L counts this expense"
+          className={cn(
+            "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium whitespace-nowrap transition-colors sm:h-7",
+            activeAccrual
+              ? "border-udhari/40 bg-udhari-soft text-udhari"
+              : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+          )}
+        >
+          <CalendarDays className="size-3" strokeWidth={1.6} aria-hidden="true" />
+          <span>For: {formatMonthNameShort(activeAccrual ?? dayYM)}</span>
+        </button>
+        {activeAccrual && (
+          <span className="text-[11px] leading-snug text-udhari">
+            Cash leaves {formatShortDate(selectedDate)} pouch · Deducts from{" "}
+            {formatMonthYear(activeAccrual)} profit
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const renderAccrualBadge = (entry: LedgerEntry) => {
+    if (entry.type !== "expense") return null;
+    const accrualMonth = normalizeAccrualMonth(
+      entry.accrualMonth,
+      entry.type,
+      selectedDate
+    );
+    if (!accrualMonth) return null;
+    return (
+      <span className="inline-flex w-fit shrink-0 items-center rounded-md border border-udhari/40 bg-udhari-soft px-1.5 py-0.5 text-[11px] leading-4 font-medium text-udhari">
+        For {formatMonthNameShort(accrualMonth)} P&amp;L
+      </span>
     );
   };
 
@@ -3726,6 +3870,7 @@ export function LedgerWorkspace({
                     setEditChangeGivenMode("cash");
                     setEditChangeReimburseMode("pouch");
                     setEditPersonalUpi(false);
+                    setEditAccrualMonth(undefined);
                   }
                 }}
                 className="h-11 min-w-32 flex-1 bg-card text-base sm:h-8 sm:text-sm"
@@ -3814,6 +3959,7 @@ export function LedgerWorkspace({
               className="h-11 bg-card text-base sm:h-7.5 sm:text-xs"
             />
             {renderEditSettlementBlock(entry)}
+            {renderEditAccrualBlock(entry)}
             {renderEditItemsBlock(entry)}
           </li>
         );
@@ -3871,6 +4017,7 @@ export function LedgerWorkspace({
                   </span>
                 </span>
               )}
+            {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
             {entry.note && (
               <span className="truncate text-xs leading-snug text-muted-foreground">
@@ -4312,6 +4459,7 @@ export function LedgerWorkspace({
                   className="h-11 rounded-xl bg-card text-base"
                 />
                 {renderEditSettlementBlock(entry)}
+                {renderEditAccrualBlock(entry)}
                 {renderEditItemsBlock(entry)}
                 <div className="flex items-center gap-2">
                   <Button
@@ -4415,6 +4563,7 @@ export function LedgerWorkspace({
                   )}
                   {renderHandlerBadge(entry)}
                   {showModeColumn && entry.mode === "upi" && <UpiBadge />}
+                  {renderAccrualBadge(entry)}
                   {renderEntrySettlementMeta(entry)}
                   {entry.note && (
                     <span className="min-w-0 line-clamp-2 break-words">
@@ -4541,6 +4690,7 @@ export function LedgerWorkspace({
                 />
               </div>
               {renderEditSettlementBlock(entry)}
+              {renderEditAccrualBlock(entry)}
               {renderEditItemsBlock(entry)}
             </div>
           </TableCell>
@@ -4672,6 +4822,7 @@ export function LedgerWorkspace({
                   </span>
                 </span>
               )}
+            {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
             {entry.note && (
               <span className="truncate text-xs leading-snug text-muted-foreground">
@@ -5099,6 +5250,7 @@ export function LedgerWorkspace({
               className="h-11 rounded-xl bg-card text-base"
             />
             {renderEditSettlementBlock(entry)}
+            {renderEditAccrualBlock(entry)}
             {renderEditItemsBlock(entry)}
             <div className="flex items-center gap-2">
               <Button
@@ -5190,6 +5342,7 @@ export function LedgerWorkspace({
                 </Badge>
               )}
             </span>
+            {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
             {entry.note && (
               <span className="line-clamp-1 text-[12px] leading-tight text-muted-foreground">

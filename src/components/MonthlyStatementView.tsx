@@ -640,7 +640,10 @@ export function MonthlyStatementView({
                   ? `Cash In ${formatINR(statement.cashIncome)} − Cash Out ${formatINR(statement.cashExpenses)} = Cash Net ${formatINR(statement.cashNet, { signed: true })}`
                   : scope === "upi"
                     ? `UPI In ${formatINR(statement.upiIncome)} − UPI Out ${formatINR(statement.upiExpenses)} = UPI Net ${formatINR(statement.upiNet, { signed: true })}`
-                    : `Received ${formatINR(statement.netProfit)} + Udhari Billed ${formatINR(statement.udhariBilledThisMonth)} − Udhari Received ${formatINR(statement.linkedUdhariCollectedThisMonth)} = Monthly Profit ${formatINR(statement.earnedProfit, { signed: true })}`}
+                    : statement.accrualExpensesIncluded > 0 ||
+                        statement.accrualExpensesExcluded > 0
+                      ? `Earned Income ${formatINR(statement.earnedIncome)} − P&L Expenses ${formatINR(statement.earnedExpenses)} = Monthly Profit ${formatINR(statement.earnedProfit, { signed: true })}`
+                      : `Received ${formatINR(statement.netProfit)} + Udhari Billed ${formatINR(statement.udhariBilledThisMonth)} − Udhari Received ${formatINR(statement.linkedUdhariCollectedThisMonth)} = Monthly Profit ${formatINR(statement.earnedProfit, { signed: true })}`}
               </span>
               <span className="num-tabular text-[12px] whitespace-nowrap text-muted-foreground">
                 {`Opening ${

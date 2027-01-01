@@ -5,6 +5,7 @@ import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { formatINR } from "@/lib/format";
 import type { MonthlyStatement } from "@/types/ledger";
 import {
+  buildAccrualAdjustmentLines,
   buildProfitBridge,
   buildDonutShares,
   scopedTotals,
@@ -57,7 +58,14 @@ export function ProfitBridgeCard({
   const scopedOutflowLabel = scope === "cash" ? "Cash Outflow" : "UPI Outflow";
   const scopedNetLabel = scope === "cash" ? "Cash Net" : "UPI Net";
 
-  const sharedScale = Math.max(earnedSplit.total, statement.totalExpenses, 0);
+  const hasAccrualAdjustment =
+    statement.accrualExpensesIncluded > 0 ||
+    statement.accrualExpensesExcluded > 0;
+  const pnlExpenses = statement.earnedExpenses;
+  const accrualAdjustmentLines = hasAccrualAdjustment
+    ? buildAccrualAdjustmentLines(statement)
+    : [];
+  const sharedScale = Math.max(earnedSplit.total, pnlExpenses, 0);
   const widthOf = (value: number) =>
     sharedScale > 0 ? (Math.max(0, value) / sharedScale) * 100 : 0;
 
@@ -253,19 +261,19 @@ export function ProfitBridgeCard({
             <div className="flex items-baseline justify-between gap-2 pb-1.5">
               <span className="text-xs font-medium text-body-ink">Expenses</span>
               <CurrencyAmount
-                value={statement.totalExpenses}
+                value={pnlExpenses}
                 className="text-[13px] font-semibold text-expense"
               />
             </div>
             <div
               className="h-8 w-full overflow-hidden rounded-full bg-muted"
               role="img"
-              aria-label={`Expenses ${formatINR(statement.totalExpenses)}`}
+              aria-label={`Expenses ${formatINR(pnlExpenses)}`}
             >
               {sharedScale > 0 && (
                 <div
                   className="h-full rounded-full bg-expense"
-                  style={{ width: `${widthOf(statement.totalExpenses)}%` }}
+                  style={{ width: `${widthOf(pnlExpenses)}%` }}
                 />
               )}
             </div>
@@ -292,7 +300,7 @@ export function ProfitBridgeCard({
               sharedScale > 0 && (
                 <p className="num-tabular px-1.5 pt-1 text-[11px] text-muted-foreground">
                   Earned income {formatINR(earnedSplit.total)} − expenses{" "}
-                  {formatINR(statement.totalExpenses)} = Earned Profit{" "}
+                  {formatINR(pnlExpenses)} = Earned Profit{" "}
                   <span
                     className={cn(
                       "font-medium",
@@ -304,6 +312,17 @@ export function ProfitBridgeCard({
                 </p>
               )
             )}
+            {!isScoped &&
+              hasAccrualAdjustment &&
+              accrualAdjustmentLines.length > 0 && (
+                <div className="mt-1.5 rounded-lg border border-udhari/30 bg-udhari-soft/50 px-2.5 py-1.5 text-[11px] leading-4 text-udhari">
+                  {accrualAdjustmentLines.map((line, index) => (
+                    <p key={`${line}-${index}`} className="num-tabular">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              )}
             {linkedReceived > 0 && (
               <p className="px-1.5 pt-0.5 text-[11px] text-muted-foreground">
                 {isScoped

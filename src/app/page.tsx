@@ -67,6 +67,7 @@ import {
   DEFAULT_INCOME_PARTIES,
   loadDemoStoreRaw,
   loadLocalStoreRaw,
+  normalizeAccrualMonth,
   normalizeStore,
   readDemoSessionMarker,
   saveDemoStore,
@@ -1693,6 +1694,7 @@ export default function DailyCashTallyPage() {
     changeGivenMode,
     changeReimburseMode,
     personalUpi,
+    accrualMonth,
     items,
   }: {
     type: EntryType;
@@ -1717,6 +1719,8 @@ export default function DailyCashTallyPage() {
     changeReimburseMode?: ChangeReimburseMode;
     /** True when the handler paid a UPI expense from their personal UPI. */
     personalUpi?: boolean;
+    /** Expense only: `YYYY-MM` P&L month when it differs from the paid month. */
+    accrualMonth?: string;
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => {
@@ -1734,6 +1738,11 @@ export default function DailyCashTallyPage() {
       changeReimburseMode,
       personalUpi,
     });
+    const normalizedAccrualMonth = normalizeAccrualMonth(
+      accrualMonth,
+      type,
+      entryDate
+    );
     const sanitizedItems = sanitizeSaleLineItemsForEntry(items, type, undefined);
     const newEntry: LedgerEntry = {
       id: `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -1747,6 +1756,9 @@ export default function DailyCashTallyPage() {
         : {}),
       ...(entryHandledBy ? { handledBy: entryHandledBy } : {}),
       ...settlementFields,
+      ...(normalizedAccrualMonth
+        ? { accrualMonth: normalizedAccrualMonth }
+        : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -1859,6 +1871,7 @@ export default function DailyCashTallyPage() {
     channel,
     handledBy,
     personalUpi,
+    accrualMonth,
   }: {
     type: EntryType;
     party: string;
@@ -1869,6 +1882,8 @@ export default function DailyCashTallyPage() {
     handledBy?: string | null;
     /** True when this UPI expense was paid from the handler's personal UPI. */
     personalUpi?: boolean;
+    /** Expense only: `YYYY-MM` P&L month when it differs from the paid month. */
+    accrualMonth?: string;
     targetDate?: string;
   }) => {
     // Before hydration the store is still the sample diary — an entry saved
@@ -1891,6 +1906,7 @@ export default function DailyCashTallyPage() {
       channel,
       handledBy,
       ...(personalUpi ? { personalUpi } : {}),
+      ...(accrualMonth ? { accrualMonth } : {}),
     });
     // Follow the committed day: a date picked in the sheet must move the
     // register strip too, not just the entry.
@@ -1991,6 +2007,8 @@ export default function DailyCashTallyPage() {
       changeReimburseMode?: ChangeReimburseMode;
       /** True when the handler paid a UPI expense from personal UPI; omit to clear. */
       personalUpi?: boolean;
+      /** Expense only: `YYYY-MM` P&L month; omit / same month clears. */
+      accrualMonth?: string;
       items?: SaleLineItem[];
     }
   ) => {
@@ -2031,6 +2049,18 @@ export default function DailyCashTallyPage() {
     delete updatedEntry.changeReimburseMode;
     delete updatedEntry.personalUpi;
     Object.assign(updatedEntry, settlementFields);
+
+    // Accrual month is replaced wholesale on edit too: omitted / same-month
+    // clears the field so sync writes null and never resurrects it.
+    const normalizedAccrualMonth = normalizeAccrualMonth(
+      patch.accrualMonth,
+      target.type,
+      targetDate
+    );
+    delete updatedEntry.accrualMonth;
+    if (normalizedAccrualMonth) {
+      updatedEntry.accrualMonth = normalizedAccrualMonth;
+    }
 
     // Line items: non-Udhari income only. An explicit array (including `[]`)
     // replaces/clears; the local store omits empty items while the sync op
@@ -3843,6 +3873,23 @@ export default function DailyCashTallyPage() {
     lines.push(row(["Total outflow", statement.totalExpenses]));
     lines.push(row(["Cash outflow", statement.cashExpenses]));
     lines.push(row(["UPI outflow", statement.upiExpenses]));
+    lines.push(row(["P&L expenses (earned)", statement.earnedExpenses]));
+    if (statement.accrualExpensesIncluded > 0) {
+      lines.push(
+        row([
+          "Expenses counted from other months",
+          statement.accrualExpensesIncluded,
+        ])
+      );
+    }
+    if (statement.accrualExpensesExcluded > 0) {
+      lines.push(
+        row([
+          "Expenses excluded (paid for another month)",
+          statement.accrualExpensesExcluded,
+        ])
+      );
+    }
     lines.push(row(["Net profit", statement.netProfit]));
     lines.push(
       row([
@@ -3854,10 +3901,11 @@ export default function DailyCashTallyPage() {
     );
     if (
       statement.udhariBilledThisMonth > 0 ||
-      statement.linkedUdhariCollectedThisMonth > 0
+      statement.linkedUdhariCollectedThisMonth > 0 ||
+      statement.earnedExpenses !== statement.totalExpenses
     ) {
       lines.push(
-        row(["Earned profit (incl. Udhari)", statement.earnedProfit])
+        row(["Earned profit (P&L / incl. Udhari)", statement.earnedProfit])
       );
       if (statement.earnedProfitMarginPercent !== null) {
         lines.push(
@@ -3867,6 +3915,22 @@ export default function DailyCashTallyPage() {
           ])
         );
       }
+    }
+    for (const item of statement.accrualIncludedItems) {
+      lines.push(
+        row([
+          `Included in P&L: ${item.party} (paid ${item.paidDate})`,
+          item.amount,
+        ])
+      );
+    }
+    for (const item of statement.accrualExcludedItems) {
+      lines.push(
+        row([
+          `Excluded from P&L: ${item.party} (paid ${item.paidDate}, for ${item.accrualMonth})`,
+          item.amount,
+        ])
+      );
     }
     lines.push("");
     lines.push(row(["Cash Reconciliation (Physical Drawer)"]));

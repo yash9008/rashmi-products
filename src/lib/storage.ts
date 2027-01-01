@@ -1,4 +1,5 @@
 import {
+  type EntryType,
   type LedgerEntry,
   type LedgerStore,
   type PouchLeftoverAction,
@@ -11,7 +12,7 @@ import {
   type UdhariPayment,
 } from "@/types/ledger";
 import { normalizePartyChannels } from "@/lib/party-channels";
-import { getTodayISO, shiftDate } from "@/lib/format";
+import { getTodayISO, getYearMonth, shiftDate } from "@/lib/format";
 import { normalizePreOrder } from "@/lib/preorders";
 import {
   normalizePartyRates,
@@ -603,7 +604,28 @@ function normalizeUdhariPayments(raw: unknown): UdhariPayment[] {
   return result;
 }
 
-function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
+const ACCRUAL_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/**
+ * Canonical `accrualMonth` for an expense entry:
+ * - only meaningful on `type === "expense"`
+ * - must be a valid `YYYY-MM` string
+ * - omitted when it equals the entry's own payment month (no adjustment)
+ */
+export function normalizeAccrualMonth(
+  accrualMonth: unknown,
+  entryType: EntryType,
+  entryDate?: string
+): string | undefined {
+  if (entryType !== "expense") return undefined;
+  if (typeof accrualMonth !== "string") return undefined;
+  const trimmed = accrualMonth.trim();
+  if (!ACCRUAL_MONTH_PATTERN.test(trimmed)) return undefined;
+  if (entryDate && trimmed === getYearMonth(entryDate)) return undefined;
+  return trimmed;
+}
+
+function normalizeLedgerEntries(raw: unknown, entryDate?: string): LedgerEntry[] {
   if (!Array.isArray(raw)) return [];
   const result: LedgerEntry[] = [];
   for (const item of raw) {
@@ -631,6 +653,7 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
       changeReimburseMode: e.changeReimburseMode,
       personalUpi: e.personalUpi,
     });
+    const accrualMonth = normalizeAccrualMonth(e.accrualMonth, e.type, entryDate);
     result.push({
       id: e.id,
       type: e.type,
@@ -642,6 +665,7 @@ function normalizeLedgerEntries(raw: unknown): LedgerEntry[] {
       ...(items ? { items } : {}),
       ...(handledBy ? { handledBy } : {}),
       ...settlementFields,
+      ...(accrualMonth ? { accrualMonth } : {}),
       createdAt:
         typeof e.createdAt === "string" && e.createdAt
           ? e.createdAt
@@ -729,7 +753,7 @@ export function normalizeStore(raw: unknown): LedgerStore | null {
     if (!record || typeof record !== "object") continue;
     normalizedDays[date] = {
       date: record.date ?? date,
-      entries: normalizeLedgerEntries(record.entries),
+      entries: normalizeLedgerEntries(record.entries, date),
       openingCashOverride:
         typeof record.openingCashOverride === "number" &&
         Number.isFinite(record.openingCashOverride) &&
