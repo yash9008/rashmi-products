@@ -222,6 +222,12 @@ export interface LedgerEntry {
    * their own personal UPI and needs `GPay back ₹X`.
    */
   personalUpi?: boolean;
+  /**
+   * Expense only (`YYYY-MM`): the month whose P&L this expense counts in when
+   * it differs from the month of the day it was paid. Cash still leaves the
+   * pouch on the actual payment date. Stored only when valid and cross-month.
+   */
+  accrualMonth?: string;
   createdAt: string;
 }
 
@@ -338,6 +344,16 @@ export interface StatementMoMComparison {
   earnedDeltaPercent: number | null;
 }
 
+export interface AccrualExpenseAdjustment {
+  id: string;
+  paidDate: string;
+  party: string;
+  amount: number;
+  mode: PaymentMode;
+  note?: string;
+  accrualMonth: string;
+}
+
 export interface MonthlyStatement {
   mode: "monthly" | "custom";
   cashBoxMode: CashBoxMode;
@@ -361,7 +377,19 @@ export interface MonthlyStatement {
    * period, plus everything billed on Udhari in the period.
    */
   earnedIncome: number;
-  /** Accrual-basis profit: earnedIncome − operatingExpenses. */
+  /**
+   * P&L expenses for the earned view: cash-basis operating expenses, minus
+   * expenses paid this month but assigned to another month's P&L, plus
+   * expenses paid in other months but assigned to this month's P&L.
+   */
+  earnedExpenses: number;
+  /** Cross-month expenses paid outside this month that count here. */
+  accrualExpensesIncluded: number;
+  /** In-month expenses assigned to another month's P&L (excluded here). */
+  accrualExpensesExcluded: number;
+  accrualIncludedItems: AccrualExpenseAdjustment[];
+  accrualExcludedItems: AccrualExpenseAdjustment[];
+  /** Accrual-basis profit: earnedIncome − earnedExpenses. */
   earnedProfit: number;
   earnedProfitMarginPercent: number | null;
   avgDailyIncome: number;

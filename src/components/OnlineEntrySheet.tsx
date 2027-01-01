@@ -26,8 +26,12 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   formatINR,
+  formatMonthNameShort,
+  formatMonthYear,
   getTodayISO,
+  getYearMonth,
   parseISODate,
+  shiftYearMonth,
 } from "@/lib/format";
 import { normalizeCustomerKey } from "@/lib/udhari";
 import { resolvePartyChannel } from "@/lib/party-channels";
@@ -78,6 +82,8 @@ interface OnlineEntrySheetProps {
     handledBy?: string | null;
     /** True when this UPI expense was paid from the handler's personal UPI. */
     personalUpi?: boolean;
+    /** Expense only: `YYYY-MM` P&L month when it differs from the paid month. */
+    accrualMonth?: string;
     /** Day the entry files to — passed through, never resolved by the sheet. */
     targetDate: string;
   }) => void;
@@ -150,6 +156,10 @@ export function OnlineEntrySheet({
   );
   // Default OFF: a normal UPI expense logged on someone's behalf stays clean.
   const [personalUpi, setPersonalUpi] = React.useState(false);
+  // Expense P&L month: defaults to the filing day's month; one tap files it
+  // into the prior month's profit without moving the cash/UPI payment date.
+  const [expenseForPriorMonth, setExpenseForPriorMonth] =
+    React.useState(false);
   // Nothing may be filed into the future: the register clamps its own target
   // day to today, and this picker is the only other way into `targetDate`.
   const todayISO = getTodayISO();
@@ -165,7 +175,10 @@ export function OnlineEntrySheet({
   // The month the ledger is showing (the caller's day) versus the month this
   // entry would file into — they differ only when the user picks a far day.
   const viewedMonth = (targetDate || todayISO).slice(0, 7);
-  const filesToMonth = effectiveTargetDate.slice(0, 7);
+  const filesToMonth = getYearMonth(effectiveTargetDate);
+  const priorMonthYM = shiftYearMonth(filesToMonth, -1);
+  const expenseAccrualMonth =
+    entryType === "expense" && expenseForPriorMonth ? priorMonthYM : undefined;
 
   const suggestions = React.useMemo(
     () =>
@@ -254,6 +267,7 @@ export function OnlineEntrySheet({
     setChannelOverride(null);
     setHandledByOverride(undefined);
     setPersonalUpi(false);
+    setExpenseForPriorMonth(false);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -319,6 +333,7 @@ export function OnlineEntrySheet({
       effectiveHandledBy !== null
         ? { personalUpi: true }
         : {}),
+      ...(expenseAccrualMonth ? { accrualMonth: expenseAccrualMonth } : {}),
       targetDate: effectiveTargetDate,
     });
     handleOpenChange(false);
@@ -414,7 +429,10 @@ export function OnlineEntrySheet({
                 setActiveIndex(0);
                 // A channel picked for an Income row must not leak into Out.
                 setChannelOverride(null);
-                if (next !== "expense") setPersonalUpi(false);
+                if (next !== "expense") {
+                  setPersonalUpi(false);
+                  setExpenseForPriorMonth(false);
+                }
               }
             }}
             spacing={0}
@@ -437,18 +455,52 @@ export function OnlineEntrySheet({
 
           {/* Attribution — auto-tagged with this device's active profile; one
               tap overrides when entering on someone else's behalf. */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
               Handled by
             </span>
-            <ByProfilePill
-              valueId={effectiveHandledBy}
-              onChange={setHandledByOverride}
-              allowUnassigned
-              mode="upi"
-              entryType={entryType}
-            />
+            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+              <ByProfilePill
+                valueId={effectiveHandledBy}
+                onChange={setHandledByOverride}
+                allowUnassigned
+                mode="upi"
+                entryType={entryType}
+              />
+              {entryType === "expense" && (
+                <button
+                  type="button"
+                  aria-pressed={expenseForPriorMonth}
+                  onClick={() => setExpenseForPriorMonth((prev) => !prev)}
+                  title="Choose which month's P&L counts this expense"
+                  className={cn(
+                    "inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors",
+                    expenseForPriorMonth
+                      ? "border-udhari/40 bg-udhari-soft text-udhari"
+                      : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                  )}
+                >
+                  <CalendarDays
+                    className="size-3"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                  <span>
+                    For:{" "}
+                    {formatMonthNameShort(
+                      expenseForPriorMonth ? priorMonthYM : filesToMonth
+                    )}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
+          {entryType === "expense" && expenseForPriorMonth && (
+            <p className="rounded-lg border border-udhari/30 bg-udhari-soft/60 px-3 py-2 text-[11px] leading-snug text-udhari">
+              Cash leaves {formatTargetDate(effectiveTargetDate)} pouch ·
+              Deducts from {formatMonthYear(priorMonthYM)} profit
+            </p>
+          )}
 
           {/* Personal UPI reimbursement — only for UPI expenses with a handler
               profile. Default OFF so a normal expense stays clean. */}

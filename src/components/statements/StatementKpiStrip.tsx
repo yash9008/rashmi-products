@@ -10,6 +10,7 @@ import {
 } from "@/lib/format";
 import type { MonthlyStatement } from "@/types/ledger";
 import {
+  buildAccrualAdjustmentLines,
   buildCashBoxWalkParts,
   buildEarnedSplitParts,
   formatStatementPeriodCue,
@@ -149,6 +150,16 @@ export function StatementKpiStrip({
   );
 
   const earnedProfit = statement.earnedProfit;
+  const hasAccrualAdjustment =
+    isAllScope &&
+    (statement.accrualExpensesIncluded > 0 ||
+      statement.accrualExpensesExcluded > 0);
+  const pnlExpenses = isAllScope
+    ? statement.earnedExpenses
+    : statement.totalExpenses;
+  const accrualAdjustmentLines = hasAccrualAdjustment
+    ? buildAccrualAdjustmentLines(statement)
+    : [];
   // MoM pills never render against a zero current-period figure or an empty
   // period — a ↓100.0% badge on ₹0 reads as a loss that did not happen.
   const showProfitMoM =
@@ -156,7 +167,7 @@ export function StatementKpiStrip({
   const showExpenseMoM =
     mom !== null &&
     isAllScope &&
-    statement.totalExpenses !== 0 &&
+    pnlExpenses !== 0 &&
     scoped.activeDays > 0;
 
   const splitParts = buildEarnedSplitParts(earnedSplit);
@@ -175,13 +186,16 @@ export function StatementKpiStrip({
     expenseChannelParts.push(`UPI ${formatINR(statement.upiExpenses)}`);
   }
   const expenseSubline =
-    statement.totalExpenses > 0 && expenseChannelParts.length > 0
+    !hasAccrualAdjustment &&
+    statement.totalExpenses > 0 &&
+    expenseChannelParts.length > 0
       ? expenseChannelParts.join(" · ")
       : undefined;
 
   const showReceivedProfit =
     hasUdhariActivity(statement) ||
-    statement.netProfit !== statement.earnedProfit;
+    statement.netProfit !== statement.earnedProfit ||
+    statement.earnedExpenses !== statement.totalExpenses;
 
   const averageBasis = isAllScope
     ? statement.earnedIncome
@@ -235,9 +249,9 @@ export function StatementKpiStrip({
                 <AccountRow
                   label="Expenses"
                   cue="खर्च"
-                  value={statement.totalExpenses}
-                  forceMinus={statement.totalExpenses > 0}
-                  tone={statement.totalExpenses > 0 ? "expense" : "neutral"}
+                  value={pnlExpenses}
+                  forceMinus={pnlExpenses > 0}
+                  tone={pnlExpenses > 0 ? "expense" : "neutral"}
                   subline={expenseSubline}
                   pill={
                     showExpenseMoM && mom ? (
@@ -249,6 +263,19 @@ export function StatementKpiStrip({
                     ) : undefined
                   }
                 />
+                {hasAccrualAdjustment &&
+                  accrualAdjustmentLines.length > 0 && (
+                    <div
+                      aria-label="Expense month adjustments"
+                      className="rounded-lg border border-udhari/30 bg-udhari-soft/50 px-3 py-2 text-[11px] leading-4 text-udhari"
+                    >
+                      {accrualAdjustmentLines.map((line, index) => (
+                        <p key={`${line}-${index}`} className="num-tabular">
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  )}
               </div>
 
               <div className="mt-4 border-t border-border/70 pt-4">

@@ -11,7 +11,13 @@ import {
   resolvePartyChannel,
   toPaise,
 } from "@/lib/party-channels";
-import { formatCompactRangeLabel, parseISODate } from "@/lib/format";
+import {
+  formatCompactRangeLabel,
+  formatINR,
+  formatMonthNameShort,
+  formatShortDate,
+  parseISODate,
+} from "@/lib/format";
 import { getCashBoxChangeOffset } from "@/lib/cash-profiles";
 
 /**
@@ -717,6 +723,46 @@ export function buildEarnedSplitParts(
     parts.push({ key: "udhari", label: "Udhari", amount: split.udhari });
   }
   return parts;
+}
+
+/**
+ * Plain-language sublines explaining cross-month ("For month") expense
+ * adjustments in the earned P&L view:
+ * - `Incl. Labour (Paid 3 Jan) ₹35,000`
+ * - `Not counted in Jan profit: ₹35,000 paid for Dec`
+ * Presentation-only over the statement's own `accrual*` fields.
+ */
+export function buildAccrualAdjustmentLines(
+  statement: Pick<
+    MonthlyStatement,
+    | "yearMonth"
+    | "startDate"
+    | "accrualIncludedItems"
+    | "accrualExcludedItems"
+  >
+): string[] {
+  const lines: string[] = [];
+  for (const item of statement.accrualIncludedItems) {
+    lines.push(
+      `Incl. ${item.party} (Paid ${formatShortDate(item.paidDate)}) ${formatINR(item.amount)}`
+    );
+  }
+  const currentMonthName = formatMonthNameShort(
+    statement.yearMonth ?? statement.startDate.slice(0, 7)
+  );
+  if (statement.accrualExcludedItems.length === 1) {
+    const item = statement.accrualExcludedItems[0];
+    lines.push(
+      `Not counted in ${currentMonthName} profit: ${formatINR(item.amount)} paid for ${formatMonthNameShort(item.accrualMonth)}`
+    );
+  } else {
+    for (const item of statement.accrualExcludedItems) {
+      lines.push(
+        `Not counted in ${currentMonthName} profit: ${item.party} ${formatINR(item.amount)} paid for ${formatMonthNameShort(item.accrualMonth)}`
+      );
+    }
+  }
+  return lines;
 }
 
 /** Percentage share with a divide-by-zero / negative-total guard. */

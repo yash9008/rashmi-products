@@ -4,9 +4,10 @@ import {
   computeDaySummary,
   computeMonthlyStatement,
   computePeriodStatement,
+  listAvailableMonths,
 } from "@/lib/accounting";
 import { buildCashBoxWalkParts } from "@/components/statements/helpers";
-import { normalizeStore } from "@/lib/storage";
+import { normalizeAccrualMonth, normalizeStore } from "@/lib/storage";
 import {
   type DayRecord,
   type LedgerEntry,
@@ -787,4 +788,181 @@ test("Settlement 6: storage sanitization strips invalid values and combinations"
     12.35 + 50,
     "only valid cash-income offsets with effective UPI reimbursement count"
   );
+});
+
+test("Accrual 1: cross-month expense hits P&L once while cash leaves the pouch on the paid date", () => {
+  const baseline = makeStore([
+    makeDay("2026-12-31", [
+      makeEntry("dec-sales", "income", 187040, {
+        party: "Anand Sweets",
+        mode: "cash",
+      }),
+    ]),
+  ]);
+  const store = makeStore([
+    makeDay("2026-12-31", [
+      makeEntry("dec-sales", "income", 187040, {
+        party: "Anand Sweets",
+        mode: "cash",
+      }),
+    ]),
+    makeDay("2027-01-03", [
+      makeEntry("jan-labour", "expense", 35000, {
+        party: "Labour",
+        mode: "cash",
+        accrualMonth: "2026-12",
+      }),
+    ]),
+  ]);
+
+  // Physical cash: Dec 31 unchanged; Jan 3 drops by the paid amount.
+  const dec31 = computeDaySummary("2026-12-31", store);
+  assert.equal(dec31.closingCash, 187040);
+  const jan3 = computeDaySummary("2027-01-03", store);
+  assert.equal(jan3.openingCash, 187040);
+  assert.equal(jan3.closingCash, 152040);
+
+  const decBaseline = computeMonthlyStatement("2026-12", baseline, "2027-01-31");
+  const dec = computeMonthlyStatement("2026-12", store, "2027-01-31");
+  assert.equal(dec.cashExpenses, 0);
+  assert.equal(dec.cashExpenses, decBaseline.cashExpenses);
+  assert.equal(dec.closingCash, 187040);
+  assert.equal(dec.earnedExpenses, 35000);
+  assert.equal(dec.earnedExpenses, decBaseline.earnedExpenses + 35000);
+  assert.equal(dec.earnedProfit, decBaseline.earnedProfit - 35000);
+  assert.equal(dec.earnedProfit, 187040 - 35000);
+  assert.equal(dec.accrualExpensesIncluded, 35000);
+  assert.equal(dec.accrualExpensesExcluded, 0);
+  assert.deepEqual(dec.accrualIncludedItems, [
+    {
+      id: "jan-labour",
+      paidDate: "2027-01-03",
+      party: "Labour",
+      amount: 35000,
+      mode: "cash",
+      accrualMonth: "2026-12",
+    },
+  ]);
+  assert.deepEqual(dec.accrualExcludedItems, []);
+
+  const jan = computeMonthlyStatement("2027-01", store, "2027-01-31");
+  assert.equal(jan.cashExpenses, 35000);
+  assert.equal(jan.totalExpenses, 35000);
+  assert.equal(jan.earnedExpenses, 0);
+  assert.equal(jan.earnedProfit, 0);
+  assert.equal(jan.netProfit, -35000);
+  assert.equal(jan.closingCash, 152040);
+  assert.equal(jan.accrualExpensesIncluded, 0);
+  assert.equal(jan.accrualExpensesExcluded, 35000);
+  assert.deepEqual(jan.accrualExcludedItems, [
+    {
+      id: "jan-labour",
+      paidDate: "2027-01-03",
+      party: "Labour",
+      amount: 35000,
+      mode: "cash",
+      accrualMonth: "2026-12",
+    },
+  ]);
+  assert.deepEqual(jan.accrualIncludedItems, []);
+
+  // Zero double-counting across the two months.
+  assert.equal(
+    dec.earnedExpenses + jan.earnedExpenses,
+    dec.cashExpenses + jan.cashExpenses
+  );
+  assert.equal(
+    dec.earnedProfit + jan.earnedProfit,
+    decBaseline.earnedProfit - 35000
+  );
+
+  // Months listing includes both the paid month and the assigned month, even
+  // when the assigned month has no stored day of its own.
+  const onlyJanStore = makeStore([
+    makeDay("2027-01-03", [
+      makeEntry("jan-labour", "expense", 35000, {
+        party: "Labour",
+        mode: "cash",
+        accrualMonth: "2026-12",
+      }),
+    ]),
+  ]);
+  const months = listAvailableMonths(onlyJanStore);
+  assert.ok(months.some((m) => m.yearMonth === "2027-01"));
+  const decSummary = months.find((m) => m.yearMonth === "2026-12");
+  assert.ok(decSummary);
+  assert.equal(decSummary.earnedProfit, -35000);
+});
+
+test("Accrual 2: same-month, income and invalid accrual values are stripped; custom ranges stay cash-basis", () => {
+  assert.equal(
+    normalizeAccrualMonth("2027-01", "expense", "2027-01-03"),
+    undefined
+  );
+  assert.equal(
+    normalizeAccrualMonth("2026-12", "income", "2027-01-03"),
+    undefined
+  );
+  assert.equal(
+    normalizeAccrualMonth("2026-13", "expense", "2027-01-03"),
+    undefined
+  );
+  assert.equal(
+    normalizeAccrualMonth("invalid", "expense", "2027-01-03"),
+    undefined
+  );
+  assert.equal(
+    normalizeAccrualMonth("2026-12", "expense", "2027-01-03"),
+    "2026-12"
+  );
+
+  const rawEntries: LedgerEntry[] = [
+    makeEntry("same-month", "expense", 100, { accrualMonth: "2027-01" }),
+    makeEntry("income-accrual", "income", 500, {
+      accrualMonth: "2026-12",
+    }),
+    makeEntry("bad-month", "expense", 200, { accrualMonth: "2026-13" }),
+    makeEntry("bad-text", "expense", 300, { accrualMonth: "invalid" }),
+    makeEntry("valid-cross", "expense", 400, { accrualMonth: "2026-12" }),
+  ];
+  const rawStore: LedgerStore = {
+    ...makeStore([]),
+    days: {
+      "2027-01-03": makeDay("2027-01-03", rawEntries),
+    },
+  };
+  const normalized = normalizeStore(rawStore);
+  assert.ok(normalized);
+  const entries = normalized.days["2027-01-03"].entries;
+  const byId = (id: string) => entries.find((entry) => entry.id === id)!;
+  assert.equal("accrualMonth" in byId("same-month"), false);
+  assert.equal("accrualMonth" in byId("income-accrual"), false);
+  assert.equal("accrualMonth" in byId("bad-month"), false);
+  assert.equal("accrualMonth" in byId("bad-text"), false);
+  assert.equal(byId("valid-cross").accrualMonth, "2026-12");
+
+  // Even when raw store skips normalization, accounting only counts the valid
+  // cross-month expense; same-month/income/invalid produce zero adjustment.
+  const jan = computeMonthlyStatement("2027-01", rawStore, "2027-01-31");
+  assert.equal(jan.accrualExpensesIncluded, 0);
+  assert.equal(jan.accrualIncludedItems.length, 0);
+  assert.equal(jan.accrualExpensesExcluded, 400);
+  assert.equal(jan.accrualExcludedItems.length, 1);
+  assert.equal(jan.accrualExcludedItems[0].id, "valid-cross");
+  assert.equal(jan.operatingExpenses, 100 + 200 + 300 + 400);
+  assert.equal(jan.earnedExpenses, 100 + 200 + 300);
+  assert.equal(jan.earnedProfit, 500 - (100 + 200 + 300));
+
+  const custom = computePeriodStatement(
+    "2027-01-01",
+    "2027-01-31",
+    rawStore,
+    "2027-01-31"
+  );
+  assert.equal(custom.accrualExpensesIncluded, 0);
+  assert.equal(custom.accrualExpensesExcluded, 0);
+  assert.deepEqual(custom.accrualIncludedItems, []);
+  assert.deepEqual(custom.accrualExcludedItems, []);
+  assert.equal(custom.earnedExpenses, custom.operatingExpenses);
+  assert.equal(custom.earnedProfit, custom.earnedIncome - custom.operatingExpenses);
 });

@@ -35,7 +35,14 @@ import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
 import { Input } from "@/components/ui/input";
 import { computeChangeFromReceived } from "@/lib/change-given";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
-import { formatINR } from "@/lib/format";
+import {
+  formatINR,
+  formatMonthNameShort,
+  formatMonthYear,
+  formatShortDate,
+  getYearMonth,
+  shiftYearMonth,
+} from "@/lib/format";
 import { resolvePartyChannel } from "@/lib/party-channels";
 import {
   formatSaleLineItemSummary,
@@ -118,6 +125,8 @@ interface MobileCashbookEntrySheetProps {
     changeReimburseMode?: ChangeReimburseMode;
     /** True when the handler paid a UPI expense from personal UPI. */
     personalUpi?: boolean;
+    /** Expense only: `YYYY-MM` P&L month when it differs from the paid month. */
+    accrualMonth?: string;
     items?: SaleLineItem[];
   }) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
@@ -286,6 +295,10 @@ function MobileEntryForm({
     React.useState<ChangeReimburseMode>("pouch");
   // UPI expenses default OFF so a normal business expense stays clean.
   const [personalUpiExpense, setPersonalUpiExpense] = React.useState(false);
+  // Expense P&L month: default follows the paid day's month; toggling files it
+  // into the prior month's profit while cash still leaves the pouch on `selectedDate`.
+  const [expenseForPriorMonth, setExpenseForPriorMonth] =
+    React.useState(false);
 
   const partyInputRef = React.useRef<HTMLInputElement>(null);
   const amountInputRef = React.useRef<HTMLInputElement>(null);
@@ -489,6 +502,11 @@ function MobileEntryForm({
       : itemsTotal < 0.01
         ? "Enter an item rate to save to Udhari."
         : null;
+
+  const expenseDateYM = getYearMonth(selectedDate);
+  const expensePrevYM = shiftYearMonth(expenseDateYM, -1);
+  const expenseAccrualMonth =
+    !isIncome && expenseForPriorMonth ? expensePrevYM : undefined;
 
   const isCashIncome = isIncome && mode === "cash";
   const billAmount = Math.round(Math.max(0, total) * 100) / 100;
@@ -805,6 +823,7 @@ function MobileEntryForm({
     setChangeGivenMode("cash");
     setChangeReimburseMode("pouch");
     setPersonalUpiExpense(false);
+    setExpenseForPriorMonth(false);
     onOpenChange(false);
   };
 
@@ -870,6 +889,7 @@ function MobileEntryForm({
       ...(canPersonalUpiExpense && personalUpiExpense
         ? { personalUpi: true }
         : {}),
+      ...(expenseAccrualMonth ? { accrualMonth: expenseAccrualMonth } : {}),
       ...(isIncome && hasProducts && activeItems.length > 0
         ? { items: activeItems }
         : {}),
@@ -880,6 +900,7 @@ function MobileEntryForm({
     setChangeGivenMode("cash");
     setChangeReimburseMode("pouch");
     setPersonalUpiExpense(false);
+    setExpenseForPriorMonth(false);
     onOpenChange(false);
   };
 
@@ -1488,6 +1509,42 @@ function MobileEntryForm({
                   { value: "upi", label: "UPI" },
                 ]}
               />
+            </div>
+            <div className="mt-3">
+              <span className="mb-1.5 block text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                For month (P&amp;L)
+              </span>
+              <div
+                className={cn(
+                  "rounded-xl border p-2 transition-colors",
+                  expenseForPriorMonth
+                    ? "border-udhari/40 bg-udhari-soft/40"
+                    : "border-border bg-card"
+                )}
+              >
+                <SheetSegmented
+                  value={expenseForPriorMonth ? "prev" : "current"}
+                  onChange={(next) => setExpenseForPriorMonth(next === "prev")}
+                  ariaLabel="Expense P&L month"
+                  className="w-full"
+                  options={[
+                    {
+                      value: "current",
+                      label: `This month (${formatMonthNameShort(expenseDateYM)})`,
+                    },
+                    {
+                      value: "prev",
+                      label: `Last month (${formatMonthNameShort(expensePrevYM)})`,
+                    },
+                  ]}
+                />
+                {expenseForPriorMonth && (
+                  <p className="mt-2 px-1 text-[12px] leading-snug text-udhari">
+                    Cash leaves {formatShortDate(selectedDate)} pouch · Deducts
+                    from {formatMonthYear(expensePrevYM)} profit
+                  </p>
+                )}
+              </div>
             </div>
             <div className="mt-3">
               <label

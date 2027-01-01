@@ -1619,3 +1619,196 @@ test("direct rates sync 1: product rows round-trip Direct tier rates without clo
   assert.equal(normalizedProduct?.directPacketRate, 72);
   assert.equal("directKgRate" in (normalizedProduct ?? {}), false);
 });
+
+test("Accrual sync 1: accrualMonth survives add, update, duplicate replay and pull; edit back clears it", () => {
+  const baseEntry: LedgerEntry = {
+    id: "rent-jan",
+    type: "expense",
+    party: "Rent",
+    amount: 35000,
+    mode: "cash",
+    accrualMonth: "2026-12",
+    createdAt: "2027-01-03T10:00:00.000Z",
+  };
+  const op = (
+    clientTs: number,
+    entry: LedgerEntry,
+    opId: string
+  ): SyncOperation => ({
+    kind: "upsert_entry",
+    opId,
+    clientTs,
+    date: "2027-01-03",
+    entry,
+  });
+
+  let store = applySyncOperationToStore(
+    createEmptyStore(),
+    op(1000, baseEntry, "a")
+  );
+  const entry = store.days["2027-01-03"].entries.find(
+    (e) => e.id === "rent-jan"
+  )!;
+  assert.equal(entry.accrualMonth, "2026-12");
+
+  // Duplicate replay keeps a single entry and the same accrual month.
+  store = applySyncOperationToStore(store, op(1000, baseEntry, "a"));
+  assert.equal(store.days["2027-01-03"].entries.length, 1);
+  assert.equal(
+    store.days["2027-01-03"].entries[0].accrualMonth,
+    "2026-12"
+  );
+
+  // Updating to another month replaces it.
+  store = applySyncOperationToStore(
+    store,
+    op(2000, { ...baseEntry, accrualMonth: "2026-11" }, "b")
+  );
+  assert.equal(
+    store.days["2027-01-03"].entries[0].accrualMonth,
+    "2026-11"
+  );
+
+  // Editing back to its own month (omitted) clears the field completely.
+  const cleared = { ...baseEntry };
+  delete cleared.accrualMonth;
+  store = applySyncOperationToStore(store, op(3000, cleared, "c"));
+  assert.equal("accrualMonth" in store.days["2027-01-03"].entries[0], false);
+
+  // An explicit same-month value is stripped on write as well.
+  store = applySyncOperationToStore(
+    store,
+    op(3500, { ...baseEntry, accrualMonth: "2027-01" }, "d")
+  );
+  assert.equal("accrualMonth" in store.days["2027-01-03"].entries[0], false);
+
+  // storeToSyncRows forwards a valid accrual month and omits it when absent.
+  const withAccrual = applySyncOperationToStore(
+    createEmptyStore(),
+    op(4000, baseEntry, "e")
+  );
+  const rows = storeToSyncRows(withAccrual);
+  const row = rows.ledgerEntries.find((r) => r.id === "rent-jan")!;
+  assert.equal(row.accrualMonth, "2026-12");
+
+  const legacyEntry: LedgerEntry = {
+    id: "legacy-expense",
+    type: "expense",
+    party: "Dal",
+    amount: 500,
+    mode: "cash",
+    createdAt: "2027-01-03T10:00:00.000Z",
+  };
+  const legacyRows = storeToSyncRows(
+    applySyncOperationToStore(
+      createEmptyStore(),
+      op(4100, legacyEntry, "f")
+    )
+  );
+  const legacyRow = legacyRows.ledgerEntries.find(
+    (r) => r.id === "legacy-expense"
+  )!;
+  assert.equal("accrualMonth" in legacyRow, false);
+  assert.equal("accrualMonth" in legacyEntry, false);
+
+  // Full pull round-trip preserves accrualMonth.
+  const pulled = mergeSyncPullIntoStore(
+    null,
+    {
+      backend: "local",
+      mode: "full",
+      cursor: "2027-01-03T10:00:00.000Z",
+      changes: {
+        ledgerEntries: rows.ledgerEntries,
+        dayReconciliations: rows.dayReconciliations,
+        products: rows.products,
+        udhariOrders: rows.udhariOrders,
+        udhariPayments: rows.udhariPayments,
+        settings: rows.settings,
+      },
+    },
+    []
+  );
+  assert.equal(
+    pulled.days["2027-01-03"].entries.find((e) => e.id === "rent-jan")!
+      .accrualMonth,
+    "2026-12"
+  );
+
+  // A newer remote row omitting accrualMonth (edited back to same month)
+  // clears the local value instead of resurrecting it.
+  const deltaCleared = mergeSyncPullIntoStore(
+    pulled,
+    {
+      backend: "local",
+      mode: "delta",
+      cursor: "2027-01-03T11:00:00.000Z",
+      changes: {
+        ledgerEntries: [
+          {
+            ...row,
+            accrualMonth: undefined,
+            clientUpdatedAt: 5000,
+            updatedAt: "2027-01-03T11:00:00.000Z",
+          },
+        ],
+        dayReconciliations: [],
+        products: [],
+        udhariOrders: [],
+        udhariPayments: [],
+        settings: null,
+      },
+    },
+    []
+  );
+  assert.equal(
+    "accrualMonth" in
+      deltaCleared.days["2027-01-03"].entries.find(
+        (e) => e.id === "rent-jan"
+      )!,
+    false
+  );
+});
+
+test("Accrual sync 2: Supabase row mapping carries accrual_month safely for legacy, cross-month, same-month and income rows", () => {
+  const baseRow = {
+    id: "e1",
+    date: "2027-01-03",
+    type: "expense" as const,
+    party: "Labour",
+    note: null,
+    amount: "35000.00",
+    mode: "cash" as const,
+    udhari_payment_id: null,
+    created_at: "2027-01-03T10:00:00.000Z",
+    updated_at: "2027-01-03T10:00:00.000Z",
+    client_updated_at: 1000,
+    deleted_at: null,
+  };
+  const crossMonth = dbToEntryRow({
+    ...baseRow,
+    accrual_month: "2026-12",
+  });
+  assert.equal(crossMonth.accrualMonth, "2026-12");
+
+  const legacy = dbToEntryRow(baseRow);
+  assert.equal("accrualMonth" in legacy, false);
+
+  const nullAccrual = dbToEntryRow({ ...baseRow, accrual_month: null });
+  assert.equal("accrualMonth" in nullAccrual, false);
+
+  const sameMonth = dbToEntryRow({ ...baseRow, accrual_month: "2027-01" });
+  assert.equal("accrualMonth" in sameMonth, false);
+
+  const invalid = dbToEntryRow({ ...baseRow, accrual_month: "2026-13" });
+  assert.equal("accrualMonth" in invalid, false);
+
+  const incomeRow = dbToEntryRow({
+    ...baseRow,
+    id: "e2",
+    type: "income",
+    party: "Anand Sweets",
+    accrual_month: "2026-12",
+  });
+  assert.equal("accrualMonth" in incomeRow, false);
+});

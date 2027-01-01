@@ -17,6 +17,7 @@ create table if not exists public.ledger_entries (
   change_given_mode text,
   change_reimburse_mode text,
   personal_upi boolean,
+  accrual_month text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   client_updated_at bigint not null default 0,
@@ -227,6 +228,9 @@ alter table public.ledger_entries
 
 alter table public.ledger_entries
   add column if not exists personal_upi boolean;
+
+alter table public.ledger_entries
+  add column if not exists accrual_month text;
 
 alter table public.day_reconciliations
   add column if not exists pouch_handed_over jsonb not null default '{}'::jsonb;
