@@ -17,17 +17,20 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { toast } from "sonner";
+import { BranchPills } from "@/components/BranchPills";
 import { ChangeGivenCard } from "@/components/ChangeGivenCard";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { MobileCashbookEntrySheet } from "@/components/MobileCashbookEntrySheet";
 import {
   computeDraftLineAmount,
   findLastSaleItemsForParty,
+  findLastUdhariDaySaleItems,
   findProductForItem,
   parseNumericInput,
   partyMonogram,
   roundDraftQuantity,
 } from "@/components/mobile-cashbook-helpers";
+import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
 import { ByProfilePill, useProfileControls } from "@/components/Profiles";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -63,7 +66,16 @@ import {
   sumSaleLineItems,
 } from "@/lib/party-rates";
 import { partitionDailyProducts } from "@/lib/product-order";
-import { formatOrderQtyLabel, normalizeCustomerKey } from "@/lib/udhari";
+import {
+  canonicalizeBranchCustomerName,
+  composeOrderNoteWithBranch,
+  formatOrderQtyLabel,
+  getLoggedBranchTotalsForDate,
+  normalizeCustomerKey,
+  pickNextUnloggedBranch,
+  resolveCustomerBranches,
+  resolveUdhariBillingCycle,
+} from "@/lib/udhari";
 import {
   type ChangeReimburseMode,
   type CustomerChannel,
@@ -75,6 +87,7 @@ import {
   type ProductItem,
   type ProductUnit,
   type SaleLineItem,
+  type UdhariBillingCycle,
   type UdhariOrder,
 } from "@/types/ledger";
 
@@ -262,6 +275,75 @@ export function PaymentModeToggle({
   );
 }
 
+/** Income payment modes: Cash, UPI, or native Udhari (credit order). */
+export type IncomeMode = PaymentMode | "udhari";
+
+/**
+ * Compact `Cash | UPI | Udhari` segmented control for the income composer,
+ * matching `PaymentModeToggle`'s visual spec.
+ */
+export function IncomeModeToggle({
+  mode,
+  onChange,
+  ariaLabel = "Income payment mode",
+  className,
+  itemClassName,
+}: {
+  mode: IncomeMode;
+  onChange: (next: IncomeMode) => void;
+  ariaLabel?: string;
+  className?: string;
+  /** Extra classes for each segment — the composer passes touch-sized mobile rules. */
+  itemClassName?: string;
+}) {
+  return (
+    <ToggleGroup
+      value={[mode]}
+      onValueChange={(vals) => {
+        const next = vals[vals.length - 1];
+        if (next === "cash" || next === "upi" || next === "udhari") {
+          onChange(next);
+        }
+      }}
+      spacing={0}
+      className={cn(
+        "shrink-0 rounded-lg bg-muted p-0.5 dark:bg-background",
+        className
+      )}
+      aria-label={ariaLabel}
+    >
+      <ToggleGroupItem
+        value="cash"
+        className={cn(SEGMENT_ITEM_CLASS, itemClassName)}
+      >
+        Cash
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="upi"
+        className={cn(SEGMENT_ITEM_CLASS, itemClassName)}
+      >
+        UPI
+      </ToggleGroupItem>
+      <ToggleGroupItem
+        value="udhari"
+        className={cn(SEGMENT_ITEM_CLASS, itemClassName)}
+      >
+        Udhari
+      </ToggleGroupItem>
+    </ToggleGroup>
+  );
+}
+
+function isMonthlyUdhariCustomer(
+  name: string,
+  cycles?: Record<string, UdhariBillingCycle> | null
+): boolean {
+  const key = normalizeCustomerKey(name);
+  if (!key) return false;
+  if (key === "yojak bhide" || key === "yojak bhidhe") return true;
+  return resolveUdhariBillingCycle(name, cycles) === "monthly";
+}
+
 /**
  * The one `UPI` marker in a mixed ledger. Cash rows stay clean, so this badge
  * is meaningful: it says the row moved no notes in or out of the pouch.
@@ -391,6 +473,8 @@ interface SaleItemsStripProps {
   partyRates?: PartyRateMap;
   allDays?: Record<string, DayRecord>;
   allUdhariOrders?: UdhariOrder[];
+  /** Branch selected in native Udhari mode — makes "Repeat last" branch-aware. */
+  udhariBranch?: string | null;
   initialItems?: SaleLineItem[];
   onItemsChange: (items: SaleLineItem[]) => void;
   onOpenShopRates?: (party?: string) => void;
@@ -413,6 +497,7 @@ function SaleItemsStrip({
   partyRates,
   allDays,
   allUdhariOrders,
+  udhariBranch,
   initialItems,
   onItemsChange,
   onOpenShopRates,
@@ -433,6 +518,7 @@ function SaleItemsStrip({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
+  const { partyChannels, udhariPartyKeys } = usePartyChannelControls();
   const [draft, setDraft] = React.useState<Record<string, ComposeItemDraft>>(
     initialSeed.draft
   );
@@ -444,10 +530,17 @@ function SaleItemsStrip({
   );
   const [moreOpen, setMoreOpen] = React.useState(false);
 
-  const lastOrderItems = React.useMemo(
-    () => findLastSaleItemsForParty(party, allDays, allUdhariOrders),
-    [party, allDays, allUdhariOrders]
-  );
+  const lastOrderItems = React.useMemo(() => {
+    if (udhariBranch) {
+      const branchItems = findLastUdhariDaySaleItems(
+        party,
+        udhariBranch,
+        allUdhariOrders
+      );
+      if (branchItems.length > 0) return branchItems;
+    }
+    return findLastSaleItemsForParty(party, allDays, allUdhariOrders);
+  }, [party, allDays, allUdhariOrders, udhariBranch]);
 
   const { daily, extras } = React.useMemo(
     () => partitionDailyProducts(products),
@@ -464,12 +557,14 @@ function SaleItemsStrip({
 
   const resolvedRates = React.useMemo(() => {
     const map: Record<string, { rate: string; source: string }> = {};
+    const channel = resolvePartyChannel(party, partyChannels, udhariPartyKeys);
     for (const product of orderedProducts) {
       const unit = draft[product.id]?.unit ?? product.defaultUnit;
       const resolved = resolvePartyProductRate({
         party,
         product,
         unit,
+        channel,
         partyRates,
         days: allDays,
         udhariOrders: allUdhariOrders,
@@ -483,7 +578,16 @@ function SaleItemsStrip({
       };
     }
     return map;
-  }, [orderedProducts, draft, party, partyRates, allDays, allUdhariOrders]);
+  }, [
+    orderedProducts,
+    draft,
+    party,
+    partyRates,
+    allDays,
+    allUdhariOrders,
+    partyChannels,
+    udhariPartyKeys,
+  ]);
 
   const activeItems = React.useMemo(() => {
     const items: SaleLineItem[] = [];
@@ -1183,6 +1287,11 @@ interface ComposerProps {
   partyRates?: PartyRateMap;
   allDays?: Record<string, DayRecord>;
   allUdhariOrders?: UdhariOrder[];
+  /** The Cashbook date currently open — dates native Udhari orders. */
+  selectedDate: string;
+  udhariBillingCycles?: Record<string, UdhariBillingCycle>;
+  /** Native Udhari logging from the Income composer. */
+  onAddUdhariOrders?: (payloads: UdhariOrderPayload[]) => void;
   onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: {
     type: EntryType;
@@ -1220,6 +1329,9 @@ function QuickAddComposer({
   partyRates,
   allDays,
   allUdhariOrders,
+  selectedDate,
+  udhariBillingCycles,
+  onAddUdhariOrders,
   onOpenShopRates,
   onAddEntry,
   onOpenUdhariDrawer,
@@ -1232,10 +1344,15 @@ function QuickAddComposer({
   const [showNote, setShowNote] = React.useState(false);
   const [amountRaw, setAmountRaw] = React.useState("");
   // `null` = follow the party default (Cash for shops / counter). A manual
-  // tap on Cash|UPI overrides only this entry; picking another party resets it.
-  const [modeOverride, setModeOverride] = React.useState<PaymentMode | null>(
+  // tap on Cash|UPI|Udhari overrides only this entry; picking another party resets it.
+  const [modeOverride, setModeOverride] = React.useState<IncomeMode | null>(
     null
   );
+  const [selectedBranch, setSelectedBranch] = React.useState<string | null>(
+    null
+  );
+  // Bumped after an Udhari save so the product strip remounts with zeroed qty.
+  const [itemsResetKey, setItemsResetKey] = React.useState(0);
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [amountError, setAmountError] = React.useState(false);
@@ -1333,7 +1450,46 @@ function QuickAddComposer({
     React.useState<CustomerChannel | null>(null);
 
   const amountInputRef = React.useRef<HTMLInputElement>(null);
-  const activeMode = fixedMode ?? modeOverride ?? "cash";
+  const canUseUdhari = Boolean(
+    isIncome && fixedMode !== "upi" && onAddUdhariOrders
+  );
+  const activeMode: IncomeMode = fixedMode ?? modeOverride ?? "cash";
+  const activeIsUdhari = canUseUdhari && activeMode === "udhari";
+  // Narrowed payment mode for the legacy Cash/UPI controls & `onAddEntry`.
+  const paymentMode: PaymentMode = activeMode === "udhari" ? "cash" : activeMode;
+  const customerBranches = React.useMemo(
+    () => (isIncome ? resolveCustomerBranches(party) : []),
+    [isIncome, party]
+  );
+  const loggedBranchTotals = React.useMemo(
+    () =>
+      isIncome && canUseUdhari
+        ? getLoggedBranchTotalsForDate(
+            allUdhariOrders ?? [],
+            party,
+            selectedDate
+          )
+        : {},
+    [isIncome, canUseUdhari, allUdhariOrders, party, selectedDate]
+  );
+
+  // Branch in effect for this draft: the explicit pick when it still belongs
+  // to this party, else the next unlogged branch (wrapping when all logged).
+  const activeBranch =
+    activeIsUdhari && customerBranches.length > 0
+      ? selectedBranch && customerBranches.includes(selectedBranch)
+        ? selectedBranch
+        : pickNextUnloggedBranch(customerBranches, loggedBranchTotals)
+      : null;
+
+  // Udhari lines bill at qty × rate — the compound bar mirrors the live item
+  // sum, never a manual round-off override.
+  const displayedAmountRaw = activeIsUdhari
+    ? composerItemsTotal > 0
+      ? String(composerItemsTotal)
+      : ""
+    : amountRaw;
+
   const composerAmountForPreview =
     (amountParsed ?? 0) > 0 ? (amountParsed ?? 0) : composerItemsTotal;
   const composerBillAmount =
@@ -1387,12 +1543,96 @@ function QuickAddComposer({
     // party re-derives Shop/Direct + Cash instead of carrying the old override.
     setChannelOverride(null);
     setModeOverride(null);
+    setSelectedBranch(null);
+    const isMonthly =
+      canUseUdhari && isMonthlyUdhariCustomer(value, udhariBillingCycles);
+    if (isMonthly) {
+      setModeOverride("udhari");
+      setChannelOverride("wholesale");
+      const branches = resolveCustomerBranches(value);
+      if (branches.length > 0) {
+        setSelectedBranch(
+          pickNextUnloggedBranch(
+            branches,
+            getLoggedBranchTotalsForDate(
+              allUdhariOrders ?? [],
+              value,
+              selectedDate
+            )
+          )
+        );
+      }
+    }
     setActiveIndex(0);
     setDropdownOpen(false);
     if (showItemsControl) {
       if (!itemsOpen) setItemsOpen(true);
-    } else {
+    } else if (!isMonthly) {
       amountInputRef.current?.focus();
+    }
+  };
+
+  const handlePartyValueChange = (next: string) => {
+    if (next.trim().toLowerCase() !== party.trim().toLowerCase()) {
+      // Free-typed edits are party changes too: a tap must never follow a
+      // different name into `partyChannels`.
+      setChannelOverride(null);
+      if (canUseUdhari && isMonthlyUdhariCustomer(next, udhariBillingCycles)) {
+        setModeOverride("udhari");
+        setChannelOverride("wholesale");
+        const branches = resolveCustomerBranches(next);
+        if (branches.length > 0) {
+          setSelectedBranch(
+            pickNextUnloggedBranch(
+              branches,
+              getLoggedBranchTotalsForDate(
+                allUdhariOrders ?? [],
+                next,
+                selectedDate
+              )
+            )
+          );
+        } else {
+          setSelectedBranch(null);
+        }
+        if (showItemsControl && !itemsOpen) setItemsOpen(true);
+      } else {
+        setModeOverride(null);
+        setSelectedBranch(null);
+      }
+    }
+    setParty(next);
+    setActiveIndex(0);
+    setDropdownOpen(true);
+  };
+
+  const handleModeChange = (next: IncomeMode) => {
+    if (next === "udhari") {
+      if (!canUseUdhari) return;
+      setModeOverride("udhari");
+      setChannelOverride("wholesale");
+      setChangeOpen(false);
+      setCustomerGaveRaw("");
+      setChangeGivenMode("cash");
+      setChangeReimburseMode("pouch");
+      setAutoSumPaused(false);
+      if (composerItemsTotal > 0) setAmountRaw(String(composerItemsTotal));
+      if (showItemsControl && !itemsOpen) setItemsOpen(true);
+      if (customerBranches.length > 0) {
+        setSelectedBranch((prev) =>
+          prev && customerBranches.includes(prev)
+            ? prev
+            : pickNextUnloggedBranch(customerBranches, loggedBranchTotals)
+        );
+      }
+      return;
+    }
+    setModeOverride(next);
+    if (activeIsUdhari) {
+      setChannelOverride(null);
+      setSelectedBranch(null);
+      setAutoSumPaused(false);
+      setAmountRaw(composerItemsTotal > 0 ? String(composerItemsTotal) : "");
     }
   };
 
@@ -1425,6 +1665,78 @@ function QuickAddComposer({
           : "Add the label for this expense.",
       });
       partyInputRef.current?.focus();
+      return;
+    }
+    // Native Udhari mode: writes credit orders only and never touches the
+    // Cashbook / Cash Box (`onAddEntry` is not called).
+    if (activeIsUdhari && onAddUdhariOrders) {
+      if (!showItemsControl || currentItems.length === 0) {
+        toast.error("Add at least one product", {
+          description: "Choose the products delivered to this Udhari branch.",
+        });
+        if (showItemsControl) setItemsOpen(true);
+        return;
+      }
+      if (currentItemsTotal < 0.01) {
+        toast.error("Enter an item rate", {
+          description: "Add quantity and rate for at least one product.",
+        });
+        setItemsOpen(true);
+        return;
+      }
+      const branches = customerBranches;
+      const branch = activeBranch;
+      const composedNote = composeOrderNoteWithBranch(branch, note);
+      const customer = canonicalizeBranchCustomerName(trimmedParty);
+      // Only priced lines become credit orders (matches mobile's activeItems).
+      const billableItems = currentItems.filter(
+        (item) => item.unitRate > 0 && item.amount > 0
+      );
+      const payloads: UdhariOrderPayload[] = billableItems.map((item) => ({
+        date: selectedDate,
+        customer,
+        ...(item.productId ? { productId: item.productId } : {}),
+        productName: item.productName,
+        quantity: item.quantity,
+        unit: item.unit,
+        ...(item.unit === "pkt"
+          ? { piecesPerPacket: item.piecesPerPacket ?? 2 }
+          : {}),
+        unitRate: item.unitRate,
+        amount: item.amount,
+        ...(composedNote ? { note: composedNote } : {}),
+        channel: "wholesale" as const,
+      }));
+      onAddUdhariOrders(payloads);
+      if (branches.length > 0) {
+        const addedTotal =
+          Math.round(
+            payloads.reduce((sum, payload) => sum + payload.amount, 0) * 100
+          ) / 100;
+        const nextTotals: Record<string, number> = { ...loggedBranchTotals };
+        if (branch) {
+          nextTotals[branch] =
+            Math.round(((nextTotals[branch] ?? 0) + addedTotal) * 100) / 100;
+        }
+        setSelectedBranch(
+          pickNextUnloggedBranch(branches, nextTotals, branch)
+        );
+      }
+      // Reset quantities for the next branch and stay on the same customer.
+      setParty(customer);
+      setNote("");
+      setAmountRaw("");
+      setAmountError(false);
+      setAutoSumPaused(false);
+      setComposerItems([]);
+      setItemsResetKey((prev) => prev + 1);
+      setItemsOpen(true);
+      setHandledByOverride(undefined);
+      setChangeOpen(false);
+      setCustomerGaveRaw("");
+      setChangeGivenMode("cash");
+      setChangeReimburseMode("pouch");
+      setPersonalUpiExpense(false);
       return;
     }
     // Product items are mandatory on fresh income entries so the ledger always
@@ -1462,7 +1774,7 @@ function QuickAddComposer({
       party: trimmedParty,
       note: note.trim() || undefined,
       amount: rounded,
-      mode: activeMode,
+      mode: paymentMode,
       ...(isIncome ? { channel: effectiveChannel } : {}),
       handledBy: effectiveHandledBy,
       ...(changeOut !== undefined
@@ -1483,6 +1795,7 @@ function QuickAddComposer({
     setShowNote(false);
     setAmountRaw("");
     setModeOverride(null);
+    setSelectedBranch(null);
     setAmountError(false);
     setChannelOverride(null);
     setHandledByOverride(undefined);
@@ -1501,6 +1814,8 @@ function QuickAddComposer({
   const hasUdhariTrigger = Boolean(
     isIncome && fixedMode !== "upi" && onOpenUdhariDrawer
   );
+  // The legacy jump button only remains when native Udhari mode is unavailable.
+  const canJumpToUdhari = hasUdhariTrigger && !canUseUdhari;
 
   const isSmUp = useIsSmUp();
   const canShowLongPlaceholder = useCanShowLongPlaceholder();
@@ -1604,7 +1919,7 @@ function QuickAddComposer({
         <span>{showNote ? "Hide note" : "+ Note"}</span>
       </button>
 
-      {hasUdhariTrigger && onOpenUdhariDrawer && (
+      {canJumpToUdhari && onOpenUdhariDrawer && (
         <button
           type="button"
           onClick={() => onOpenUdhariDrawer(party.trim() || undefined)}
@@ -1620,11 +1935,13 @@ function QuickAddComposer({
   const itemsStrip =
     showItemsControl && itemsOpen ? (
       <SaleItemsStrip
+        key={itemsResetKey}
         party={party}
         products={products}
         partyRates={partyRates}
         allDays={allDays}
         allUdhariOrders={allUdhariOrders}
+        udhariBranch={activeBranch}
         onItemsChange={handleComposerItemsChange}
         onOpenShopRates={onOpenShopRates}
         onEnter={(items) => commit(items)}
@@ -1642,27 +1959,70 @@ function QuickAddComposer({
       />
     ) : null;
 
-  const quickPickChips = quickPickOptions.map((chip) => {
-    const active = party.trim().toLowerCase() === chip.toLowerCase();
-    return (
-      <button
-        key={chip}
-        type="button"
-        onClick={() => selectSuggestion(chip)}
-        className={cn(
-          // Quiet by default: a quick pick is a shortcut, not a state. Only the
-          // active chip speaks in the primary tint, so the chips never compete
-          // with the `Cash | UPI` / `Shop | Direct` toggles beside them.
-          "inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
-          active
-            ? "border-transparent bg-primary-soft font-medium text-primary"
-            : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
-        )}
-      >
-        {chip}
-      </button>
-    );
-  });
+  const quickPickChips = [
+    ...quickPickOptions.map((chip) => {
+      const active = party.trim().toLowerCase() === chip.toLowerCase();
+      return (
+        <button
+          key={chip}
+          type="button"
+          onClick={() => selectSuggestion(chip)}
+          className={cn(
+            // Quiet by default: a quick pick is a shortcut, not a state. Only the
+            // active chip speaks in the primary tint, so the chips never compete
+            // with the `Cash | UPI` / `Shop | Direct` toggles beside them.
+            "inline-flex h-10 shrink-0 items-center justify-center rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
+            active
+              ? "border-transparent bg-primary-soft font-medium text-primary"
+              : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+          )}
+        >
+          {chip}
+        </button>
+      );
+    }),
+    ...(isIncome &&
+    canUseUdhari &&
+    !quickPickOptions.some(
+      (chip) => normalizeCustomerKey(chip) === "yojak bhide"
+    )
+      ? [
+          <button
+            key="yojak-bhide"
+            type="button"
+            onClick={() => selectSuggestion("Yojak Bhide")}
+            className={cn(
+              "inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
+              party.trim().toLowerCase() === "yojak bhide" ||
+                party.trim().toLowerCase() === "yojak bhidhe"
+                ? "border-udhari/40 bg-udhari-soft font-medium text-udhari"
+                : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className="size-1.5 shrink-0 rounded-full bg-udhari"
+            />
+            <span>Yojak Bhide</span>
+            <span className="text-[10px] font-semibold text-udhari/90">
+              Udhari
+            </span>
+          </button>,
+        ]
+      : []),
+    ...(isIncome && canJumpToUdhari
+      ? [
+          <button
+            key="yojak-bhide-udhari"
+            type="button"
+            onClick={() => onOpenUdhariDrawer?.("Yojak Bhide")}
+            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-udhari/30 bg-udhari-soft px-3 text-[13px] font-medium whitespace-nowrap text-udhari transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]"
+          >
+            Yojak Bhide · Udhari
+          </button>,
+        ]
+      : []),
+  ];
 
   if (!isSmUp) {
     return (
@@ -1690,19 +2050,7 @@ function QuickAddComposer({
                         setItemsOpen(true);
                       }
                     }}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      if (
-                        next.trim().toLowerCase() !==
-                        party.trim().toLowerCase()
-                      ) {
-                        setChannelOverride(null);
-                        setModeOverride(null);
-                      }
-                      setParty(next);
-                      setActiveIndex(0);
-                      setDropdownOpen(true);
-                    }}
+                    onChange={(e) => handlePartyValueChange(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Escape") {
                         e.preventDefault();
@@ -1793,6 +2141,7 @@ function QuickAddComposer({
                         setParty("");
                         setChannelOverride(null);
                         setModeOverride(null);
+                        setSelectedBranch(null);
                         setItemsOpen(false);
                         setComposerItems([]);
                         setAutoSumPaused(false);
@@ -1831,7 +2180,8 @@ function QuickAddComposer({
                     inputMode="decimal"
                     min="0"
                     step="any"
-                    value={amountRaw}
+                    value={displayedAmountRaw}
+                    disabled={activeIsUdhari}
                     aria-invalid={amountError || undefined}
                     onChange={(e) => handleAmountInputChange(e.target.value)}
                     onKeyDown={(e) => {
@@ -1840,27 +2190,34 @@ function QuickAddComposer({
                         commit();
                       }
                     }}
-                    placeholder={fixedMode ? "Amount" : "0"}
+                    placeholder={
+                      activeIsUdhari ? "Auto" : fixedMode ? "Amount" : "0"
+                    }
                     aria-label={isIncome ? "Income amount" : "Expense amount"}
                     style={{
-                      width: `${amountRaw.length || (fixedMode ? 6 : 1)}ch`,
+                      width: `${displayedAmountRaw.length || (fixedMode ? 6 : 1)}ch`,
                     }}
-                    className="num-tabular h-full min-w-0 bg-transparent text-right text-base font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+                    className="num-tabular h-full min-w-0 bg-transparent text-right text-base font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground disabled:cursor-default disabled:opacity-70"
                   />
                 </label>
 
                 <button
                   type="button"
                   onClick={() => commit()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-r-[7px] bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-90"
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-r-[7px] px-3.5 text-sm font-semibold transition-colors active:opacity-90",
+                    activeIsUdhari
+                      ? "bg-udhari text-white hover:bg-udhari/90 dark:text-neutral-950"
+                      : "bg-primary text-primary-foreground hover:bg-primary-hover"
+                  )}
                 >
                   <Plus className="size-4" strokeWidth={1.9} />
-                  <span>Add</span>
+                  <span>{activeIsUdhari ? "Add Udhari" : "Add"}</span>
                 </button>
               </div>
             </div>
 
-            {quickPickOptions.length > 0 &&
+            {(quickPickOptions.length > 0 || canUseUdhari) &&
               fixedMode !== "upi" &&
               !party.trim() && (
                 <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_90%,transparent)]">
@@ -1870,15 +2227,23 @@ function QuickAddComposer({
 
             {(!fixedMode || isIncome) && (
               <div className="flex items-center gap-2">
-                {!fixedMode && (
-                  <PaymentModeToggle
-                    mode={activeMode}
-                    onChange={setModeOverride}
-                    className="min-w-0 flex-1 rounded-xl p-1"
-                    itemClassName="h-10 min-w-0 flex-1 rounded-[9px] px-3 text-[13px] font-medium"
-                  />
-                )}
-                {isIncome && (
+                {!fixedMode &&
+                  (canUseUdhari ? (
+                    <IncomeModeToggle
+                      mode={activeMode}
+                      onChange={handleModeChange}
+                      className="min-w-0 flex-1 rounded-xl p-1"
+                      itemClassName="h-10 min-w-0 flex-1 rounded-[9px] px-3 text-[13px] font-medium"
+                    />
+                  ) : (
+                    <PaymentModeToggle
+                      mode={paymentMode}
+                      onChange={setModeOverride}
+                      className="min-w-0 flex-1 rounded-xl p-1"
+                      itemClassName="h-10 min-w-0 flex-1 rounded-[9px] px-3 text-[13px] font-medium"
+                    />
+                  ))}
+                {isIncome && !activeIsUdhari && (
                   <ChannelToggle
                     channel={effectiveChannel}
                     onChange={setChannelOverride}
@@ -1890,7 +2255,22 @@ function QuickAddComposer({
               </div>
             )}
 
+            {activeIsUdhari && customerBranches.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+                  Branch
+                </span>
+                <BranchPills
+                  branches={customerBranches}
+                  selectedBranch={activeBranch}
+                  loggedTotals={loggedBranchTotals}
+                  onSelect={setSelectedBranch}
+                />
+              </div>
+            )}
+
             {isIncome &&
+              !activeIsUdhari &&
               channelOverride &&
               channelOverride !== resolvedChannel && (
                 <p className="text-xs text-muted-foreground">
@@ -1965,19 +2345,21 @@ function QuickAddComposer({
             <div
               className={cn(
                 "grid gap-2",
-                hasUdhariTrigger
+                canJumpToUdhari
                   ? "grid-cols-2 min-[380px]:grid-cols-3"
                   : "grid-cols-2"
               )}
             >
-              <ByProfilePill
-                valueId={effectiveHandledBy}
-                onChange={setHandledByOverride}
-                allowUnassigned
-                touch
-                mode={activeMode}
-                entryType={type}
-              />
+              {!activeIsUdhari && (
+                <ByProfilePill
+                  valueId={effectiveHandledBy}
+                  onChange={setHandledByOverride}
+                  allowUnassigned
+                  touch
+                  mode={paymentMode}
+                  entryType={type}
+                />
+              )}
               <button
                 type="button"
                 aria-pressed={showNote}
@@ -1994,7 +2376,7 @@ function QuickAddComposer({
                   {showNote ? "Hide note" : "Add note"}
                 </span>
               </button>
-              {hasUdhariTrigger && onOpenUdhariDrawer && (
+              {canJumpToUdhari && onOpenUdhariDrawer && (
                 <button
                   type="button"
                   onClick={() =>
@@ -2012,7 +2394,7 @@ function QuickAddComposer({
               canComposerPersonalUpiExpense) && (
               <SettlementAdjustmentFields
                 entryType={type}
-                mode={activeMode}
+                mode={paymentMode}
                 handledBy={effectiveHandledBy}
                 amount={composerAmountForPreview}
                 changeOpen={changeOpen}
@@ -2049,7 +2431,7 @@ function QuickAddComposer({
               />
             )}
 
-            {pendingMatch && (
+            {pendingMatch && !activeIsUdhari && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-udhari/30 bg-udhari-soft px-3 py-2.5 text-[13px]">
                 <span className="num-tabular font-medium text-udhari">
                   {pendingMatch.customer} has{" "}
@@ -2111,20 +2493,7 @@ function QuickAddComposer({
                   setItemsOpen(true);
                 }
               }}
-              onChange={(e) => {
-                const next = e.target.value;
-                // Free-typed edits are party changes too: a tap must never
-                // follow a different name into `partyChannels`.
-                if (
-                  next.trim().toLowerCase() !== party.trim().toLowerCase()
-                ) {
-                  setChannelOverride(null);
-                  setModeOverride(null);
-                }
-                setParty(next);
-                setActiveIndex(0);
-                setDropdownOpen(true);
-              }}
+              onChange={(e) => handlePartyValueChange(e.target.value)}
               onKeyDown={(e) => {
                 // Escape dismisses the listbox in place: it must not submit,
                 // clear the typed name or move focus, so the 120ms blur timer
@@ -2229,7 +2598,9 @@ function QuickAddComposer({
                 "text-xs font-medium",
                 // Empty amount reads as placeholder: ₹ keeps the same muted
                 // tone as the placeholder beside it.
-                amountRaw ? "text-muted-foreground/80" : "text-muted-foreground"
+                displayedAmountRaw
+                  ? "text-muted-foreground/80"
+                  : "text-muted-foreground"
               )}
             >
               ₹
@@ -2240,7 +2611,8 @@ function QuickAddComposer({
               inputMode="decimal"
               min="0"
               step="any"
-              value={amountRaw}
+              value={displayedAmountRaw}
+              disabled={activeIsUdhari}
               aria-invalid={amountError || undefined}
               onChange={(e) => handleAmountInputChange(e.target.value)}
               onKeyDown={(e) => {
@@ -2249,10 +2621,12 @@ function QuickAddComposer({
                   commit();
                 }
               }}
-              placeholder={fixedMode ? "Amount" : "0"}
+              placeholder={activeIsUdhari ? "Auto" : fixedMode ? "Amount" : "0"}
               aria-label={isIncome ? "Income amount" : "Expense amount"}
-              style={{ width: `${amountRaw.length || (fixedMode ? 6 : 1)}ch` }}
-              className="num-tabular h-full min-w-0 bg-transparent text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+              style={{
+                width: `${displayedAmountRaw.length || (fixedMode ? 6 : 1)}ch`,
+              }}
+              className="num-tabular h-full min-w-0 bg-transparent text-right text-sm font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground disabled:cursor-default disabled:opacity-70"
             />
           </label>
 
@@ -2260,10 +2634,15 @@ function QuickAddComposer({
           <button
             type="button"
             onClick={() => commit()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-r-[7px] bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-hover active:opacity-95 sm:px-3.5 lg:px-2.5 xl:px-3.5"
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 rounded-r-[7px] px-3 text-xs font-medium transition-colors active:opacity-95 sm:px-3.5 lg:px-2.5 xl:px-3.5",
+              activeIsUdhari
+                ? "bg-udhari text-white hover:bg-udhari/90 dark:text-neutral-950"
+                : "bg-primary text-primary-foreground hover:bg-primary-hover"
+            )}
           >
             <Plus className="size-3.5" strokeWidth={1.75} />
-            <span>Add</span>
+            <span>{activeIsUdhari ? "Add Udhari" : "Add"}</span>
           </button>
         </div>
 
@@ -2291,16 +2670,22 @@ function QuickAddComposer({
             mobile composer is untouched. */}
         <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 lg:@max-[420px]:min-h-[56.5px] lg:@max-[420px]:items-start">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-            {!fixedMode && (
-              <PaymentModeToggle
-                mode={activeMode}
-                onChange={setModeOverride}
-              />
-            )}
-            {!fixedMode && isIncome && (
+            {!fixedMode &&
+              (canUseUdhari ? (
+                <IncomeModeToggle
+                  mode={activeMode}
+                  onChange={handleModeChange}
+                />
+              ) : (
+                <PaymentModeToggle
+                  mode={paymentMode}
+                  onChange={setModeOverride}
+                />
+              ))}
+            {!fixedMode && isIncome && !activeIsUdhari && (
               <span aria-hidden="true" className="h-4 w-px bg-border" />
             )}
-            {isIncome && (
+            {isIncome && !activeIsUdhari && (
               <>
                 <ChannelToggle
                   channel={effectiveChannel}
@@ -2314,23 +2699,40 @@ function QuickAddComposer({
                 )}
               </>
             )}
-            <ByProfilePill
-              valueId={effectiveHandledBy}
-              onChange={setHandledByOverride}
-              allowUnassigned
-              compact
-              mode={activeMode}
-              entryType={type}
-            />
+            {!activeIsUdhari && (
+              <ByProfilePill
+                valueId={effectiveHandledBy}
+                onChange={setHandledByOverride}
+                allowUnassigned
+                compact
+                mode={paymentMode}
+                entryType={type}
+              />
+            )}
           </div>
           {noteAndUdhariPills}
         </div>
+
+        {activeIsUdhari && customerBranches.length > 0 && (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              Branch
+            </span>
+            <BranchPills
+              compact
+              branches={customerBranches}
+              selectedBranch={activeBranch}
+              loggedTotals={loggedBranchTotals}
+              onSelect={setSelectedBranch}
+            />
+          </div>
+        )}
 
         {isIncome && activeMode === "cash" && changeOpen && (
           <SettlementAdjustmentFields
             showToggle={false}
             entryType={type}
-            mode={activeMode}
+            mode={paymentMode}
             handledBy={effectiveHandledBy}
             amount={composerAmountForPreview}
             changeOpen={changeOpen}
@@ -2358,11 +2760,12 @@ function QuickAddComposer({
             `sm` up sliced the third chip mid-pill at 1024 with nothing telling
             the owner the rail scrolls; the 640–1023 single column and `xl` both
             fit their chips and keep a clean edge. */}
-        {quickPickOptions.length > 0 && fixedMode !== "upi" && (
-          <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:max-lg:[mask-image:none] xl:[mask-image:none]">
-            {quickPickChips}
-          </div>
-        )}
+        {(quickPickOptions.length > 0 || canUseUdhari) &&
+          fixedMode !== "upi" && (
+            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:max-lg:[mask-image:none] xl:[mask-image:none]">
+              {quickPickChips}
+            </div>
+          )}
 
         {showNote && (
           <Input
@@ -2380,7 +2783,7 @@ function QuickAddComposer({
           />
         )}
 
-        {pendingMatch && (
+        {pendingMatch && !activeIsUdhari && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-udhari/30 bg-udhari-soft px-3 py-1.5 text-xs">
             <span className="num-tabular font-medium text-udhari">
               {pendingMatch.customer} has {formatINR(pendingMatch.balance)} pending Udhari
@@ -2456,6 +2859,11 @@ interface LedgerWorkspaceProps {
   partyRates?: PartyRateMap;
   allDays?: Record<string, DayRecord>;
   allUdhariOrders?: UdhariOrder[];
+  /** The Cashbook date currently open — dates native Udhari orders. */
+  selectedDate: string;
+  udhariBillingCycles?: Record<string, UdhariBillingCycle>;
+  /** Native Udhari logging from Add Income (never touches the Cash Box). */
+  onAddUdhariOrders?: (payloads: UdhariOrderPayload[]) => void;
   onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: {
     type: EntryType;
@@ -2535,6 +2943,9 @@ export function LedgerWorkspace({
   partyRates,
   allDays,
   allUdhariOrders,
+  selectedDate,
+  udhariBillingCycles,
+  onAddUdhariOrders,
   onOpenShopRates,
   onAddEntry,
   onUpdateEntry,
@@ -3521,6 +3932,9 @@ export function LedgerWorkspace({
           partyRates={partyRates}
           allDays={allDays}
           allUdhariOrders={allUdhariOrders}
+          selectedDate={selectedDate}
+          udhariBillingCycles={udhariBillingCycles}
+          onAddUdhariOrders={isIncome ? onAddUdhariOrders : undefined}
           onOpenShopRates={onOpenShopRates}
           onAddEntry={onAddEntry}
           onOpenUdhariDrawer={isIncome ? onOpenUdhariDrawer : undefined}
@@ -5099,6 +5513,11 @@ export function LedgerWorkspace({
                 partyRates={partyRates}
                 allDays={allDays}
                 allUdhariOrders={allUdhariOrders}
+                selectedDate={selectedDate}
+                udhariBillingCycles={udhariBillingCycles}
+                onAddUdhariOrders={
+                  tableAddType === "income" ? onAddUdhariOrders : undefined
+                }
                 onOpenShopRates={onOpenShopRates}
                 onAddEntry={onAddEntry}
                 onOpenUdhariDrawer={
@@ -5383,7 +5802,10 @@ export function LedgerWorkspace({
           allUdhariOrders={allUdhariOrders}
           partyChannels={partyChannels}
           udhariPartyKeys={udhariPartyKeys}
+          udhariBillingCycles={udhariBillingCycles}
           pendingUdhariByCustomer={pendingUdhariByCustomer}
+          selectedDate={selectedDate}
+          onAddUdhariOrders={onAddUdhariOrders}
           onOpenShopRates={onOpenShopRates}
           onAddEntry={onAddEntry}
           onOpenUdhariDrawer={onOpenUdhariDrawer}

@@ -13,7 +13,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { normalizePartyKey } from "@/lib/party-channels";
+import {
+  collectUdhariPartyKeys,
+  normalizePartyKey,
+  resolvePartyChannel,
+} from "@/lib/party-channels";
 import {
   normalizePartyRates,
   normalizeProductKey,
@@ -22,6 +26,7 @@ import {
 } from "@/lib/party-rates";
 import { orderProductsDailyFirst } from "@/lib/product-order";
 import type {
+  CustomerChannel,
   DayRecord,
   PartyRateMap,
   ProductItem,
@@ -47,6 +52,8 @@ interface ShopRatesSheetProps {
   knownIncomeParties: string[];
   knownUdhariCustomers: string[];
   partyRates?: PartyRateMap;
+  partyChannels?: Record<string, CustomerChannel>;
+  udhariPartyKeys?: Set<string>;
   allDays?: Record<string, DayRecord>;
   allUdhariOrders?: UdhariOrder[];
   /** Atomic save of the complete next `partyRates` map. */
@@ -61,6 +68,14 @@ interface ShopRatesSheetProps {
 
 function getRateKey(productId: string, unit: ProductUnit): string {
   return `${productId}|${unit}`;
+}
+
+function getCatalogRateKey(
+  productId: string,
+  unit: ProductUnit,
+  tier: "shop" | "direct"
+): string {
+  return `${productId}|${unit}|${tier}`;
 }
 
 function unitShortLabel(unit: ProductUnit): string {
@@ -141,6 +156,29 @@ function defaultRateField(
   return "defaultKgRate";
 }
 
+function directRateField(
+  unit: ProductUnit
+): "directPacketRate" | "directPieceRate" | "directKgRate" {
+  if (unit === "pkt") return "directPacketRate";
+  if (unit === "pc") return "directPieceRate";
+  return "directKgRate";
+}
+
+function getProductDirectRate(
+  product: ProductItem,
+  unit: ProductUnit
+): number | undefined {
+  const value =
+    unit === "pkt"
+      ? product.directPacketRate
+      : unit === "pc"
+        ? product.directPieceRate
+        : product.directKgRate;
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
 function buildPartyOptions(
   initialParty: string | undefined,
   knownIncomeParties: string[],
@@ -182,6 +220,8 @@ export function ShopRatesSheet({
   knownIncomeParties,
   knownUdhariCustomers,
   partyRates,
+  partyChannels,
+  udhariPartyKeys,
   allDays,
   allUdhariOrders,
   onSavePartyRates,
@@ -234,6 +274,24 @@ export function ShopRatesSheet({
   );
 
   const isCatalogMode = selected === CATALOG_DEFAULTS_KEY;
+
+  const selectedChannel = React.useMemo<CustomerChannel>(() => {
+    if (isCatalogMode) return "wholesale";
+    const keys =
+      udhariPartyKeys ??
+      collectUdhariPartyKeys({
+        udhariOrders: allUdhariOrders,
+        knownUdhariCustomers,
+      });
+    return resolvePartyChannel(selected, partyChannels, keys);
+  }, [
+    isCatalogMode,
+    selected,
+    partyChannels,
+    udhariPartyKeys,
+    allUdhariOrders,
+    knownUdhariCustomers,
+  ]);
 
   const savedRateCount = React.useMemo(
     () =>
@@ -354,27 +412,53 @@ export function ShopRatesSheet({
         const patch: Partial<ProductItem> = {};
         let touched = false;
         for (const unit of ALL_UNITS) {
-          const key = getRateKey(product.id, unit);
-          if (!(key in catalogDrafts)) continue;
-          const raw = catalogDrafts[key].replace(/,/g, "").trim();
-          const field = defaultRateField(unit);
-          const currentValue = getProductDefaultRate(product, unit);
-          if (raw === "") {
-            if (currentValue !== undefined) {
-              patch[field] = undefined;
-              touched = true;
+          // Wholesale (Shop) default
+          const shopKey = getCatalogRateKey(product.id, unit, "shop");
+          if (shopKey in catalogDrafts) {
+            const raw = catalogDrafts[shopKey].replace(/,/g, "").trim();
+            const field = defaultRateField(unit);
+            const currentValue = getProductDefaultRate(product, unit);
+            if (raw === "") {
+              if (currentValue !== undefined) {
+                patch[field] = undefined;
+                touched = true;
+              }
+            } else {
+              const parsed = Number(raw);
+              if (!Number.isFinite(parsed) || parsed <= 0) {
+                toast.error(`Enter a valid Shop rate for ${product.name}`);
+                return;
+              }
+              const rounded = Math.round(parsed * 100) / 100;
+              if (currentValue !== rounded) {
+                patch[field] = rounded;
+                touched = true;
+              }
             }
-            continue;
           }
-          const parsed = Number(raw);
-          if (!Number.isFinite(parsed) || parsed <= 0) {
-            toast.error(`Enter a valid rate for ${product.name}`);
-            return;
-          }
-          const rounded = Math.round(parsed * 100) / 100;
-          if (currentValue !== rounded) {
-            patch[field] = rounded;
-            touched = true;
+          // Direct default
+          const directKey = getCatalogRateKey(product.id, unit, "direct");
+          if (directKey in catalogDrafts) {
+            const raw = catalogDrafts[directKey].replace(/,/g, "").trim();
+            const field = directRateField(unit);
+            const currentValue = getProductDirectRate(product, unit);
+            if (raw === "") {
+              if (currentValue !== undefined) {
+                patch[field] = undefined;
+                touched = true;
+              }
+            } else {
+              const parsed = Number(raw);
+              if (!Number.isFinite(parsed) || parsed <= 0) {
+                toast.error(`Enter a valid Direct rate for ${product.name}`);
+                return;
+              }
+              const rounded = Math.round(parsed * 100) / 100;
+              if (currentValue !== rounded) {
+                patch[field] = rounded;
+                touched = true;
+              }
+            }
           }
         }
         if (touched) updates.push({ id: product.id, patch });
@@ -458,8 +542,8 @@ export function ShopRatesSheet({
             Shop Rates
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
-            Saved per-shop rates and catalog defaults — pre-filled in Cashbook
-            &amp; Udhari.
+            Saved per-shop rates and Shop / Direct catalog defaults — pre-filled
+            in Cashbook &amp; Udhari.
           </SheetDescription>
         </SheetHeader>
 
@@ -541,10 +625,12 @@ export function ShopRatesSheet({
             </div>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               {isCatalogMode
-                ? "Default rates pre-filled for every shop."
+                ? "Shop rates pre-fill for wholesale shops; Direct rates pre-fill for Counter / direct buyers (leave blank to fall back to Shop)."
                 : selected === "Counter"
-                  ? "Counter (direct walk-in) rates."
-                  : `Saved rates for ${selected} override last used rates & catalog defaults.`}
+                  ? "Counter uses the Direct catalog defaults unless a saved rate is set."
+                  : selectedChannel === "direct"
+                    ? `Saved rates for ${selected} override last used rates & Direct / Shop catalog defaults.`
+                    : `Saved rates for ${selected} override last used rates & Shop catalog defaults.`}
             </p>
           </div>
 
@@ -554,12 +640,19 @@ export function ShopRatesSheet({
               const unit =
                 unitByProduct[product.id] ?? product.defaultUnit;
               const key = getRateKey(product.id, unit);
+              const shopDraftKey = getCatalogRateKey(product.id, unit, "shop");
+              const directDraftKey = getCatalogRateKey(
+                product.id,
+                unit,
+                "direct"
+              );
               const resolved = isCatalogMode
                 ? { rate: getProductDefaultRate(product, unit), source: "default" as const }
                 : resolvePartyProductRate({
                     party: selected,
                     product,
                     unit,
+                    channel: selectedChannel,
                     partyRates,
                     days: allDays,
                     udhariOrders: allUdhariOrders,
@@ -568,21 +661,36 @@ export function ShopRatesSheet({
                 ? undefined
                 : findSavedPartyRate(partyRates, selected, product, unit);
               const defaultVal = getProductDefaultRate(product, unit);
-              const draftValue = isCatalogMode
-                ? catalogDrafts[key]
+              const directVal = getProductDirectRate(product, unit);
+              const profileDraftValue = isCatalogMode
+                ? undefined
                 : rateDrafts[key];
+              const shopDraftValue = isCatalogMode
+                ? catalogDrafts[shopDraftKey]
+                : undefined;
+              const directDraftValue = isCatalogMode
+                ? catalogDrafts[directDraftKey]
+                : undefined;
               const displayValue =
-                draftValue !== undefined
-                  ? draftValue
-                  : isCatalogMode
-                    ? defaultVal !== undefined
-                      ? String(defaultVal)
-                      : ""
-                    : resolved.rate !== undefined && resolved.rate > 0
-                      ? String(resolved.rate)
-                      : "";
+                profileDraftValue !== undefined
+                  ? profileDraftValue
+                  : resolved.rate !== undefined && resolved.rate > 0
+                    ? String(resolved.rate)
+                    : "";
+              const shopDisplayValue =
+                shopDraftValue !== undefined
+                  ? shopDraftValue
+                  : defaultVal !== undefined
+                    ? String(defaultVal)
+                    : "";
+              const directDisplayValue =
+                directDraftValue !== undefined
+                  ? directDraftValue
+                  : directVal !== undefined
+                    ? String(directVal)
+                    : "";
               const sourceHint = isCatalogMode
-                ? defaultVal !== undefined
+                ? defaultVal !== undefined || directVal !== undefined
                   ? "Default"
                   : ""
                 : sourceHintLabel(resolved.source);
@@ -665,41 +773,106 @@ export function ShopRatesSheet({
                       })}
                     </div>
 
-                    <div className="relative ml-auto flex items-center sm:ml-0">
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-2 text-[11px] text-muted-foreground"
-                      >
-                        ₹
-                      </span>
-                      <Input
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="any"
-                        value={displayValue}
-                        onChange={(e) => {
-                          const value = e.target.value;
-                          if (isCatalogMode) {
-                            setCatalogDrafts((prev) => ({
-                              ...prev,
-                              [key]: value,
-                            }));
-                          } else {
+                    {isCatalogMode ? (
+                      <div className="ml-auto flex items-end gap-2 sm:ml-0">
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[9px] leading-none font-medium tracking-[0.04em] text-muted-foreground uppercase">
+                            Shop
+                          </span>
+                          <span className="relative flex items-center">
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute left-2 text-[11px] text-muted-foreground"
+                            >
+                              ₹
+                            </span>
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="any"
+                              value={shopDisplayValue}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setCatalogDrafts((prev) => ({
+                                  ...prev,
+                                  [shopDraftKey]: value,
+                                }));
+                              }}
+                              placeholder="—"
+                              aria-label={`${product.name} Shop rate per ${unit}`}
+                              className={cn(
+                                "num-tabular h-11 w-[76px] bg-card pr-2 pl-6 text-right text-base sm:h-8 sm:w-[84px] sm:text-sm",
+                                spinnerlessNumberClass
+                              )}
+                            />
+                          </span>
+                        </label>
+                        <label className="flex flex-col gap-0.5">
+                          <span className="text-[9px] leading-none font-medium tracking-[0.04em] text-muted-foreground uppercase">
+                            Direct
+                          </span>
+                          <span className="relative flex items-center">
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute left-2 text-[11px] text-muted-foreground"
+                            >
+                              ₹
+                            </span>
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="any"
+                              value={directDisplayValue}
+                              onChange={(e) => {
+                                const value = e.target.value;
+                                setCatalogDrafts((prev) => ({
+                                  ...prev,
+                                  [directDraftKey]: value,
+                                }));
+                              }}
+                              placeholder="—"
+                              title="Optional — falls back to Shop rate"
+                              aria-label={`${product.name} Direct rate per ${unit}`}
+                              className={cn(
+                                "num-tabular h-11 w-[76px] bg-card pr-2 pl-6 text-right text-base sm:h-8 sm:w-[84px] sm:text-sm",
+                                spinnerlessNumberClass
+                              )}
+                            />
+                          </span>
+                        </label>
+                      </div>
+                    ) : (
+                      <div className="relative ml-auto flex items-center sm:ml-0">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-2 text-[11px] text-muted-foreground"
+                        >
+                          ₹
+                        </span>
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="any"
+                          value={displayValue}
+                          onChange={(e) => {
+                            const value = e.target.value;
                             setRateDrafts((prev) => ({
                               ...prev,
                               [key]: value,
                             }));
-                          }
-                        }}
-                        placeholder="—"
-                        aria-label={`${product.name} rate per ${unit}${isCatalogMode ? " catalog default" : ` for ${selected}`}`}
-                        className={cn(
-                          "num-tabular h-11 w-20 bg-card pr-2 pl-6 text-right text-base sm:h-8 sm:w-24 sm:text-sm",
-                          spinnerlessNumberClass
-                        )}
-                      />
-                    </div>
+                          }}
+                          placeholder="—"
+                          aria-label={`${product.name} rate per ${unit} for ${selected}`}
+                          className={cn(
+                            "num-tabular h-11 w-20 bg-card pr-2 pl-6 text-right text-base sm:h-8 sm:w-24 sm:text-sm",
+                            spinnerlessNumberClass
+                          )}
+                        />
+                      </div>
+                    )}
 
                     <div
                       className={cn(
@@ -817,7 +990,7 @@ export function ShopRatesSheet({
                   >
                     <label className="flex flex-col gap-1">
                       <span className="text-[11px] font-medium text-muted-foreground">
-                        Default Rate (₹){" "}
+                        Shop Default Rate (₹){" "}
                         <span className="font-normal">(optional)</span>
                       </span>
                       <div className="relative">

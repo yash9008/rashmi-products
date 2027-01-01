@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -56,11 +57,21 @@ import {
   computeUdhariCustomerSummaries,
   computeUdhariTotals,
   createManualDateCutoff,
+  extractOrderBranch,
   formatOrderQtyLabel,
+  formatUdhariMonthLabel,
   getLatestTimelineCutoff,
   groupUdhariTimeline,
+  groupUdhariTimelineByMonth,
+  listCustomerBillingMonths,
   normalizeCustomerKey,
+  pickDefaultCustomerBillingMonth,
   resolveBillCutoffBoundary,
+  resolveCustomerBranches,
+  resolveUdhariBillingCycle,
+  type UdhariBillScope,
+  type UdhariGroupedTimelineEntry,
+  type UdhariMonthGroup,
   type UdhariOrderGroup,
   type UdhariTimelineOrderItem,
 } from "@/lib/udhari";
@@ -71,12 +82,13 @@ import {
   type PaymentMode,
   type ProductItem,
   type UdhariBillCutoff,
+  type UdhariBillingCycle,
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
 
 type CustomerFilter = "pending" | "all" | "paid";
-type BillScope = "since-cutoff" | "cycle" | "all";
+type BillScope = UdhariBillScope;
 
 interface UdhariViewProps {
   store: LedgerStore;
@@ -112,6 +124,13 @@ interface UdhariViewProps {
     customer: string,
     cutoff: UdhariBillCutoff | null
   ) => void;
+  /** Per-customer billing cycle keyed by `normalizeCustomerKey(name)`. */
+  udhariBillingCycles?: Record<string, UdhariBillingCycle>;
+  /** Persists one customer's billing cycle (`regular` ↔ `monthly`). */
+  onSetUdhariBillingCycle?: (
+    customer: string,
+    cycle: UdhariBillingCycle
+  ) => void;
   /** Reports the Products sheet so global shortcuts stay out of its way. */
   onModalOpenChange?: (open: boolean) => void;
 }
@@ -123,6 +142,28 @@ function getCustomerInitials(name: string): string {
   // keep the familiar two-initial mark.
   if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
   return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+}
+
+function MonthlyBillingBadge() {
+  return (
+    <Badge
+      variant="outline"
+      className="h-4.5 shrink-0 border-primary/30 bg-primary-soft/70 px-1.5 text-[10px] leading-none font-medium text-primary"
+    >
+      Monthly
+    </Badge>
+  );
+}
+
+function BranchPill({ branch }: { branch: string }) {
+  return (
+    <Badge
+      variant="outline"
+      className="h-4.5 shrink-0 border-border bg-muted/60 px-1.5 text-[10px] leading-none font-medium text-muted-foreground"
+    >
+      {branch}
+    </Badge>
+  );
 }
 
 /**
@@ -306,6 +347,8 @@ export function UdhariView({
   onSetPartyChannel,
   udhariBillCutoffs,
   onUpdateUdhariBillCutoff,
+  udhariBillingCycles,
+  onSetUdhariBillingCycle,
   onModalOpenChange,
 }: UdhariViewProps) {
   const summaries = React.useMemo(
@@ -423,6 +466,16 @@ export function UdhariView({
     key: string;
     scope: BillScope;
   } | null>(null);
+  const [billMonthOverride, setBillMonthOverride] = React.useState<{
+    key: string;
+    monthKey: string;
+  } | null>(null);
+
+  // Collapsible month-section expand/collapse overrides for the active Khata.
+  const [monthExpandOverrides, setMonthExpandOverrides] = React.useState<{
+    key: string;
+    overrides: Record<string, boolean>;
+  } | null>(null);
 
   // New custom product state (inside Products sheet)
   const [newProdName, setNewProdName] = React.useState("");
@@ -448,6 +501,30 @@ export function UdhariView({
       );
     });
   }, [summaries, filter, search]);
+
+  // Pinned Quick Monthly Dispatch chips: every customer explicitly marked
+  // monthly, plus Yojak Bhide even before their first monthly order is logged.
+  const pinnedMonthlyCustomers = React.useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const add = (name: string) => {
+      const trimmed = name.trim();
+      const key = normalizeCustomerKey(trimmed);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push(trimmed);
+    };
+    add("Yojak Bhide");
+    for (const [rawKey, cycle] of Object.entries(
+      udhariBillingCycles ?? {}
+    )) {
+      if (cycle !== "monthly") continue;
+      const key = normalizeCustomerKey(rawKey);
+      const summary = summaries.find((s) => s.key === key);
+      add(summary?.customer ?? rawKey);
+    }
+    return list;
+  }, [udhariBillingCycles, summaries]);
 
   // Mobile customer rail: fade only the edges that actually hide content, so the
   // first chip stays fully legible at rest and a scrolled rail reads as scrollable
@@ -501,6 +578,45 @@ export function UdhariView({
       activeSummary ? groupUdhariTimeline(activeSummary.timeline) : [],
     [activeSummary]
   );
+
+  // Month buckets for monthly-billed customers and long multi-month Khatas.
+  const monthBuckets = React.useMemo(
+    () => groupUdhariTimelineByMonth(groupedTimeline),
+    [groupedTimeline]
+  );
+  const activeBillingCycle: UdhariBillingCycle = activeSummary
+    ? resolveUdhariBillingCycle(
+        activeSummary.customer,
+        udhariBillingCycles
+      )
+    : "regular";
+  const isMonthlyCustomer = activeBillingCycle === "monthly";
+  const activeCustomerBranches = React.useMemo(
+    () =>
+      activeSummary ? resolveCustomerBranches(activeSummary.customer) : [],
+    [activeSummary]
+  );
+  const useMonthSections = Boolean(
+    activeSummary &&
+      (isMonthlyCustomer ||
+        (monthBuckets.length >= 2 && groupedTimeline.length > 8))
+  );
+  const activeMonthExpandOverrides =
+    activeSummary && monthExpandOverrides?.key === activeSummary.key
+      ? monthExpandOverrides.overrides
+      : {};
+  const isMonthExpanded = (bucket: UdhariMonthGroup, isLatest: boolean) => {
+    const override = activeMonthExpandOverrides[bucket.monthKey];
+    if (override !== undefined) return override;
+    return isLatest || bucket.totalRemaining > 0;
+  };
+  const toggleMonthExpanded = (monthKey: string, next: boolean) => {
+    if (!activeSummary) return;
+    setMonthExpandOverrides({
+      key: activeSummary.key,
+      overrides: { ...activeMonthExpandOverrides, [monthKey]: next },
+    });
+  };
 
   // The detail screen is only valid while the selected customer still exists.
   // If they disappear (last order/payment deleted, rename, roster emptied),
@@ -595,23 +711,56 @@ export function UdhariView({
           },
     [activeSummary, activeCutoff]
   );
+  const billingMonths = React.useMemo(
+    () =>
+      activeSummary ? listCustomerBillingMonths(activeSummary) : [],
+    [activeSummary]
+  );
+  const defaultBillingMonth = React.useMemo(
+    () =>
+      activeSummary ? pickDefaultCustomerBillingMonth(activeSummary) : null,
+    [activeSummary]
+  );
+  const activeMonthKey = React.useMemo(() => {
+    const override =
+      activeSummary &&
+      billMonthOverride?.key === activeSummary.key &&
+      billingMonths.includes(billMonthOverride.monthKey)
+        ? billMonthOverride.monthKey
+        : null;
+    return override ?? defaultBillingMonth;
+  }, [
+    activeSummary,
+    billMonthOverride,
+    billingMonths,
+    defaultBillingMonth,
+  ]);
   const showCycleScope = Boolean(
     activeSummary &&
       (activeSummary.currentCycleStartIndex > 0 || cutoffBoundary.isActive)
   );
+  const showMonthScope = billingMonths.length > 0;
   const defaultBillScope: BillScope = !activeSummary
     ? "all"
-    : cutoffBoundary.isActive
-      ? "since-cutoff"
-      : activeSummary.currentCycleStartIndex > 0
-        ? "cycle"
-        : "all";
+    : isMonthlyCustomer && showMonthScope
+      ? "month"
+      : cutoffBoundary.isActive
+        ? "since-cutoff"
+        : activeSummary.currentCycleStartIndex > 0
+          ? "cycle"
+          : "all";
   const billScope: BillScope = (() => {
     const override =
       activeSummary && billScopeOverride?.key === activeSummary.key
         ? billScopeOverride.scope
         : null;
     const requested = override ?? defaultBillScope;
+    if (requested === "month") {
+      if (showMonthScope && activeMonthKey) return "month";
+      return activeSummary && activeSummary.currentCycleStartIndex > 0
+        ? "cycle"
+        : "all";
+    }
     if (requested === "since-cutoff" && !cutoffBoundary.isActive) {
       return activeSummary && activeSummary.currentCycleStartIndex > 0
         ? "cycle"
@@ -776,6 +925,10 @@ export function UdhariView({
   ) => {
     const o = item.order;
     const isSettled = item.remaining <= 0;
+    const { branch, restNote } = extractOrderBranch(
+      o.note,
+      activeCustomerBranches
+    );
     return (
       <TableRow
         key={o.id}
@@ -799,13 +952,16 @@ export function UdhariView({
               opts.indented && "ml-1.5 border-l border-border/60 pl-3"
             )}
           >
-            <span
-              className={cn(
-                "truncate font-medium",
-                isSettled ? "text-body-ink" : "text-foreground"
-              )}
-            >
-              {o.productName}
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span
+                className={cn(
+                  "truncate font-medium",
+                  isSettled ? "text-body-ink" : "text-foreground"
+                )}
+              >
+                {o.productName}
+              </span>
+              {branch && <BranchPill branch={branch} />}
             </span>
             <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
               <OrderQtyLabel order={o} />
@@ -820,8 +976,8 @@ export function UdhariView({
                     + {formatINR(o.deliveryCharge)} delivery
                   </span>
                 )}
-              {o.note && (
-                <span className="min-w-0">· {o.note}</span>
+              {restNote && (
+                <span className="min-w-0">· {restNote}</span>
               )}
               {isSettled && (
                 <Badge
@@ -908,8 +1064,13 @@ export function UdhariView({
 
   const whatsappText = React.useMemo(() => {
     if (!activeSummary) return "";
-    return buildCustomerWhatsAppBill(activeSummary, billScope, activeCutoff);
-  }, [activeSummary, billScope, activeCutoff]);
+    return buildCustomerWhatsAppBill(
+      activeSummary,
+      billScope,
+      activeCutoff,
+      billScope === "month" ? (activeMonthKey ?? undefined) : undefined
+    );
+  }, [activeSummary, billScope, activeCutoff, activeMonthKey]);
 
   const handleChangeBillCutoffDate = (value: string) => {
     if (!activeSummary) return;
@@ -934,8 +1095,25 @@ export function UdhariView({
    */
   const markBillSentIfNeeded = (successTitle?: string): boolean => {
     if (!activeSummary || !onUpdateUdhariBillCutoff) return false;
-    const latestCutoff = getLatestTimelineCutoff(activeSummary);
-    if (!latestCutoff || activeSummary.balance === 0) return false;
+    let latestCutoff: UdhariBillCutoff | null = null;
+    if (billScope === "month") {
+      if (!activeMonthKey) return false;
+      const prefix = `${activeMonthKey}-`;
+      const inMonth = activeSummary.timeline.filter((item) =>
+        (item.kind === "order" ? item.order.date : item.payment.date).startsWith(
+          prefix
+        )
+      );
+      const last = inMonth[inMonth.length - 1];
+      if (!last) return false;
+      latestCutoff =
+        last.kind === "order"
+          ? { date: last.order.date, createdAt: last.order.createdAt }
+          : { date: last.payment.date, createdAt: last.payment.createdAt };
+    } else {
+      latestCutoff = getLatestTimelineCutoff(activeSummary);
+      if (!latestCutoff || activeSummary.balance === 0) return false;
+    }
     const isStrictlyNewer =
       !activeCutoff ||
       latestCutoff.date > activeCutoff.date ||
@@ -1040,6 +1218,72 @@ export function UdhariView({
     setNewProdKgRate("");
     setNewProdUnitType("pkt-pc");
   };
+
+  const renderMonthHeaderButton = (
+    bucket: UdhariMonthGroup,
+    expanded: boolean,
+    onToggle: () => void
+  ) => (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={expanded}
+      className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1 text-left transition-colors hover:bg-surface-warm active:bg-muted focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:outline-none sm:min-h-8"
+    >
+      <ChevronDown
+        className={cn(
+          "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+          !expanded && "-rotate-90"
+        )}
+        strokeWidth={1.8}
+        aria-hidden="true"
+      />
+      <span className="text-[12px] font-semibold text-foreground">
+        {formatUdhariMonthLabel(bucket.monthKey)}
+      </span>
+      <span className="num-tabular min-w-0 truncate text-[11px] text-muted-foreground">
+        {bucket.orderDaysCount}{" "}
+        {bucket.orderDaysCount === 1 ? "day" : "days"} ·{" "}
+        {formatINR(bucket.totalBilled)} billed
+      </span>
+      <span className="ml-auto flex shrink-0 items-center gap-1.5">
+        {bucket.isFullySettled ? (
+          <Badge
+            variant="secondary"
+            className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+          >
+            Paid
+          </Badge>
+        ) : bucket.totalRemaining > 0 ? (
+          <span className="num-tabular text-[11px] font-semibold text-udhari">
+            {formatINR(bucket.totalRemaining)} due
+          </span>
+        ) : null}
+      </span>
+    </button>
+  );
+
+  const renderMobileMonthHeader = (
+    bucket: UdhariMonthGroup,
+    expanded: boolean,
+    onToggle: () => void
+  ) => (
+    <div className="rounded-xl border border-border/70 bg-surface-warm/80 px-2.5 py-1.5">
+      {renderMonthHeaderButton(bucket, expanded, onToggle)}
+    </div>
+  );
+
+  const renderDesktopMonthHeader = (
+    bucket: UdhariMonthGroup,
+    expanded: boolean,
+    onToggle: () => void
+  ) => (
+    <TableRow className="border-b border-border/70 bg-surface-warm/70 hover:bg-surface-warm/70">
+      <TableCell colSpan={6} className="px-3 py-1.5">
+        {renderMonthHeaderButton(bucket, expanded, onToggle)}
+      </TableCell>
+    </TableRow>
+  );
 
   return (
     <div
@@ -1310,6 +1554,31 @@ export function UdhariView({
         </div>
       </section>
 
+      {/* Pinned Quick Monthly Dispatch — 2-tap entry for monthly customers */}
+      {pinnedMonthlyCustomers.length > 0 && (
+        <div
+          aria-label="Quick Monthly Dispatch"
+          className={cn(
+            "flex flex-wrap items-center gap-1.5 border-y border-border/60 bg-surface-warm/60 px-4 py-2 sm:px-6",
+            mobileDetailVisible && "max-sm:hidden"
+          )}
+        >
+          <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+            Quick Monthly Dispatch
+          </span>
+          {pinnedMonthlyCustomers.map((name) => (
+            <button
+              key={normalizeCustomerKey(name)}
+              type="button"
+              onClick={() => onOpenAddOrder(name)}
+              className="inline-flex min-h-10 items-center rounded-full border border-primary/30 bg-primary-soft/70 px-3 text-[11px] font-medium text-primary transition-[scale,background-color] duration-150 ease-[var(--ease-out)] hover:bg-primary-soft active:scale-[0.97] motion-reduce:transition-none sm:min-h-7 sm:px-2.5"
+            >
+              {name} · Monthly +
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Phone Screen 1 (< sm): calm vertical master list of customers. */}
       {!mobileDetailVisible && summaries.length > 0 && (
         <div className="mx-4 mb-6 flex flex-col gap-3 sm:hidden">
@@ -1345,6 +1614,11 @@ export function UdhariView({
                       udhariPartyKeys
                     )
                   ];
+                const isMonthly =
+                  resolveUdhariBillingCycle(
+                    cust.customer,
+                    udhariBillingCycles
+                  ) === "monthly";
                 return (
                   <li key={cust.key}>
                     <div className="relative rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(22,22,20,0.025)] transition-colors hover:border-border active:bg-surface-warm dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
@@ -1377,6 +1651,7 @@ export function UdhariView({
                             <span>{formatShortDate(cust.lastActivityDate)}</span>
                             <span aria-hidden="true">·</span>
                             <span>{channelLabel}</span>
+                            {isMonthly && <MonthlyBillingBadge />}
                           </p>
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -1497,6 +1772,11 @@ export function UdhariView({
               >
                 {filteredSummaries.map((cust) => {
                   const isSelected = activeSummary?.key === cust.key;
+                  const isMonthly =
+                    resolveUdhariBillingCycle(
+                      cust.customer,
+                      udhariBillingCycles
+                    ) === "monthly";
                   return (
                     <li key={cust.key} className="snap-start">
                       <div
@@ -1551,7 +1831,8 @@ export function UdhariView({
                                 {formatShortDate(cust.lastActivityDate)}
                               </span>
                             </span>
-                            <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
+                            <span className="pointer-events-auto relative z-10 inline-flex shrink-0 items-center gap-1">
+                              {isMonthly && <MonthlyBillingBadge />}
                               {renderCustomerChannel(cust.customer)}
                             </span>
                           </div>
@@ -1640,6 +1921,11 @@ export function UdhariView({
                 <ul className="flex flex-col divide-y divide-border/70">
                   {filteredSummaries.map((cust) => {
                     const isSelected = activeSummary?.key === cust.key;
+                    const isMonthly =
+                      resolveUdhariBillingCycle(
+                        cust.customer,
+                        udhariBillingCycles
+                      ) === "monthly";
                     return (
                       <li key={cust.key} className="relative">
                         <div
@@ -1695,7 +1981,8 @@ export function UdhariView({
                                   {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                                   {formatShortDate(cust.lastActivityDate)}
                                 </span>
-                                <span className="pointer-events-auto relative z-10 inline-flex shrink-0">
+                                <span className="pointer-events-auto relative z-10 inline-flex shrink-0 items-center gap-1">
+                                  {isMonthly && <MonthlyBillingBadge />}
                                   {renderCustomerChannel(cust.customer)}
                                 </span>
                               </span>
@@ -1778,6 +2065,35 @@ export function UdhariView({
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                         <CustomerStatusBadge status={activeSummary.status} />
                         {renderCustomerChannel(activeSummary.customer)}
+                        {onSetUdhariBillingCycle && (
+                          <div
+                            role="group"
+                            aria-label="Billing cycle"
+                            className="inline-flex rounded-md bg-muted p-0.5 dark:bg-background"
+                          >
+                            {(["regular", "monthly"] as const).map((cycle) => (
+                              <button
+                                key={cycle}
+                                type="button"
+                                aria-pressed={activeBillingCycle === cycle}
+                                onClick={() =>
+                                  onSetUdhariBillingCycle(
+                                    activeSummary.customer,
+                                    cycle
+                                  )
+                                }
+                                className={cn(
+                                  "inline-flex h-6 items-center rounded-sm px-2 text-[10px] font-medium transition-colors",
+                                  activeBillingCycle === cycle
+                                    ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {cycle === "monthly" ? "Monthly" : "Regular"}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         <p className="num-tabular text-[11px] leading-4 text-muted-foreground">
                           {activeSummary.orderCount}{" "}
                           {activeSummary.orderCount === 1 ? "order" : "orders"}{" "}
@@ -1863,8 +2179,9 @@ export function UdhariView({
                             <span className="text-xs font-semibold text-foreground">
                               WhatsApp Bill
                             </span>
-                            {(cutoffBoundary.isActive ||
-                              activeSummary.currentCycleStartIndex > 0) && (
+                            {(showCycleScope ||
+                              showMonthScope ||
+                              isMonthlyCustomer) && (
                               <ToggleGroup
                                 value={[billScope]}
                                 onValueChange={(vals) => {
@@ -1872,7 +2189,8 @@ export function UdhariView({
                                   if (
                                     next === "since-cutoff" ||
                                     next === "cycle" ||
-                                    next === "all"
+                                    next === "all" ||
+                                    next === "month"
                                   ) {
                                     setBillScopeOverride({
                                       key: activeSummary.key,
@@ -1902,6 +2220,14 @@ export function UdhariView({
                                     Current Unpaid
                                   </ToggleGroupItem>
                                 )}
+                                {showMonthScope && (
+                                  <ToggleGroupItem
+                                    value="month"
+                                    className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                  >
+                                    Month
+                                  </ToggleGroupItem>
+                                )}
                                 <ToggleGroupItem
                                   value="all"
                                   className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
@@ -1911,6 +2237,40 @@ export function UdhariView({
                               </ToggleGroup>
                             )}
                           </div>
+
+                          {billScope === "month" &&
+                            showMonthScope &&
+                            activeMonthKey && (
+                              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
+                                <label
+                                  htmlFor="udhari-bill-month"
+                                  className="text-[11px] font-medium text-muted-foreground"
+                                >
+                                  Bill month
+                                </label>
+                                <select
+                                  id="udhari-bill-month"
+                                  aria-label="Bill month"
+                                  value={activeMonthKey}
+                                  onChange={(event) => {
+                                    const monthKey = event.target.value;
+                                    if (monthKey) {
+                                      setBillMonthOverride({
+                                        key: activeSummary.key,
+                                        monthKey,
+                                      });
+                                    }
+                                  }}
+                                  className="h-11 rounded-md border border-border bg-card px-2 text-base text-foreground outline-none transition-colors focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 sm:h-8 sm:text-xs"
+                                >
+                                  {billingMonths.map((monthKey) => (
+                                    <option key={monthKey} value={monthKey}>
+                                      {formatUdhariMonthLabel(monthKey)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
 
                           <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
                             <span className="text-[11px] font-medium text-muted-foreground">
@@ -2188,35 +2548,47 @@ export function UdhariView({
 
                 {/* Stacked statement cards (< lg — calm, airy, zero horizontal clipping) */}
                 <div className="flex flex-col gap-2.5 bg-surface-warm/30 p-3 sm:p-4 lg:hidden">
-                  {groupedTimeline.map((entry, idx) => {
+                  {(() => {
+                    const renderEntry = (
+                      entry: UdhariGroupedTimelineEntry,
+                      idx: number,
+                      list: UdhariGroupedTimelineEntry[]
+                    ) => {
                     const entryRunningBalance =
                       entry.kind === "order-group"
                         ? entry.runningBalance
                         : entry.item.runningBalance;
                     const showSettledDivider =
                       entryRunningBalance === 0 &&
-                      idx < groupedTimeline.length - 1;
+                      idx < list.length - 1;
 
                     if (entry.kind === "order-group") {
                       if (entry.items.length === 1) {
                         const item = entry.items[0];
                         const o = item.order;
                         const isSettled = item.remaining <= 0;
+                        const { branch, restNote } = extractOrderBranch(
+                          o.note,
+                          activeCustomerBranches
+                        );
                         return (
                           <React.Fragment key={o.id}>
                             <div className="rounded-2xl border border-border/80 bg-card px-3.5 py-3 shadow-[0_1px_2px_rgba(22,22,20,0.025)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                  <p
-                                    className={cn(
-                                      "truncate text-[13px] leading-5 font-medium",
-                                      isSettled
-                                        ? "text-body-ink"
-                                        : "text-foreground"
-                                    )}
-                                  >
-                                    {o.productName}
-                                  </p>
+                                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                    <p
+                                      className={cn(
+                                        "truncate text-[13px] leading-5 font-medium",
+                                        isSettled
+                                          ? "text-body-ink"
+                                          : "text-foreground"
+                                      )}
+                                    >
+                                      {o.productName}
+                                    </p>
+                                    {branch && <BranchPill branch={branch} />}
+                                  </div>
                                   <p className="num-tabular mt-0.5 text-[11px] leading-4 text-muted-foreground">
                                     {formatShortDate(o.date)} ·{" "}
                                     <OrderQtyLabel order={o} />
@@ -2237,9 +2609,9 @@ export function UdhariView({
                                       </>
                                     ) : null}
                                   </p>
-                                  {o.note && (
+                                  {restNote && (
                                     <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-                                      {o.note}
+                                      {restNote}
                                     </p>
                                   )}
                                 </div>
@@ -2346,6 +2718,10 @@ export function UdhariView({
                               {group.items.map((item) => {
                                 const o = item.order;
                                 const isItemSettled = item.remaining <= 0;
+                                const { branch, restNote } = extractOrderBranch(
+                                  o.note,
+                                  activeCustomerBranches
+                                );
                                 return (
                                   <div
                                     key={o.id}
@@ -2363,6 +2739,7 @@ export function UdhariView({
                                         >
                                           {o.productName}
                                         </p>
+                                        {branch && <BranchPill branch={branch} />}
                                         {isItemSettled && isDayPartial && (
                                           <Badge
                                             variant="secondary"
@@ -2393,9 +2770,9 @@ export function UdhariView({
                                           </>
                                         ) : null}
                                       </p>
-                                      {o.note && (
+                                      {restNote && (
                                         <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-                                          {o.note}
+                                          {restNote}
                                         </p>
                                       )}
                                     </div>
@@ -2546,7 +2923,38 @@ export function UdhariView({
                         )}
                       </React.Fragment>
                     );
-                  })}
+                    };
+                    return useMonthSections ? (
+                      monthBuckets.map((bucket, bIdx) => {
+                        const isLatest = bIdx === monthBuckets.length - 1;
+                        const expanded = isMonthExpanded(bucket, isLatest);
+                        return (
+                          <div
+                            key={`month-${bucket.monthKey}`}
+                            className="flex flex-col gap-2.5"
+                          >
+                            {renderMobileMonthHeader(
+                              bucket,
+                              expanded,
+                              () =>
+                                toggleMonthExpanded(
+                                  bucket.monthKey,
+                                  !expanded
+                                )
+                            )}
+                            {expanded &&
+                              bucket.entries.map((entry, idx) =>
+                                renderEntry(entry, idx, bucket.entries)
+                              )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      groupedTimeline.map((entry, idx) =>
+                        renderEntry(entry, idx, groupedTimeline)
+                      )
+                    );
+                  })()}
                 </div>
 
                 {/* Ledger table (>= lg) */}
@@ -2590,14 +2998,19 @@ export function UdhariView({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {groupedTimeline.map((entry, idx) => {
+                      {(() => {
+                        const renderEntry = (
+                          entry: UdhariGroupedTimelineEntry,
+                          idx: number,
+                          list: UdhariGroupedTimelineEntry[]
+                        ) => {
                         const entryRunningBalance =
                           entry.kind === "order-group"
                             ? entry.runningBalance
                             : entry.item.runningBalance;
                         const showSettledDivider =
                           entryRunningBalance === 0 &&
-                          idx < groupedTimeline.length - 1;
+                          idx < list.length - 1;
 
                         if (entry.kind === "order-group") {
                           if (entry.items.length === 1) {
@@ -2772,7 +3185,41 @@ export function UdhariView({
                             )}
                           </React.Fragment>
                         );
-                      })}
+                        };
+                        return useMonthSections ? (
+                          monthBuckets.map((bucket, bIdx) => {
+                            const isLatest =
+                              bIdx === monthBuckets.length - 1;
+                            const expanded = isMonthExpanded(
+                              bucket,
+                              isLatest
+                            );
+                            return (
+                              <React.Fragment
+                                key={`month-${bucket.monthKey}`}
+                              >
+                                {renderDesktopMonthHeader(
+                                  bucket,
+                                  expanded,
+                                  () =>
+                                    toggleMonthExpanded(
+                                      bucket.monthKey,
+                                      !expanded
+                                    )
+                                )}
+                                {expanded &&
+                                  bucket.entries.map((entry, idx) =>
+                                    renderEntry(entry, idx, bucket.entries)
+                                  )}
+                              </React.Fragment>
+                            );
+                          })
+                        ) : (
+                          groupedTimeline.map((entry, idx) =>
+                            renderEntry(entry, idx, groupedTimeline)
+                          )
+                        );
+                      })()}
                     </TableBody>
                   </Table>
                 </div>

@@ -46,6 +46,7 @@ export const WHOLESALE_DEFAULT_PARTY_NAMES = [
   "Tatke",
   "Carnival",
   "Hotel Samarth",
+  "Yojak Bhide",
 ] as const;
 
 export const WHOLESALE_DEFAULT_PARTY_KEYS: ReadonlySet<string> = new Set(

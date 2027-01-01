@@ -1,5 +1,6 @@
 import { normalizePartyKey } from "@/lib/party-channels";
 import {
+  type CustomerChannel,
   type DayRecord,
   type EntryType,
   type PartyRateMap,
@@ -260,6 +261,8 @@ export interface ResolvePartyProductRateArgs {
   party: string;
   product: ProductItem;
   unit: ProductUnit;
+  /** Party's resolved channel; omitted defaults to `"wholesale"` (Shop). */
+  channel?: CustomerChannel;
   partyRates?: PartyRateMap | null;
   days?: Record<string, DayRecord> | null;
   udhariOrders?: ReadonlyArray<UdhariOrder> | null;
@@ -268,6 +271,38 @@ export interface ResolvePartyProductRateArgs {
 export interface ResolvedPartyProductRate {
   rate: number | undefined;
   source: PartyRateSource;
+}
+
+function isPositiveRate(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/** Wholesale (`Shop`) catalog default for a unit. */
+function getShopDefaultRate(
+  product: ProductItem,
+  unit: ProductUnit
+): number | undefined {
+  const value =
+    unit === "pkt"
+      ? product.defaultPacketRate
+      : unit === "pc"
+        ? product.defaultPieceRate
+        : product.defaultKgRate;
+  return isPositiveRate(value) ? value : undefined;
+}
+
+/** Direct (Counter / retail) catalog default for a unit, if configured. */
+function getDirectDefaultRate(
+  product: ProductItem,
+  unit: ProductUnit
+): number | undefined {
+  const value =
+    unit === "pkt"
+      ? product.directPacketRate
+      : unit === "pc"
+        ? product.directPieceRate
+        : product.directKgRate;
+  return isPositiveRate(value) ? value : undefined;
 }
 
 function isNewerHistory(
@@ -283,16 +318,28 @@ function isNewerHistory(
  * Resolve the rate for `(party, product, unit)`.
  *
  * Precedence:
- * 1. saved `partyRates`
- * 2. most recent historical rate from Cashbook line items / Udhari orders
+ * 1. saved `partyRates` (always wins — VIP / per-shop overrides)
+ * 2. `Counter` on the `direct` channel with a configured `direct*Rate`:
+ *    return that direct default before reading stale Counter history, so the
+ *    generic counter buyer never slips back to an old wholesale price
+ * 3. most recent historical rate from Cashbook line items / Udhari orders
  *    (tie-break by `(date, createdAt)` descending)
- * 3. product catalog default
- * 4. `undefined` (`source: "none"`)
+ * 4. product catalog default — `direct*Rate` then `default*Rate` for `direct`
+ *    buyers; `default*Rate` for `wholesale` (or omitted channel)
+ * 5. `undefined` (`source: "none"`)
  */
 export function resolvePartyProductRate(
   args: ResolvePartyProductRateArgs
 ): ResolvedPartyProductRate {
-  const { party, product, unit, partyRates, days, udhariOrders } = args;
+  const {
+    party,
+    product,
+    unit,
+    channel = "wholesale",
+    partyRates,
+    days,
+    udhariOrders,
+  } = args;
   if (!isValidUnit(unit)) {
     return { rate: undefined, source: "none" };
   }
@@ -315,7 +362,16 @@ export function resolvePartyProductRate(
     }
   }
 
-  // 2. Most recent historical rate across Cashbook line items + Udhari orders
+  // 2. Generic Counter buyer on the Direct channel: a configured Direct
+  //    default beats stale Counter history from the wholesale era.
+  if (partyKey === "counter" && channel === "direct") {
+    const directRate = getDirectDefaultRate(product, unit);
+    if (directRate !== undefined) {
+      return { rate: roundToPaise(directRate), source: "default" };
+    }
+  }
+
+  // 3. Most recent historical rate across Cashbook line items + Udhari orders
   if (partyKey) {
     let best: { date: string; createdAt: string; rate: number } | null = null;
 
@@ -385,22 +441,20 @@ export function resolvePartyProductRate(
     }
   }
 
-  // 3. Catalog default
-  const defaultRate =
-    unit === "pkt"
-      ? product.defaultPacketRate
-      : unit === "pc"
-        ? product.defaultPieceRate
-        : product.defaultKgRate;
-  if (
-    typeof defaultRate === "number" &&
-    Number.isFinite(defaultRate) &&
-    defaultRate > 0
-  ) {
+  // 4. Catalog default: Direct buyers prefer their tier, then fall back to
+  //    the Shop default; Shop buyers use the Shop default only.
+  if (channel === "direct") {
+    const directRate = getDirectDefaultRate(product, unit);
+    if (directRate !== undefined) {
+      return { rate: roundToPaise(directRate), source: "default" };
+    }
+  }
+  const defaultRate = getShopDefaultRate(product, unit);
+  if (defaultRate !== undefined) {
     return { rate: roundToPaise(defaultRate), source: "default" };
   }
 
-  // 4. No rate known
+  // 5. No rate known
   return { rate: undefined, source: "none" };
 }
 

@@ -11,6 +11,7 @@ import {
   type PreOrder,
   type ProductItem,
   type UdhariBillCutoff,
+  type UdhariBillingCycle,
   type UdhariOrder,
   type UdhariPayment,
 } from "@/types/ledger";
@@ -79,6 +80,12 @@ export interface SyncSettingsRow {
    * must never wipe the stored map.
    */
   udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
+  /**
+   * Per-customer billing cycles keyed by `normalizeCustomerKey(name)`.
+   * `undefined` means "not reported by this client" (older build) and must
+   * never wipe the stored map.
+   */
+  udhariBillingCycles?: Record<string, UdhariBillingCycle>;
   /** Cashbook profiles (absent from older clients; never wipes stored list). */
   profiles?: CashProfile[];
   updatedAt: string;
@@ -184,6 +191,8 @@ export type SyncOperation =
       partyRates?: PartyRateMap;
       /** Omitted entirely by older clients; whole-map replacement when present. */
       udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
+      /** Omitted entirely by older clients; never wipes the stored map. */
+      udhariBillingCycles?: Record<string, UdhariBillingCycle>;
       /** Omitted entirely by older clients; never wipes the stored list. */
       profiles?: CashProfile[];
     }

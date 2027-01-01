@@ -468,3 +468,146 @@ test("normalizeStore preserves partyRates and collection helpers format summarie
   );
   assert.equal(formatSaleLineItemSummary(undefined), "");
 });
+
+test("2-tier default rates: Counter Direct default beats stale history; VIP saved override wins; Direct falls back to Shop", () => {
+  const telpoli: ProductItem = {
+    id: "telpoli",
+    name: "Telpoli",
+    defaultUnit: "pkt",
+    allowedUnits: ["pkt", "pc"],
+    defaultPacketRate: 60,
+    directPacketRate: 70,
+  };
+  // Stale Counter row logged at the old wholesale rate of ₹60.
+  const days: Record<string, DayRecord> = {
+    "2026-12-01": makeDay("2026-12-01", [
+      {
+        id: "e-counter",
+        type: "income",
+        party: "Counter",
+        amount: 600,
+        mode: "cash",
+        items: [
+          {
+            productId: "telpoli",
+            productName: "Telpoli",
+            quantity: 10,
+            unit: "pkt",
+            unitRate: 60,
+            amount: 600,
+          },
+        ],
+        createdAt: "2026-12-01T10:00:00.000Z",
+      },
+    ]),
+  };
+
+  // Counter (Direct) resolves to the Direct default (₹70), not stale ₹60 history.
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Counter",
+      product: telpoli,
+      unit: "pkt",
+      channel: "direct",
+      partyRates: {},
+      days,
+    }),
+    { rate: 70, source: "default" }
+  );
+
+  // Omitted channel defaults to wholesale → history still used for Counter.
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Counter",
+      product: telpoli,
+      unit: "pkt",
+      days,
+    }),
+    { rate: 60, source: "history" }
+  );
+
+  // Anand Sweets (Shop) VIP saved override ₹55 beats both catalog defaults.
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Anand Sweets",
+      product: telpoli,
+      unit: "pkt",
+      channel: "wholesale",
+      partyRates: { "anand sweets": { telpoli: { pkt: 55 } } },
+    }),
+    { rate: 55, source: "saved" }
+  );
+  // Saved override wins even on the Direct channel.
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Anand Sweets",
+      product: telpoli,
+      unit: "pkt",
+      channel: "direct",
+      partyRates: { "anand sweets": { telpoli: { pkt: 55 } } },
+    }),
+    { rate: 55, source: "saved" }
+  );
+
+  // Named Direct buyer with no history and no saved rate → directPacketRate ₹70.
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Random Buyer",
+      product: telpoli,
+      unit: "pkt",
+      channel: "direct",
+      days,
+    }),
+    { rate: 70, source: "default" }
+  );
+
+  // Direct buyer falls back to the Shop default when direct*Rate is unset.
+  const noDirect: ProductItem = { ...telpoli, directPacketRate: undefined };
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Random Buyer",
+      product: noDirect,
+      unit: "pkt",
+      channel: "direct",
+      days,
+    }),
+    { rate: 60, source: "default" }
+  );
+
+  // Shop buyer never picks up the Direct tier default.
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Anand Sweets",
+      product: telpoli,
+      unit: "pkt",
+      channel: "wholesale",
+      days,
+    }),
+    { rate: 60, source: "default" }
+  );
+  // Piece unit with unset directPieceRate also falls back to Shop default.
+  const withPiece: ProductItem = {
+    ...telpoli,
+    defaultPieceRate: 32,
+    directPieceRate: 40,
+  };
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Random Buyer",
+      product: withPiece,
+      unit: "pc",
+      channel: "direct",
+    }),
+    { rate: 40, source: "default" }
+  );
+  assert.deepEqual(
+    resolvePartyProductRate({
+      party: "Random Buyer",
+      product: withPiece,
+      unit: "pc",
+      channel: "direct",
+      partyRates: { "random buyer": { telpoli: { pc: 45 } } },
+    }),
+    { rate: 45, source: "saved" }
+  );
+});

@@ -118,6 +118,9 @@ export interface DbProduct {
   default_packet_rate: number | string | null;
   default_piece_rate: number | string | null;
   default_kg_rate?: number | string | null;
+  direct_packet_rate?: number | string | null;
+  direct_piece_rate?: number | string | null;
+  direct_kg_rate?: number | string | null;
   sort_order: number | null;
   updated_at: string;
   client_updated_at: number | string;
@@ -202,6 +205,7 @@ export interface DbLedgerSettings {
   party_channels?: unknown;
   party_rates?: unknown;
   udhari_bill_cutoffs?: unknown;
+  udhari_billing_cycles?: unknown;
   profiles?: unknown;
   updated_at: string;
   client_updated_at: number | string;
@@ -332,6 +336,9 @@ export function dbToProductRow(row: DbProduct): SyncProductRow {
   const defaultPacketRate = toOptionalNumber(row.default_packet_rate);
   const defaultPieceRate = toOptionalNumber(row.default_piece_rate);
   const defaultKgRate = toOptionalNumber(row.default_kg_rate);
+  const directPacketRate = toOptionalNumber(row.direct_packet_rate);
+  const directPieceRate = toOptionalNumber(row.direct_piece_rate);
+  const directKgRate = toOptionalNumber(row.direct_kg_rate);
 
   return {
     id: row.id,
@@ -350,6 +357,15 @@ export function dbToProductRow(row: DbProduct): SyncProductRow {
       : {}),
     ...(defaultKgRate !== undefined && defaultKgRate >= 0
       ? { defaultKgRate }
+      : {}),
+    ...(directPacketRate !== undefined && directPacketRate >= 0
+      ? { directPacketRate }
+      : {}),
+    ...(directPieceRate !== undefined && directPieceRate >= 0
+      ? { directPieceRate }
+      : {}),
+    ...(directKgRate !== undefined && directKgRate >= 0
+      ? { directKgRate }
       : {}),
     sortOrder: toFiniteNumber(row.sort_order, 0),
     updatedAt: row.updated_at,

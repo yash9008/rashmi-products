@@ -1,3 +1,8 @@
+import {
+  extractOrderBranch,
+  getCustomerLastDayOrders,
+  resolveCustomerBranches,
+} from "@/lib/udhari";
 import type {
   DayRecord,
   ProductItem,
@@ -105,6 +110,43 @@ export function findLastSaleItemsForParty(
     }
   }
   return bestItems;
+}
+
+/**
+ * Branch-aware "Repeat last" for Udhari: the last day's orders for `party`
+ * matching `branch` first, falling back to that day's orders for the whole
+ * party when the branch has no history yet. Returns `[]` when the customer
+ * has no recorded Udhari day.
+ */
+export function findLastUdhariDaySaleItems(
+  party: string,
+  branch: string | null | undefined,
+  allUdhariOrders?: UdhariOrder[]
+): SaleLineItem[] {
+  if (!party.trim() || !allUdhariOrders || allUdhariOrders.length === 0) {
+    return [];
+  }
+  const lastDay = getCustomerLastDayOrders(allUdhariOrders, party);
+  if (lastDay.length === 0) return [];
+  let chosen = lastDay;
+  if (branch) {
+    const branches = resolveCustomerBranches(party);
+    const matching = lastDay.filter(
+      (order) => extractOrderBranch(order.note, branches).branch === branch
+    );
+    if (matching.length > 0) chosen = matching;
+  }
+  return chosen.map((order) => ({
+    productId: order.productId,
+    productName: order.productName,
+    quantity: order.quantity,
+    unit: order.unit,
+    ...(order.piecesPerPacket
+      ? { piecesPerPacket: order.piecesPerPacket }
+      : {}),
+    unitRate: order.unitRate,
+    amount: computeDraftLineAmount(order.quantity, order.unitRate),
+  }));
 }
 
 /**

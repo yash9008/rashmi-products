@@ -32,11 +32,15 @@ import {
 } from "@/lib/format";
 import {
   canEditOrderToAmount,
+  composeOrderNoteWithBranch,
   computeUdhariOrderAmount,
+  extractOrderBranch,
   formatOrderQtyLabel,
+  getCustomerLastDayOrders,
   getRememberedUnitRate,
   normalizeCustomerKey,
   normalizeDeliveryCharge,
+  resolveCustomerBranches,
 } from "@/lib/udhari";
 import {
   normalizePartyKey,
@@ -166,6 +170,12 @@ export function UdhariOrderSheet({
       ? matchedEditProduct.id
       : "custom"
     : firstProduct?.id ?? "custom";
+  const initialEditNote = editOrder
+    ? extractOrderBranch(
+        editOrder.note,
+        resolveCustomerBranches(editOrder.customer)
+      )
+    : { branch: null as string | null, restNote: "" };
   const resolveUnitRate = React.useCallback(
     (
       targetCustomer: string,
@@ -177,6 +187,11 @@ export function UdhariOrderSheet({
         party: targetCustomer,
         product,
         unit: targetUnit,
+        channel: resolvePartyChannel(
+          targetCustomer,
+          partyChannels,
+          udhariPartyKeys
+        ),
         partyRates,
         days: allDays,
         udhariOrders: allUdhariOrders,
@@ -192,7 +207,14 @@ export function UdhariOrderSheet({
         targetUnit
       );
     },
-    [partyRates, allDays, allUdhariOrders, products]
+    [
+      partyRates,
+      allDays,
+      allUdhariOrders,
+      products,
+      partyChannels,
+      udhariPartyKeys,
+    ]
   );
 
   const initialRate = editOrder
@@ -238,7 +260,10 @@ export function UdhariOrderSheet({
   const [deliveryRaw, setDeliveryRaw] = React.useState(
     initialDelivery !== undefined ? String(initialDelivery) : ""
   );
-  const [note, setNote] = React.useState(editOrder?.note ?? "");
+  const [note, setNote] = React.useState(initialEditNote.restNote);
+  const [selectedBranch, setSelectedBranch] = React.useState<string | null>(
+    initialEditNote.branch
+  );
   const [queuedItems, setQueuedItems] = React.useState<UdhariOrderPayload[]>([]);
 
   const customerRef = React.useRef<HTMLInputElement>(null);
@@ -295,19 +320,21 @@ export function UdhariOrderSheet({
     return recent;
   }, [allUdhariOrders, allCustomerSuggestions]);
 
-  const lastCustomerOrder = React.useMemo(() => {
-    const key = normalizeCustomerKey(customer);
-    if (!key || isEditMode) return null;
-    return (
-      [...allUdhariOrders]
-        .filter((o) => normalizeCustomerKey(o.customer) === key)
-        .sort((a, b) =>
-          `${b.date}T${b.createdAt ?? ""}`.localeCompare(
-            `${a.date}T${a.createdAt ?? ""}`
-          )
-        )[0] ?? null
-    );
+  const customerBranches = React.useMemo(
+    () => resolveCustomerBranches(customer),
+    [customer]
+  );
+
+  const lastDayOrders = React.useMemo(() => {
+    if (!customer.trim() || isEditMode) return [];
+    return getCustomerLastDayOrders(allUdhariOrders, customer);
   }, [allUdhariOrders, customer, isEditMode]);
+  const lastDayTotal = React.useMemo(
+    () =>
+      Math.round(lastDayOrders.reduce((sum, o) => sum + o.amount, 0) * 100) /
+      100,
+    [lastDayOrders]
+  );
 
   // A brand-new Udhari customer is a shop account (`Shop`); an existing Khata
   // follows its saved channel. An explicit tap wins until the name changes.
@@ -375,6 +402,7 @@ export function UdhariOrderSheet({
     setCustomer(name);
     // Picking a saved customer reflects that Khata's channel, not a stale tap.
     setChannelOverride(null);
+    setSelectedBranch(null);
     setCustomerDropdown(false);
     if (!rateManual && selectedProduct) {
       applyRememberedRate(name, selectedProduct, effectiveUnit, qtyRaw);
@@ -401,8 +429,67 @@ export function UdhariOrderSheet({
     qtyRef.current?.focus();
   };
 
+  const buildPayloadFromOrder = (order: UdhariOrder): UdhariOrderPayload => {
+    const matched = order.productId
+      ? products.find((p) => p.id === order.productId)
+      : undefined;
+    const byName =
+      matched ??
+      products.find(
+        (p) =>
+          p.name.trim().toLowerCase() ===
+          order.productName.trim().toLowerCase()
+      );
+    const resolvedRate =
+      order.unitRate > 0
+        ? order.unitRate
+        : (resolveUnitRate(customer, byName ?? null, order.unit) ?? 0);
+    const deliveryCharge = normalizeDeliveryCharge(order.deliveryCharge);
+    const amount =
+      order.amount > 0
+        ? order.amount
+        : computeUdhariOrderAmount(
+            order.quantity,
+            resolvedRate,
+            deliveryCharge
+          );
+    return {
+      date: orderDate || defaultDate,
+      customer: customer.trim(),
+      ...(order.productId || byName?.id
+        ? { productId: order.productId ?? byName?.id }
+        : {}),
+      productName: order.productName,
+      quantity: order.quantity,
+      unit: order.unit,
+      ...(order.unit === "pkt"
+        ? {
+            piecesPerPacket:
+              order.piecesPerPacket ?? byName?.piecesPerPacket ?? 2,
+          }
+        : {}),
+      unitRate: resolvedRate,
+      ...(deliveryCharge !== undefined ? { deliveryCharge } : {}),
+      amount,
+      ...(order.note ? { note: order.note } : {}),
+    };
+  };
+
   const handleRepeatLastOrder = () => {
-    if (!lastCustomerOrder) return;
+    if (lastDayOrders.length === 0) return;
+
+    if (lastDayOrders.length >= 2) {
+      const payloads = lastDayOrders.map((order) =>
+        buildPayloadFromOrder(order)
+      );
+      setQueuedItems(payloads);
+      resetItemFields(customer.trim());
+      setSelectedBranch(null);
+      requestAnimationFrame(() => qtyRef.current?.focus());
+      return;
+    }
+
+    const lastCustomerOrder = lastDayOrders[0];
     const matched = lastCustomerOrder.productId
       ? products.find((p) => p.id === lastCustomerOrder.productId)
       : undefined;
@@ -427,7 +514,12 @@ export function UdhariOrderSheet({
       setProductId("custom");
       setCustomProductName(lastCustomerOrder.productName);
     }
-    setNote(lastCustomerOrder.note ?? "");
+    const parsed = extractOrderBranch(
+      lastCustomerOrder.note,
+      resolveCustomerBranches(lastCustomerOrder.customer)
+    );
+    setSelectedBranch(parsed.branch);
+    setNote(parsed.restNote);
     requestAnimationFrame(() => qtyRef.current?.focus());
   };
 
@@ -572,6 +664,11 @@ export function UdhariOrderSheet({
             Math.round(((resolvedAmount - (delivery ?? 0)) / q) * 100) / 100
           );
 
+    const branchForNote =
+      selectedBranch && customerBranches.includes(selectedBranch)
+        ? selectedBranch
+        : null;
+
     return {
       ok: true,
       payload: {
@@ -588,7 +685,7 @@ export function UdhariOrderSheet({
         unitRate: resolvedRate,
         ...(delivery !== undefined ? { deliveryCharge: delivery } : {}),
         amount: resolvedAmount,
-        note: note.trim() || undefined,
+        note: composeOrderNoteWithBranch(branchForNote, note),
         ...(channelOverride ? { channel: effectiveChannel } : {}),
       },
     };
@@ -768,6 +865,11 @@ export function UdhariOrderSheet({
           <SheetTitle className="pr-12 text-base font-semibold tracking-[-0.015em] text-foreground sm:pr-8">
             {isEditMode ? "Edit Udhari Order" : "New Udhari Order"}
           </SheetTitle>
+          {customerBranches.length > 0 && (
+            <span className="mt-1 inline-flex w-fit items-center rounded-full border border-udhari/30 bg-udhari-soft px-2.5 py-0.5 text-[11px] leading-tight font-semibold text-udhari">
+              {"Monthly Udhari · Won't add to Cash Box"}
+            </span>
+          )}
           <SheetDescription className="pr-12 text-xs text-muted-foreground sm:pr-8">
             {isEditMode
               ? "Correct this credit order — the Khata updates, cash in hand does not."
@@ -848,6 +950,7 @@ export function UdhariOrderSheet({
                     setCustomer(e.target.value);
                     // The channel follows the name until it is tapped again.
                     setChannelOverride(null);
+                    setSelectedBranch(null);
                     setCustomerDropdown(true);
                   }}
                   placeholder="Customer or shop..."
@@ -956,7 +1059,7 @@ export function UdhariOrderSheet({
               </div>
             </div>
 
-            {lastCustomerOrder && (
+            {lastDayOrders.length > 0 && (
               <button
                 type="button"
                 onClick={handleRepeatLastOrder}
@@ -969,16 +1072,62 @@ export function UdhariOrderSheet({
                     aria-hidden="true"
                   />
                   <span className="truncate">
-                    Repeat last: {formatOrderQtyLabel(lastCustomerOrder)} ·{" "}
-                    {lastCustomerOrder.productName}
+                    {lastDayOrders.length >= 2
+                      ? `Repeat last day (${lastDayOrders.length} items · ${formatINR(lastDayTotal)})`
+                      : `Repeat last: ${formatOrderQtyLabel(lastDayOrders[0])} · ${lastDayOrders[0].productName}`}
                   </span>
                 </span>
-                <span className="num-tabular shrink-0 text-xs font-semibold text-primary">
-                  {formatINR(lastCustomerOrder.amount)}
-                </span>
+                {lastDayOrders.length === 1 && (
+                  <span className="num-tabular shrink-0 text-xs font-semibold text-primary">
+                    {formatINR(lastDayOrders[0].amount)}
+                  </span>
+                )}
               </button>
             )}
           </div>
+
+          {/* Branch chips for customers with configured branches (e.g. Yojak Bhide) */}
+          {customerBranches.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-medium text-foreground">
+                  Branch
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  Tap again to clear
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Branch"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                {customerBranches.map((branch) => {
+                  const active = selectedBranch === branch;
+                  return (
+                    <button
+                      key={branch}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() =>
+                        setSelectedBranch((prev) =>
+                          prev === branch ? null : branch
+                        )
+                      }
+                      className={cn(
+                        "inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 text-xs font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:min-h-0 sm:px-2.5 sm:py-1",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)]"
+                          : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+                      )}
+                    >
+                      {branch}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Queued items for this customer & date (add mode only) */}
           {!isEditMode && queuedItems.length > 0 && (
@@ -992,24 +1141,44 @@ export function UdhariOrderSheet({
                 </span>
               </div>
               <ul className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border bg-surface-warm/50">
-                {queuedItems.map((queued, index) => (
-                  <li
-                    key={`${queued.productName}-${index}`}
-                    className="flex items-center justify-between gap-2 px-3 py-1.5"
-                  >
-                    <span className="num-tabular min-w-0 flex-1 truncate text-[12px] leading-5 text-body-ink">
-                      {formatQueuedItemSummary(queued)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveQueuedItem(index)}
-                      aria-label={`Remove ${queued.productName}`}
-                      className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-expense-soft hover:text-expense active:scale-[0.97] motion-reduce:transition-none sm:size-7"
+                {queuedItems.map((queued, index) => {
+                  const parsed = extractOrderBranch(
+                    queued.note,
+                    customerBranches
+                  );
+                  return (
+                    <li
+                      key={`${queued.productName}-${index}`}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5"
                     >
-                      <X className="size-4" strokeWidth={1.6} aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {parsed.branch && (
+                            <span className="inline-flex shrink-0 items-center rounded-full border border-primary/25 bg-primary-soft/70 px-1.5 py-0.5 text-[10px] leading-none font-medium text-primary">
+                              {parsed.branch}
+                            </span>
+                          )}
+                          <span className="num-tabular min-w-0 truncate text-[12px] leading-5 text-body-ink">
+                            {formatQueuedItemSummary(queued)}
+                          </span>
+                        </span>
+                        {parsed.restNote && (
+                          <span className="truncate text-[11px] leading-4 text-muted-foreground">
+                            {parsed.restNote}
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveQueuedItem(index)}
+                        aria-label={`Remove ${queued.productName}`}
+                        className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-expense-soft hover:text-expense active:scale-[0.97] motion-reduce:transition-none sm:size-7"
+                      >
+                        <X className="size-4" strokeWidth={1.6} aria-hidden="true" />
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}

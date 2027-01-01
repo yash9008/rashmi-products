@@ -30,8 +30,10 @@ import {
 } from "@/lib/dispatch-matrix";
 import { formatINR, formatShortDate } from "@/lib/format";
 import {
+  collectUdhariPartyKeys,
   isSyntheticWalkInParty,
   normalizePartyKey,
+  resolvePartyChannel,
 } from "@/lib/party-channels";
 import { resolvePartyProductRate } from "@/lib/party-rates";
 import { partitionDailyProducts } from "@/lib/product-order";
@@ -122,6 +124,11 @@ function resolveRateDraft(
     party: shopName,
     product,
     unit: product.defaultUnit,
+    channel: resolvePartyChannel(
+      shopName,
+      store.partyChannels,
+      collectUdhariPartyKeys(store)
+    ),
     partyRates: store.partyRates,
     days: store.days,
     udhariOrders: store.udhariOrders,
