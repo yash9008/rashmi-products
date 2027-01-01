@@ -47,6 +47,7 @@ import {
   canonicalizeBranchCustomerName,
   composeOrderNoteWithBranch,
   getLoggedBranchTotalsForDate,
+  getRecurringUdhariQuickPicks,
   normalizeCustomerKey,
   pickNextUnloggedBranch,
   resolveCustomerBranches,
@@ -319,6 +320,24 @@ function MobileEntryForm({
 
   const canNativeUdhari = isIncome && Boolean(onAddUdhariOrders);
   const isUdhariMode = mode === "udhari";
+  const recurringUdhariQuickPicks = React.useMemo(
+    () =>
+      isIncome && canNativeUdhari
+        ? getRecurringUdhariQuickPicks({
+            udhariOrders: allUdhariOrders,
+            udhariBillingCycles,
+            excludeNames: quickPick,
+            limit: 5,
+          })
+        : [],
+    [
+      isIncome,
+      canNativeUdhari,
+      allUdhariOrders,
+      udhariBillingCycles,
+      quickPick,
+    ]
+  );
 
   const customerBranches = React.useMemo(
     () => (isIncome ? resolveCustomerBranches(party) : []),
@@ -505,14 +524,18 @@ function MobileEntryForm({
     setTotalEditing(false);
   };
 
-  const applyPartySelection = (name: string) => {
+  const applyPartySelection = (
+    name: string,
+    options?: { forceUdhari?: boolean }
+  ) => {
     setParty(name);
     setChannelOverride(null);
     setUdhariError(false);
     if (isIncome) {
       if (
         canNativeUdhari &&
-        isMonthlyUdhariCustomer(name, udhariBillingCycles)
+        (options?.forceUdhari === true ||
+          isMonthlyUdhariCustomer(name, udhariBillingCycles))
       ) {
         setMode("udhari");
         setChannelOverride("wholesale");
@@ -541,8 +564,11 @@ function MobileEntryForm({
     resetRatesForPartyChange();
   };
 
-  const selectChip = (name: string) => {
-    applyPartySelection(name);
+  const selectChip = (
+    name: string,
+    options?: { forceUdhari?: boolean }
+  ) => {
+    applyPartySelection(name, options);
     setCustomOpen(false);
     setSuggestionsOpen(false);
   };
@@ -1244,23 +1270,20 @@ function MobileEntryForm({
               </button>
             );
           })}
-          {isIncome &&
-            canNativeUdhari &&
-            !quickPick.some(
-              (chip) => normalizeCustomerKey(chip) === "yojak bhide"
-            ) && (
+          {recurringUdhariQuickPicks.map((name) => {
+            const active =
+              !customOpen &&
+              normalizeCustomerKey(canonicalizeBranchCustomerName(party)) ===
+                normalizeCustomerKey(name);
+            return (
               <button
+                key={`udhari-${name}`}
                 type="button"
-                aria-pressed={
-                  !customOpen &&
-                  (normalizeCustomerKey(party) === "yojak bhide" ||
-                    normalizeCustomerKey(party) === "yojak bhidhe")
-                }
-                onClick={() => selectChip("Yojak Bhide")}
+                aria-pressed={active}
+                onClick={() => selectChip(name, { forceUdhari: true })}
                 className={cn(
                   "inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] leading-none font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none",
-                  party.trim().toLowerCase() === "yojak bhide" ||
-                    party.trim().toLowerCase() === "yojak bhidhe"
+                  active
                     ? "border-udhari/40 bg-udhari-soft text-udhari"
                     : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
                 )}
@@ -1269,12 +1292,13 @@ function MobileEntryForm({
                   aria-hidden="true"
                   className="size-1.5 shrink-0 rounded-full bg-udhari"
                 />
-                <span>Yojak Bhide</span>
+                <span>{name}</span>
                 <span className="text-[10px] font-semibold text-udhari/90">
                   Udhari
                 </span>
               </button>
-            )}
+            );
+          })}
           <button
             type="button"
             aria-expanded={customOpen}

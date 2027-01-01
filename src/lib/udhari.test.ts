@@ -10,11 +10,14 @@ import {
   computeUdhariOrderAmount,
   createManualDateCutoff,
   extractOrderBranch,
+  formatCompactOrderItemLabel,
   formatOrderQtyLabel,
   getCustomerLastDayOrders,
   getLatestTimelineCutoff,
   getLoggedBranchTotalsForDate,
+  getRecurringUdhariQuickPicks,
   getRememberedUnitRate,
+  groupDayUdhariOrders,
   groupUdhariTimeline,
   groupUdhariTimelineByMonth,
   isValidUdhariBillCutoffs,
@@ -22,6 +25,7 @@ import {
   listCustomerBillingMonths,
   moveUdhariBillCutoff,
   moveUdhariBillingCycle,
+  normalizeCustomerKey,
   normalizeDeliveryCharge,
   normalizeUdhariBillCutoffs,
   normalizeUdhariBillingCycles,
@@ -35,6 +39,7 @@ import {
 import { createEmptyStore, normalizeStore } from "@/lib/storage";
 import {
   type UdhariBillCutoff,
+  type UdhariBillingCycle,
   type UdhariCustomerSummary,
   type UdhariOrder,
   type UdhariPayment,
@@ -1637,4 +1642,246 @@ test("canonicalizeBranchCustomerName: maps Yojak Bhide spelling variants and tri
   assert.equal(canonicalizeBranchCustomerName("Anand Sweets"), "Anand Sweets");
   assert.equal(canonicalizeBranchCustomerName("  Suruchi Sweets  "), "Suruchi Sweets");
   assert.equal(canonicalizeBranchCustomerName("   "), "");
+});
+
+// --- Grouped Credit-given-today band helpers ------------------------------
+
+test("groupDayUdhariOrders 1: spelling variants collapse into one branch-grouped customer with canonical buckets, aggregated items and a trailing General bucket", () => {
+  const order = (
+    id: string,
+    customer: string,
+    productName: string,
+    quantity: number,
+    unit: UdhariOrder["unit"],
+    piecesPerPacket: number,
+    amount: number,
+    note?: string
+  ): UdhariOrder => ({
+    id,
+    date: "2027-01-05",
+    customer,
+    productName,
+    quantity,
+    unit,
+    piecesPerPacket,
+    unitRate: quantity > 0 ? (amount - 0) / quantity : 0,
+    amount,
+    ...(note !== undefined ? { note } : {}),
+    createdAt: `2027-01-05T10:0${id.length}:00.000Z`,
+  });
+
+  const orders: UdhariOrder[] = [
+    order("a", "Yojak Bhide", "Puranpoli", 10, "pkt", 20, 300, "Maruti Mandir"),
+    order("b", "yojak bhidhe", "Puranpoli", 15, "pkt", 20, 450, "Maruti Mandir"),
+    order("c", "Yojak Bhide", "Puranpoli", 10, "pkt", 20, 300, "Gokhale Naka"),
+    order("d", "yojak bhidhe", "Telpoli", 5, "pkt", 20, 100, "Congress Bhavan"),
+    order("e", "Yojak Bhide", "Modak", 1, "pc", 0, 25),
+  ];
+
+  const groups = groupDayUdhariOrders(orders);
+  assert.equal(groups.length, 1);
+
+  const group = groups[0];
+  assert.equal(group.customerKey, "yojak bhide");
+  assert.equal(group.customer, "Yojak Bhide");
+  assert.equal(group.totalAmount, 1175);
+  assert.deepEqual(group.orders.map((o) => o.id), ["a", "b", "c", "d", "e"]);
+  assert.equal(
+    group.itemSummary,
+    "35 pkt Puranpoli · 5 pkt Telpoli · 1 pc Modak"
+  );
+  assert.doesNotMatch(group.itemSummary, /\(20 pcs\)|\(300 pcs\)/);
+  assert.equal(group.hasBranches, true);
+
+  assert.deepEqual(
+    group.branches.map((b) => b.label),
+    ["Maruti Mandir", "Gokhale Naka", "Congress Bhavan", "General"]
+  );
+  assert.equal(group.branches[3].branch, null);
+  assert.equal(group.branches[0].totalAmount, 750);
+  assert.equal(group.branches[0].itemSummary, "25 pkt Puranpoli");
+  assert.equal(group.branches[1].totalAmount, 300);
+  assert.equal(group.branches[1].itemSummary, "10 pkt Puranpoli");
+  assert.equal(group.branches[2].totalAmount, 100);
+  assert.equal(group.branches[2].itemSummary, "5 pkt Telpoli");
+  assert.equal(group.branches[3].totalAmount, 25);
+  assert.equal(group.branches[3].itemSummary, "1 pc Modak");
+  assert.deepEqual(
+    group.branches.map((b) => b.orders.map((o) => o.id)),
+    [["a", "b"], ["c"], ["d"], ["e"]]
+  );
+
+  // Floating-point drift: 0.1 + 0.2 must total exactly 0.3.
+  const [fractional] = groupDayUdhariOrders([
+    makeOrder("f1", "2027-01-05", 0.1, "Fractional Shop"),
+    makeOrder("f2", "2027-01-05", 0.2, "Fractional Shop"),
+  ]);
+  assert.equal(fractional.totalAmount, 0.3);
+  assert.equal(fractional.hasBranches, false);
+  assert.deepEqual(fractional.branches, []);
+});
+
+test("groupDayUdhariOrders 2: single-location customer combines lines and includes delivery cleanly", () => {
+  const orders: UdhariOrder[] = [
+    {
+      id: "h1",
+      date: "2027-01-05",
+      customer: "Hanuman Corner",
+      productName: "Shakarpali",
+      quantity: 1.5,
+      unit: "kg",
+      unitRate: 333.33,
+      deliveryCharge: 25,
+      amount: computeUdhariOrderAmount(1.5, 333.33, 25),
+      createdAt: "2027-01-05T10:00:00.000Z",
+    },
+    {
+      id: "h2",
+      date: "2027-01-05",
+      customer: "Hanuman Corner",
+      productName: "Shakarpali",
+      quantity: 0.5,
+      unit: "kg",
+      unitRate: 360,
+      amount: 180,
+      createdAt: "2027-01-05T10:05:00.000Z",
+    },
+    {
+      id: "h3",
+      date: "2027-01-05",
+      customer: "Hanuman Corner",
+      productName: "Puranpoli",
+      quantity: 2,
+      unit: "pkt",
+      piecesPerPacket: 20,
+      unitRate: 50,
+      deliveryCharge: 15,
+      amount: 115,
+      createdAt: "2027-01-05T10:10:00.000Z",
+    },
+  ];
+
+  const [group] = groupDayUdhariOrders(orders);
+  assert.equal(group.customer, "Hanuman Corner");
+  assert.equal(group.hasBranches, false);
+  assert.deepEqual(group.branches, []);
+  assert.equal(group.totalAmount, 820);
+  assert.equal(
+    group.itemSummary,
+    "2 kg Shakarpali · 2 pkt Puranpoli · +₹40 delivery"
+  );
+  assert.doesNotMatch(group.itemSummary, /\(20 pcs\)/);
+
+  // Amount-only / zero-qty orders still name their product gracefully.
+  const [amountOnly] = groupDayUdhariOrders([
+    {
+      id: "z1",
+      date: "2027-01-05",
+      customer: "Hanuman Corner",
+      productName: "Delivery Charge",
+      quantity: 0,
+      unit: "pkt",
+      unitRate: 0,
+      amount: 30,
+      createdAt: "2027-01-05T10:00:00.000Z",
+    },
+  ]);
+  assert.equal(amountOnly.itemSummary, "Delivery Charge");
+  assert.equal(formatCompactOrderItemLabel(amountOnly.orders[0]), "Delivery Charge");
+
+  assert.equal(
+    formatCompactOrderItemLabel({
+      productName: "Puranpoli",
+      quantity: 10,
+      unit: "pkt",
+    }),
+    "10 pkt Puranpoli"
+  );
+  assert.equal(
+    formatCompactOrderItemLabel({
+      productName: "Modak",
+      quantity: 1,
+      unit: "pc",
+    }),
+    "1 pc Modak"
+  );
+  assert.equal(
+    formatCompactOrderItemLabel({
+      productName: "Modak",
+      quantity: 5,
+      unit: "pc",
+    }),
+    "5 pcs Modak"
+  );
+  assert.equal(
+    formatCompactOrderItemLabel({
+      productName: "Shakarpali",
+      quantity: 1,
+      unit: "kg",
+    }),
+    "1 kg Shakarpali"
+  );
+});
+
+test("getRecurringUdhariQuickPicks: case-insensitive Cash exclusion, Yojak variant dedupe, active-first ranking and limit", () => {
+  const order = (id: string, customer: string, date: string): UdhariOrder => ({
+    ...makeOrder(id, date, 100, customer),
+  });
+  const cycles: Record<string, UdhariBillingCycle> = {
+    khedekar: "monthly",
+    "regular shop": "regular",
+  };
+
+  const picks = getRecurringUdhariQuickPicks({
+    udhariOrders: [
+      order("a1", "anand sweets", "2027-01-06"),
+      order("h1", "Hanuman Corner", "2027-01-05"),
+      order("y1", "Yojak Bhide", "2027-01-03"),
+      order("y2", "yojak bhidhe", "2027-01-04"),
+      order("m1", "Mai", "2027-01-01"),
+      order("m2", "Mai", "2027-01-02"),
+      order("m3", "Mai", "2027-01-02"),
+      order("blank", "   ", "2027-01-06"),
+    ],
+    udhariBillingCycles: cycles,
+    excludeNames: ["Anand Sweets"],
+    limit: 5,
+  });
+
+  assert.deepEqual(picks, [
+    "Hanuman Corner",
+    "Yojak Bhide",
+    "Mai",
+    "Khedekar",
+  ]);
+  assert.equal(
+    picks.filter((name) => normalizeCustomerKey(name) === "yojak bhide").length,
+    1
+  );
+  assert.ok(!picks.some((name) => normalizeCustomerKey(name) === "anand sweets"));
+
+  // limit caps the list; 0 yields none.
+  assert.deepEqual(
+    getRecurringUdhariQuickPicks({
+      udhariOrders: [order("h1", "Hanuman Corner", "2027-01-05")],
+      excludeNames: ["anand sweets"],
+      limit: 2,
+    }),
+    ["Hanuman Corner", "Yojak Bhide"]
+  );
+  assert.deepEqual(
+    getRecurringUdhariQuickPicks({
+      udhariOrders: [order("h1", "Hanuman Corner", "2027-01-05")],
+      limit: 0,
+    }),
+    []
+  );
+
+  // Default cap is 5.
+  const many = Array.from({ length: 7 }, (_, index) =>
+    order(`o${index}`, `Shop ${index}`, `2027-01-0${index + 1}`)
+  );
+  const capped = getRecurringUdhariQuickPicks({ udhariOrders: many });
+  assert.equal(capped.length, 5);
+  assert.equal(capped[0], "Shop 6");
 });

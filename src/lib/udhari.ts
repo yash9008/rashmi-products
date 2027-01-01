@@ -221,6 +221,322 @@ export function formatOrderQtyLabel(
   return order.quantity === 1 ? "1 pc" : `${order.quantity} pcs`;
 }
 
+function formatCompactQtyLabel(quantity: number, unit: ProductUnit): string {
+  const qty = Math.round(quantity * 1000) / 1000;
+  if (unit === "kg") return `${qty} kg`;
+  if (unit === "pkt") return `${qty} pkt`;
+  return qty === 1 ? "1 pc" : `${qty} pcs`;
+}
+
+/**
+ * Compact single-order label for expanded rows: `10 pkt Puranpoli`,
+ * `5 pcs Modak`, `1 kg Shakarpali` — no `(20 pcs)` parenthetical noise.
+ * Amount-only (zero quantity) orders fall back to the product name alone.
+ */
+export function formatCompactOrderItemLabel(
+  order: Pick<UdhariOrder, "quantity" | "unit" | "productName">
+): string {
+  const name = (order.productName ?? "").trim();
+  const qty = Number.isFinite(order.quantity) ? order.quantity : 0;
+  if (qty <= 0) return name || "Item";
+  const qtyLabel = formatCompactQtyLabel(qty, order.unit);
+  return name ? `${qtyLabel} ${name}` : qtyLabel;
+}
+
+function buildCompactItemSummary(orders: readonly UdhariOrder[]): string {
+  type ItemBucket = {
+    productName: string;
+    unit: ProductUnit;
+    quantity: number;
+    hasQuantity: boolean;
+  };
+  const buckets = new Map<string, ItemBucket>();
+  let totalDelivery = 0;
+
+  for (const order of orders) {
+    const name = (order.productName ?? "").trim();
+    const unit: ProductUnit =
+      order.unit === "kg" || order.unit === "pc" ? order.unit : "pkt";
+    const rawQty = Number.isFinite(order.quantity) ? order.quantity : 0;
+    const key = `${unit}::${name}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        productName: name || "Item",
+        unit,
+        quantity: 0,
+        hasQuantity: false,
+      };
+      buckets.set(key, bucket);
+    }
+    if (rawQty > 0) {
+      bucket.quantity = Math.round((bucket.quantity + rawQty) * 1000) / 1000;
+      bucket.hasQuantity = true;
+    }
+    const delivery = normalizeDeliveryCharge(order.deliveryCharge);
+    if (delivery !== undefined) {
+      totalDelivery = roundMoney(totalDelivery + delivery);
+    }
+  }
+
+  const parts: string[] = [];
+  for (const bucket of buckets.values()) {
+    if (!bucket.hasQuantity || bucket.quantity <= 0) {
+      parts.push(bucket.productName);
+    } else {
+      parts.push(
+        `${formatCompactQtyLabel(bucket.quantity, bucket.unit)} ${bucket.productName}`
+      );
+    }
+  }
+  if (totalDelivery > 0) {
+    parts.push(`+${formatINR(totalDelivery)} delivery`);
+  }
+  return parts.join(" · ");
+}
+
+export interface UdhariDayBranchGroup {
+  branch: string | null;
+  label: string;
+  totalAmount: number;
+  itemSummary: string;
+  orders: UdhariOrder[];
+}
+
+export interface UdhariDayCustomerGroup {
+  customerKey: string;
+  customer: string;
+  totalAmount: number;
+  orders: UdhariOrder[];
+  itemSummary: string;
+  hasBranches: boolean;
+  branches: UdhariDayBranchGroup[];
+}
+
+/**
+ * Collapse a day's Udhari orders into one row per canonical customer, in
+ * first-seen order. Orders for a branch-configured customer are split into
+ * canonical branch buckets (with a trailing `General` bucket for untagged
+ * orders); every bucket carries its own rounded total and combined summary.
+ */
+export function groupDayUdhariOrders(
+  orders: readonly UdhariOrder[]
+): UdhariDayCustomerGroup[] {
+  const buckets = new Map<
+    string,
+    { customerKey: string; customer: string; orders: UdhariOrder[] }
+  >();
+
+  for (const order of orders) {
+    const customer = canonicalizeBranchCustomerName(order.customer ?? "");
+    const customerKey = normalizeCustomerKey(customer);
+    let bucket = buckets.get(customerKey);
+    if (!bucket) {
+      bucket = { customerKey, customer, orders: [] };
+      buckets.set(customerKey, bucket);
+    }
+    bucket.orders.push(order);
+  }
+
+  const sumAmounts = (list: readonly UdhariOrder[]) =>
+    list.reduce(
+      (sum, o) => roundMoney(sum + (Number.isFinite(o.amount) ? o.amount : 0)),
+      0
+    );
+
+  const groups: UdhariDayCustomerGroup[] = [];
+  for (const bucket of buckets.values()) {
+    const configuredBranches = resolveCustomerBranches(bucket.customer);
+    const tagged = bucket.orders.map((order) => ({
+      order,
+      branch: extractOrderBranch(order.note, configuredBranches).branch,
+    }));
+    const hasBranches =
+      configuredBranches.length > 0 &&
+      tagged.some((entry) => entry.branch !== null);
+
+    const branches: UdhariDayBranchGroup[] = [];
+    if (hasBranches) {
+      for (const branch of configuredBranches) {
+        const branchOrders = tagged
+          .filter((entry) => entry.branch === branch)
+          .map((entry) => entry.order);
+        if (branchOrders.length === 0) continue;
+        branches.push({
+          branch,
+          label: branch,
+          totalAmount: sumAmounts(branchOrders),
+          itemSummary: buildCompactItemSummary(branchOrders),
+          orders: branchOrders,
+        });
+      }
+      const generalOrders = tagged
+        .filter((entry) => entry.branch === null)
+        .map((entry) => entry.order);
+      if (generalOrders.length > 0) {
+        branches.push({
+          branch: null,
+          label: "General",
+          totalAmount: sumAmounts(generalOrders),
+          itemSummary: buildCompactItemSummary(generalOrders),
+          orders: generalOrders,
+        });
+      }
+    }
+
+    groups.push({
+      customerKey: bucket.customerKey,
+      customer: bucket.customer,
+      totalAmount: sumAmounts(bucket.orders),
+      orders: bucket.orders,
+      itemSummary: buildCompactItemSummary(bucket.orders),
+      hasBranches,
+      branches,
+    });
+  }
+
+  return groups;
+}
+
+export interface RecurringUdhariQuickPickOptions {
+  udhariOrders?: UdhariOrder[];
+  udhariBillingCycles?: Record<string, UdhariBillingCycle>;
+  excludeNames?: string[];
+  limit?: number;
+}
+
+function formatSeededCustomerName(rawKey: string): string {
+  const trimmed = rawKey.trim();
+  if (!trimmed) return "";
+  const canonical = canonicalizeBranchCustomerName(trimmed);
+  // Keys stored by `normalizeCustomerKey` lose casing; restore readable Title
+  // Case for plain lowercase ASCII names while leaving mixed/Devanagari alone.
+  if (canonical !== canonical.toLowerCase()) return canonical;
+  return canonical
+    .split(/\s+/)
+    .map((word) => {
+      const chars = Array.from(word);
+      if (chars.length === 0) return word;
+      return `${chars[0].toLocaleUpperCase()}${chars.slice(1).join("")}`;
+    })
+    .join(" ");
+}
+
+/**
+ * Recurring Udhari customers offered as `● <Shop> Udhari` quick picks in Add
+ * Income: derived from actual Udhari orders plus monthly-billed customers and
+ * a standing `Yojak Bhide` seed, never duplicating a Cash quick-pick shop.
+ */
+export function getRecurringUdhariQuickPicks(
+  options: RecurringUdhariQuickPickOptions = {}
+): string[] {
+  const {
+    udhariOrders = [],
+    udhariBillingCycles,
+    excludeNames = [],
+  } = options;
+  const rawLimit = options.limit;
+  const limit =
+    typeof rawLimit === "number" && Number.isFinite(rawLimit)
+      ? Math.max(0, Math.floor(rawLimit))
+      : 5;
+  if (limit === 0) return [];
+
+  const excludedKeys = new Set<string>();
+  for (const name of excludeNames) {
+    const rawKey = normalizeCustomerKey(name);
+    if (rawKey) excludedKeys.add(rawKey);
+    const canonicalKey = normalizeCustomerKey(
+      canonicalizeBranchCustomerName(name)
+    );
+    if (canonicalKey) excludedKeys.add(canonicalKey);
+  }
+
+  type Candidate = {
+    key: string;
+    customer: string;
+    orderCount: number;
+    lastDate: string;
+    lastCreatedAt: string;
+    hasOrders: boolean;
+  };
+  const candidates = new Map<string, Candidate>();
+
+  for (const order of udhariOrders) {
+    const customer = canonicalizeBranchCustomerName(order.customer ?? "");
+    const key = normalizeCustomerKey(customer);
+    if (!key) continue;
+    const date = typeof order.date === "string" ? order.date : "";
+    const createdAt =
+      typeof order.createdAt === "string" ? order.createdAt : "";
+    const existing = candidates.get(key);
+    if (!existing) {
+      candidates.set(key, {
+        key,
+        customer,
+        orderCount: 1,
+        lastDate: date,
+        lastCreatedAt: createdAt,
+        hasOrders: true,
+      });
+      continue;
+    }
+    existing.orderCount += 1;
+    if (!existing.customer && customer) existing.customer = customer;
+    if (
+      date > existing.lastDate ||
+      (date === existing.lastDate && createdAt > existing.lastCreatedAt)
+    ) {
+      existing.lastDate = date;
+      existing.lastCreatedAt = createdAt;
+    }
+  }
+
+  const seedCustomer = (rawName: string, forceCanonical = false) => {
+    const display = forceCanonical
+      ? canonicalizeBranchCustomerName(rawName)
+      : formatSeededCustomerName(rawName);
+    const key = normalizeCustomerKey(display);
+    if (!key || candidates.has(key)) return;
+    candidates.set(key, {
+      key,
+      customer: display,
+      orderCount: 0,
+      lastDate: "",
+      lastCreatedAt: "",
+      hasOrders: false,
+    });
+  };
+
+  if (udhariBillingCycles) {
+    for (const [rawKey, cycle] of Object.entries(udhariBillingCycles)) {
+      if (cycle !== "monthly") continue;
+      seedCustomer(rawKey);
+    }
+  }
+  seedCustomer("Yojak Bhide", true);
+
+  const list = Array.from(candidates.values()).filter(
+    (candidate) => !excludedKeys.has(candidate.key)
+  );
+
+  list.sort((a, b) => {
+    if (a.hasOrders !== b.hasOrders) return a.hasOrders ? -1 : 1;
+    if (a.hasOrders && b.hasOrders) {
+      if (a.lastDate !== b.lastDate) {
+        return b.lastDate.localeCompare(a.lastDate);
+      }
+      if (a.orderCount !== b.orderCount) {
+        return b.orderCount - a.orderCount;
+      }
+      return a.customer.localeCompare(b.customer);
+    }
+    return a.customer.localeCompare(b.customer);
+  });
+
+  return list.slice(0, limit).map((candidate) => candidate.customer);
+}
+
 export type UdhariTimelineOrderItem = Extract<
   UdhariTimelineItem,
   { kind: "order" }

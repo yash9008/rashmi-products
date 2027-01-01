@@ -69,9 +69,13 @@ import { partitionDailyProducts } from "@/lib/product-order";
 import {
   canonicalizeBranchCustomerName,
   composeOrderNoteWithBranch,
-  formatOrderQtyLabel,
+  extractOrderBranch,
+  formatCompactOrderItemLabel,
   getLoggedBranchTotalsForDate,
+  getRecurringUdhariQuickPicks,
+  groupDayUdhariOrders,
   normalizeCustomerKey,
+  normalizeDeliveryCharge,
   pickNextUnloggedBranch,
   resolveCustomerBranches,
   resolveUdhariBillingCycle,
@@ -1537,16 +1541,21 @@ function QuickAddComposer({
     return match && match.balance > 0 ? match : undefined;
   }, [isIncome, party, pendingUdhariByCustomer]);
 
-  const selectSuggestion = (value: string) => {
+  const selectSuggestion = (
+    value: string,
+    options?: { forceUdhari?: boolean }
+  ) => {
     setParty(value);
     // The toggles belong to the name they were tapped for: picking a different
     // party re-derives Shop/Direct + Cash instead of carrying the old override.
     setChannelOverride(null);
     setModeOverride(null);
     setSelectedBranch(null);
-    const isMonthly =
-      canUseUdhari && isMonthlyUdhariCustomer(value, udhariBillingCycles);
-    if (isMonthly) {
+    const useUdhari =
+      canUseUdhari &&
+      (options?.forceUdhari === true ||
+        isMonthlyUdhariCustomer(value, udhariBillingCycles));
+    if (useUdhari) {
       setModeOverride("udhari");
       setChannelOverride("wholesale");
       const branches = resolveCustomerBranches(value);
@@ -1562,12 +1571,13 @@ function QuickAddComposer({
           )
         );
       }
+      setAutoSumPaused(false);
     }
     setActiveIndex(0);
     setDropdownOpen(false);
     if (showItemsControl) {
       if (!itemsOpen) setItemsOpen(true);
-    } else if (!isMonthly) {
+    } else if (!useUdhari) {
       amountInputRef.current?.focus();
     }
   };
@@ -1959,6 +1969,28 @@ function QuickAddComposer({
       />
     ) : null;
 
+  const recurringUdhariQuickPicks = React.useMemo(
+    () =>
+      isIncome && canUseUdhari
+        ? getRecurringUdhariQuickPicks({
+            udhariOrders: allUdhariOrders,
+            udhariBillingCycles,
+            excludeNames: quickPickOptions,
+            limit: 5,
+          })
+        : [],
+    [
+      isIncome,
+      canUseUdhari,
+      allUdhariOrders,
+      udhariBillingCycles,
+      quickPickOptions,
+    ]
+  );
+  const canonicalPartyKey = normalizeCustomerKey(
+    canonicalizeBranchCustomerName(party)
+  );
+
   const quickPickChips = [
     ...quickPickOptions.map((chip) => {
       const active = party.trim().toLowerCase() === chip.toLowerCase();
@@ -1981,35 +2013,32 @@ function QuickAddComposer({
         </button>
       );
     }),
-    ...(isIncome &&
-    canUseUdhari &&
-    !quickPickOptions.some(
-      (chip) => normalizeCustomerKey(chip) === "yojak bhide"
-    )
-      ? [
-          <button
-            key="yojak-bhide"
-            type="button"
-            onClick={() => selectSuggestion("Yojak Bhide")}
-            className={cn(
-              "inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
-              party.trim().toLowerCase() === "yojak bhide" ||
-                party.trim().toLowerCase() === "yojak bhidhe"
-                ? "border-udhari/40 bg-udhari-soft font-medium text-udhari"
-                : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className="size-1.5 shrink-0 rounded-full bg-udhari"
-            />
-            <span>Yojak Bhide</span>
-            <span className="text-[10px] font-semibold text-udhari/90">
-              Udhari
-            </span>
-          </button>,
-        ]
-      : []),
+    ...recurringUdhariQuickPicks.map((name) => {
+      const active = canonicalPartyKey === normalizeCustomerKey(name);
+      return (
+        <button
+          key={`udhari-${name}`}
+          type="button"
+          aria-pressed={active}
+          onClick={() => selectSuggestion(name, { forceUdhari: true })}
+          className={cn(
+            "inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[13px] font-normal whitespace-nowrap transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] sm:h-auto sm:px-2 sm:py-0.5 sm:text-[11px]",
+            active
+              ? "border-udhari/40 bg-udhari-soft font-medium text-udhari"
+              : "border-transparent bg-muted/75 text-body-ink hover:bg-muted hover:text-foreground"
+          )}
+        >
+          <span
+            aria-hidden="true"
+            className="size-1.5 shrink-0 rounded-full bg-udhari"
+          />
+          <span>{name}</span>
+          <span className="text-[10px] font-semibold text-udhari/90">
+            Udhari
+          </span>
+        </button>
+      );
+    }),
     ...(isIncome && canJumpToUdhari
       ? [
           <button
@@ -3026,6 +3055,20 @@ export function LedgerWorkspace({
   const [expandedGroups, setExpandedGroups] = React.useState<Set<string>>(
     () => new Set()
   );
+  // Expanded customer groups (and branch buckets inside them) in the Credit
+  // given today band; reset whenever the viewed date changes.
+  const [expandedCreditKeys, setExpandedCreditKeys] = React.useState<
+    Set<string>
+  >(() => new Set());
+  const [expandedCreditBranchKeys, setExpandedCreditBranchKeys] =
+    React.useState<Set<string>>(() => new Set());
+  const [expandedCreditDate, setExpandedCreditDate] =
+    React.useState(selectedDate);
+  if (expandedCreditDate !== selectedDate) {
+    setExpandedCreditDate(selectedDate);
+    setExpandedCreditKeys(new Set());
+    setExpandedCreditBranchKeys(new Set());
+  }
 
   const toggleExpandedGroup = React.useCallback((key: string) => {
     setExpandedGroups((prev) => {
@@ -3210,6 +3253,29 @@ export function LedgerWorkspace({
       ) / 100,
     [filteredDayUdhariOrders]
   );
+
+  const dayUdhariGroups = React.useMemo(
+    () => groupDayUdhariOrders(filteredDayUdhariOrders),
+    [filteredDayUdhariOrders]
+  );
+
+  const toggleCreditGroup = (key: string) => {
+    setExpandedCreditKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleCreditBranch = (key: string) => {
+    setExpandedCreditBranchKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
 
   const startEditing = (entry: LedgerEntry) => {
     setEditingId(entry.id);
@@ -4720,24 +4786,72 @@ export function LedgerWorkspace({
         ? "UPI खर्च"
         : "खर्च";
 
+  const renderCreditOrderLine = (
+    order: UdhariOrder,
+    customerBranches: readonly string[]
+  ) => {
+    const { restNote } = extractOrderBranch(order.note, customerBranches);
+    const delivery = normalizeDeliveryCharge(order.deliveryCharge);
+    const metaParts: string[] = [];
+    if (restNote) metaParts.push(restNote);
+    if (delivery !== undefined) {
+      metaParts.push(`+${formatINR(delivery)} delivery`);
+    }
+    return (
+      <li
+        key={order.id}
+        className="flex items-center justify-between gap-2 px-3 py-2"
+      >
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-xs text-foreground">
+            {formatCompactOrderItemLabel(order)}
+          </div>
+          {metaParts.length > 0 && (
+            <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+              {metaParts.join(" · ")}
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <CurrencyAmount
+            value={order.amount}
+            className="text-xs font-medium text-foreground"
+          />
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost"
+            aria-label={`Delete credit order for ${order.customer}`}
+            onClick={() => onDeleteUdhariOrder(order.id)}
+            className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
+          >
+            <Trash2 strokeWidth={1.6} />
+          </Button>
+        </div>
+      </li>
+    );
+  };
+
   const renderCreditGivenBand = () => {
     if (effectiveModeFilter === "upi" || filteredDayUdhariOrders.length === 0) {
       return null;
     }
+    const groups = dayUdhariGroups;
     return (
       <div
         role="group"
         aria-label="Credit given today"
-        className="border-t border-udhari/30 bg-udhari-soft px-4 py-3 sm:px-5"
+        className="border-t border-udhari/30 bg-card"
       >
-        <div className="mb-1.5 flex items-baseline justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="flex items-baseline justify-between gap-2 border-b border-udhari/15 bg-udhari-soft/50 px-4 py-2.5 sm:px-5 dark:bg-udhari/10">
+          <div className="flex flex-wrap items-center gap-2">
             <span
-              className="size-1.5 rounded-full bg-udhari"
+              className="size-1.5 shrink-0 rounded-full bg-udhari"
               aria-hidden="true"
             />
             <span className="text-xs font-medium text-foreground">
-              Credit given today ({filteredDayUdhariOrders.length})
+              Credit given today · {groups.length}{" "}
+              {groups.length === 1 ? "shop" : "shops"}
             </span>
             <span className="hidden text-xs text-muted-foreground sm:inline">
               · separate from cash drawer
@@ -4745,71 +4859,148 @@ export function LedgerWorkspace({
           </div>
           <CurrencyAmount
             value={dayUdhariTotal}
-            className="text-sm font-semibold text-udhari"
+            className="shrink-0 text-sm font-semibold text-udhari"
           />
         </div>
 
-        <ul className="divide-y divide-udhari/30">
-          {filteredDayUdhariOrders.map((order) => (
-            <li
-              key={order.id}
-              className="group relative flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
-            >
-              <div className="flex items-baseline justify-between gap-2 sm:min-w-0 sm:flex-1 sm:justify-start">
-                <span
-                  title={order.customer}
-                  className="truncate text-sm font-normal text-foreground"
+        <ul className="divide-y divide-udhari/15">
+          {groups.map((group) => {
+            const isExpanded = expandedCreditKeys.has(group.customerKey);
+            const customerBranches = resolveCustomerBranches(group.customer);
+            return (
+              <li key={group.customerKey} className="min-w-0">
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleCreditGroup(group.customerKey)}
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-warm/60 sm:px-5"
                 >
-                  {order.customer}
-                </span>
-                <span className="hidden truncate text-xs text-muted-foreground sm:inline">
-                  {formatOrderQtyLabel(order)} · {order.productName}
-                </span>
-                <CurrencyAmount
-                  value={order.amount}
-                  className="shrink-0 text-sm font-medium text-foreground sm:hidden"
-                />
-              </div>
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-udhari/25 bg-udhari-soft text-xs font-semibold text-udhari">
+                    {partyMonogram(group.customer)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span
+                        title={group.customer}
+                        className="truncate text-sm font-medium text-foreground"
+                      >
+                        {group.customer}
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <CurrencyAmount
+                          value={group.totalAmount}
+                          className="text-sm font-semibold text-udhari"
+                        />
+                        <ChevronDown
+                          className={cn(
+                            "size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
+                            isExpanded && "rotate-180"
+                          )}
+                          strokeWidth={1.6}
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {group.itemSummary}
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center rounded-full bg-udhari-soft px-1.5 py-0.5 text-[10px] leading-none font-semibold text-udhari">
+                        Udhari
+                      </span>
+                      {group.hasBranches ? (
+                        <span className="text-[11px] text-muted-foreground">
+                          · {group.branches.length}{" "}
+                          {group.branches.length === 1 ? "branch" : "branches"}
+                        </span>
+                      ) : group.orders.length > 1 ? (
+                        <span className="text-[11px] text-muted-foreground">
+                          · {group.orders.length} items
+                        </span>
+                      ) : null}
+                    </span>
+                  </span>
+                </button>
 
-              <div className="flex items-center justify-between gap-3 sm:shrink-0">
-                <span className="truncate text-xs text-muted-foreground sm:hidden">
-                  {formatOrderQtyLabel(order)} · {order.productName}
-                </span>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  {/* Same reserved slot as a ledger row: the ₹ figure never
-                      blanks on hover, and the trash cannot sit over it. The
-                      slot is the FIRST child of this cluster, so the amount —
-                      not the empty slot — holds the band's right edge and the
-                      link keeps ~8px to the figure; the hover trash appears in
-                      the void left of the link. */}
-                  <div className="flex items-center justify-end sm:w-14 sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100">
-                    <Button
-                      type="button"
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Delete credit order for ${order.customer}`}
-                      onClick={() => onDeleteUdhariOrder(order.id)}
-                      className="text-muted-foreground hover:bg-expense-soft hover:text-expense"
-                    >
-                      <Trash2 strokeWidth={1.6} />
-                    </Button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenCustomerUdhari(order.customer)}
-                    className="text-xs font-medium text-udhari transition-colors hover:underline"
+                {isExpanded && (
+                  <div
+                    className={cn(
+                      "mb-3 overflow-hidden rounded-xl border border-border bg-surface-warm",
+                      isSmUp ? "mr-5 ml-[52px]" : "mx-3 ml-[52px]"
+                    )}
                   >
-                    Open Khata →
-                  </button>
-                  <CurrencyAmount
-                    value={order.amount}
-                    className="hidden text-sm font-medium text-foreground sm:inline-flex"
-                  />
-                </div>
-              </div>
-            </li>
-          ))}
+                    {group.hasBranches ? (
+                      <div className="divide-y divide-border/70">
+                        {group.branches.map((branch) => {
+                          const branchKey = `${group.customerKey}::${branch.label}`;
+                          const branchExpanded =
+                            expandedCreditBranchKeys.has(branchKey);
+                          return (
+                            <div key={branchKey}>
+                              <button
+                                type="button"
+                                aria-expanded={branchExpanded}
+                                onClick={() => toggleCreditBranch(branchKey)}
+                                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-card/60"
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="flex items-center gap-1.5">
+                                    <span className="truncate text-[13px] font-medium text-foreground">
+                                      {branch.label}
+                                    </span>
+                                    <ChevronDown
+                                      className={cn(
+                                        "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
+                                        branchExpanded && "rotate-180"
+                                      )}
+                                      strokeWidth={1.6}
+                                      aria-hidden="true"
+                                    />
+                                  </span>
+                                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                                    {branch.itemSummary}
+                                  </span>
+                                </span>
+                                <CurrencyAmount
+                                  value={branch.totalAmount}
+                                  className="shrink-0 text-sm font-medium text-foreground"
+                                />
+                              </button>
+                              {branchExpanded && (
+                                <ul className="divide-y divide-border/50 border-t border-border/60 bg-card/40">
+                                  {branch.orders.map((order) =>
+                                    renderCreditOrderLine(
+                                      order,
+                                      customerBranches
+                                    )
+                                  )}
+                                </ul>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-border/60">
+                        {group.orders.map((order) =>
+                          renderCreditOrderLine(order, customerBranches)
+                        )}
+                      </ul>
+                    )}
+                    <div className="border-t border-border/70 px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenCustomerUdhari(group.customer)}
+                        className="text-xs font-medium text-udhari transition-colors hover:underline"
+                      >
+                        Open Khata →
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
     );
