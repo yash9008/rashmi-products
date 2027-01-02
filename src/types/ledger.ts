@@ -323,6 +323,10 @@ export interface GroupedTotal {
   prevMonthTotal?: number;
   deltaAmount?: number;
   deltaPercent?: number | null;
+  /** Earned sales view: Udhari orders billed in period for this party. */
+  udhariTotal?: number;
+  /** Earned expense view: e.g. `"Paid in Jan"` for cross-month accrual items. */
+  accrualNote?: string;
 }
 
 export interface StatementMoMComparison {
@@ -457,6 +461,16 @@ export interface MonthlyStatement {
   udhariCohortLive: UdhariCohortLive | null;
   incomeByParty: GroupedTotal[];
   expensesByLabel: GroupedTotal[];
+  /**
+   * Earned sales per party: non-linked Cash + UPI sales plus Udhari orders
+   * billed in the period. Row totals always sum to `earnedIncome`.
+   */
+  salesByParty: GroupedTotal[];
+  /**
+   * Earned P&L expenses per category (accrual-aligned). Row totals always
+   * sum to `earnedExpenses`.
+   */
+  earnedExpensesByLabel: GroupedTotal[];
   momComparison: StatementMoMComparison | null;
 }
 

@@ -227,6 +227,15 @@ export function TreasuryHealthRow({
                 </span>
               </>
             )}
+            {row.value === "upi" && statement.totalUpiChangeReimbursed > 0 && (
+              <>
+                {" "}
+                · − Change via GPay{" "}
+                <span className="font-medium text-expense">
+                  {formatINR(statement.totalUpiChangeReimbursed)}
+                </span>
+              </>
+            )}
           </span>
           <span
             className={cn(
@@ -446,17 +455,33 @@ export function TreasuryHealthRow({
                       <ArrowRight className="size-3" strokeWidth={1.6} />
                     </button>
                   </div>
-                  <span className="num-tabular text-[13px] font-semibold text-foreground">
-                    {statement.udhariBilledThisMonth > 0 ? (
-                      <>{Number(collectedFillPercent.toFixed(1))}% collected</>
-                    ) : statement.linkedUdhariCollectedThisMonth > 0 ? (
-                      <>
-                        {formatINR(statement.linkedUdhariCollectedThisMonth)} collected
-                      </>
-                    ) : (
-                      "No Udhari billed in this period"
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="num-tabular text-[13px] font-semibold text-foreground">
+                      {statement.linkedUdhariCollectedThisMonth >
+                      statement.udhariBilledThisMonth ? (
+                        <>
+                          {formatINR(statement.linkedUdhariCollectedThisMonth)}{" "}
+                          collected ({formatINR(statement.udhariBilledThisMonth)}{" "}
+                          billed)
+                        </>
+                      ) : statement.udhariBilledThisMonth > 0 ? (
+                        <>{Number(collectedFillPercent.toFixed(1))}% collected</>
+                      ) : statement.linkedUdhariCollectedThisMonth > 0 ? (
+                        <>
+                          {formatINR(statement.linkedUdhariCollectedThisMonth)}{" "}
+                          collected
+                        </>
+                      ) : (
+                        "No Udhari billed in this period"
+                      )}
+                    </span>
+                    {statement.linkedUdhariCollectedThisMonth >
+                      statement.udhariBilledThisMonth && (
+                      <span className="text-[11px] text-muted-foreground">
+                        Includes older dues / advances
+                      </span>
                     )}
-                  </span>
+                  </div>
                   <div
                     className="relative h-2.5 w-full overflow-hidden rounded-full bg-muted"
                     role="img"

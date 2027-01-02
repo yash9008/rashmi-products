@@ -183,6 +183,9 @@ export const DailyAuditTable = React.forwardRef<
               const flowOut = scopedExpenses(day, scope);
               const flowNet = scopedNet(day, scope);
               const hasFlows = scopedEntryCount(day, scope) > 0;
+              const hasNetFlow =
+                hasFlows ||
+                (scope === "upi" && day.upiChangeReimbursed > 0);
               return (
                 <button
                   key={day.date}
@@ -241,14 +244,14 @@ export const DailyAuditTable = React.forwardRef<
                     <span
                       className={cn(
                         "font-medium",
-                        !hasFlows
+                        !hasNetFlow
                           ? "text-muted-foreground"
                           : flowNet >= 0
                             ? "text-income"
                             : "text-expense"
                       )}
                     >
-                      {hasFlows ? formatINR(flowNet, { signed: true }) : "—"}
+                      {hasNetFlow ? formatINR(flowNet, { signed: true }) : "—"}
                     </span>
                   </div>
 
@@ -266,6 +269,12 @@ export const DailyAuditTable = React.forwardRef<
                     {day.upiIncome > 0 && scope !== "upi" && (
                       <span className="num-tabular rounded-[6px] bg-primary-soft px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                         UPI in {formatINR(day.upiIncome)}
+                      </span>
+                    )}
+                    {scope !== "all" && day.upiChangeReimbursed > 0 && (
+                      <span className="num-tabular rounded-[6px] bg-surface-warm px-1.5 py-0.5 text-[10px] font-medium text-body-ink">
+                        {scope === "cash" ? "+" : "−"}
+                        {formatINR(day.upiChangeReimbursed)} change
                       </span>
                     )}
                     {day.countVariance !== null && day.countVariance !== 0 && (
@@ -304,6 +313,14 @@ export const DailyAuditTable = React.forwardRef<
                   In <span className="font-medium text-income">{formatINR(scoped.inflow)}</span>
                   {" · "}Out{" "}
                   <span className="font-medium text-foreground">{formatINR(scoped.outflow)}</span>
+                  {scope !== "all" &&
+                    statement.totalUpiChangeReimbursed > 0 && (
+                      <span className="block text-[11px]">
+                        {scope === "cash" ? "+" : "−"}
+                        {formatINR(statement.totalUpiChangeReimbursed)} change via
+                        GPay
+                      </span>
+                    )}
                 </span>
                 {scope !== "upi" && statement.cashBoxMode !== "daily-zero" && (
                   <span>
@@ -569,6 +586,9 @@ export const DailyAuditTable = React.forwardRef<
                   );
                   const hasFlows = scopedEntryCount(day, scope) > 0;
                   const flowNet = scopedNet(day, scope);
+                  const hasUpiFlows =
+                    day.upiIncomeCount + day.upiExpenseCount > 0 ||
+                    day.upiChangeReimbursed > 0;
 
                   if (scope === "cash") {
                     return (
@@ -626,7 +646,18 @@ export const DailyAuditTable = React.forwardRef<
                                 : "text-expense"
                           )}
                         >
-                          {hasFlows ? formatINR(day.cashDayNet, { signed: true }) : "—"}
+                          <span className="inline-flex flex-col items-end gap-0.5">
+                            <span>
+                              {hasFlows
+                                ? formatINR(day.cashDayNet, { signed: true })
+                                : "—"}
+                            </span>
+                            {day.upiChangeReimbursed > 0 && (
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                +{formatINR(day.upiChangeReimbursed)} change
+                              </span>
+                            )}
+                          </span>
                         </TableCell>
                         <TableCell
                           className={cn(
@@ -672,16 +703,25 @@ export const DailyAuditTable = React.forwardRef<
                         <TableCell
                           className={cn(
                             "num-tabular text-right font-medium",
-                            day.upiIncomeCount + day.upiExpenseCount === 0
+                            !hasUpiFlows
                               ? "text-muted-foreground"
                               : day.upiNet >= 0
                                 ? "text-income"
                                 : "text-expense"
                           )}
                         >
-                          {day.upiIncomeCount + day.upiExpenseCount === 0
-                            ? "—"
-                            : formatINR(day.upiNet, { signed: true })}
+                          <span className="inline-flex flex-col items-end gap-0.5">
+                            <span>
+                              {hasUpiFlows
+                                ? formatINR(day.upiNet, { signed: true })
+                                : "—"}
+                            </span>
+                            {day.upiChangeReimbursed > 0 && (
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                −{formatINR(day.upiChangeReimbursed)} change
+                              </span>
+                            )}
+                          </span>
                         </TableCell>
                         <TableCell className="num-tabular pr-5 text-right text-muted-foreground">
                           {day.upiIncomeCount + day.upiExpenseCount}
@@ -862,7 +902,17 @@ export const DailyAuditTable = React.forwardRef<
                           statement.cashNet >= 0 ? "text-income" : "text-expense"
                         )}
                       >
-                        {formatINR(statement.cashNet, { signed: true })}
+                        <span className="inline-flex flex-col items-end gap-0.5">
+                          <span>
+                            {formatINR(statement.cashNet, { signed: true })}
+                          </span>
+                          {statement.totalUpiChangeReimbursed > 0 && (
+                            <span className="text-[10px] font-normal text-muted-foreground">
+                              +{formatINR(statement.totalUpiChangeReimbursed)}{" "}
+                              change via GPay
+                            </span>
+                          )}
+                        </span>
                       </TableCell>
                       <TableCell
                         className={cn(
@@ -891,7 +941,17 @@ export const DailyAuditTable = React.forwardRef<
                           statement.upiNet >= 0 ? "text-income" : "text-expense"
                         )}
                       >
-                        {formatINR(statement.upiNet, { signed: true })}
+                        <span className="inline-flex flex-col items-end gap-0.5">
+                          <span>
+                            {formatINR(statement.upiNet, { signed: true })}
+                          </span>
+                          {statement.totalUpiChangeReimbursed > 0 && (
+                            <span className="text-[10px] font-normal text-muted-foreground">
+                              −{formatINR(statement.totalUpiChangeReimbursed)}{" "}
+                              change via GPay
+                            </span>
+                          )}
+                        </span>
                       </TableCell>
                       <TableCell className="num-tabular pr-5 text-right text-muted-foreground">
                         {statement.days.reduce(

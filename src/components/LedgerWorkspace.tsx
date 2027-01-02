@@ -79,8 +79,10 @@ import { partitionDailyProducts } from "@/lib/product-order";
 import {
   canonicalizeBranchCustomerName,
   composeOrderNoteWithBranch,
+  computeUdhariPaymentMonthAttributions,
   extractOrderBranch,
   formatCompactOrderItemLabel,
+  formatUdhariPaymentCashbookCue,
   getLoggedBranchTotalsForDate,
   getRecurringUdhariQuickPicks,
   groupDayUdhariOrders,
@@ -103,6 +105,7 @@ import {
   type SaleLineItem,
   type UdhariBillingCycle,
   type UdhariOrder,
+  type UdhariPayment,
 } from "@/types/ledger";
 
 export type LedgerViewMode = "split" | "table";
@@ -2961,6 +2964,8 @@ interface LedgerWorkspaceProps {
   partyRates?: PartyRateMap;
   allDays?: Record<string, DayRecord>;
   allUdhariOrders?: UdhariOrder[];
+  /** All Udhari payments — used to derive settled-month cues on Cashbook rows. */
+  udhariPayments?: UdhariPayment[];
   /** The Cashbook date currently open — dates native Udhari orders. */
   selectedDate: string;
   udhariBillingCycles?: Record<string, UdhariBillingCycle>;
@@ -3049,6 +3054,7 @@ export function LedgerWorkspace({
   partyRates,
   allDays,
   allUdhariOrders,
+  udhariPayments = [],
   selectedDate,
   udhariBillingCycles,
   onAddUdhariOrders,
@@ -3161,6 +3167,14 @@ export function LedgerWorkspace({
 
   const effectiveModeFilter: ModeFilter = fixedMode ?? modeFilter;
 
+  const udhariPaymentAttributions = React.useMemo(
+    () =>
+      computeUdhariPaymentMonthAttributions(
+        allUdhariOrders ?? [],
+        udhariPayments
+      ),
+    [allUdhariOrders, udhariPayments]
+  );
 
 
   const filteredEntries = React.useMemo(() => {
@@ -3605,6 +3619,39 @@ export function LedgerWorkspace({
     );
   };
 
+  const renderEntryNoteLine = (entry: LedgerEntry, className: string) => {
+    const cue = entry.udhariPaymentId
+      ? formatUdhariPaymentCashbookCue(
+          udhariPaymentAttributions.get(entry.udhariPaymentId),
+          selectedDate,
+          entry.note
+        )
+      : null;
+    if (cue) {
+      return (
+        <span className={className}>
+          <span
+            className={
+              cue.isPriorMonth
+                ? "font-medium text-udhari"
+                : "font-normal text-muted-foreground"
+            }
+          >
+            {cue.label}
+          </span>
+          {cue.extraNote ? (
+            <span className="font-normal text-muted-foreground">
+              {" · "}
+              {cue.extraNote}
+            </span>
+          ) : null}
+        </span>
+      );
+    }
+    if (!entry.note) return null;
+    return <span className={className}>{entry.note}</span>;
+  };
+
   const renderEditAccrualBlock = (entry: LedgerEntry) => {
     if (entry.type !== "expense") return null;
     const dayYM = getYearMonth(selectedDate);
@@ -4019,10 +4066,9 @@ export function LedgerWorkspace({
               )}
             {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
-            {entry.note && (
-              <span className="truncate text-xs leading-snug text-muted-foreground">
-                {entry.note}
-              </span>
+            {renderEntryNoteLine(
+              entry,
+              "truncate text-xs leading-snug text-muted-foreground"
             )}
           </div>
 
@@ -4565,10 +4611,9 @@ export function LedgerWorkspace({
                   {showModeColumn && entry.mode === "upi" && <UpiBadge />}
                   {renderAccrualBadge(entry)}
                   {renderEntrySettlementMeta(entry)}
-                  {entry.note && (
-                    <span className="min-w-0 line-clamp-2 break-words">
-                      {entry.note}
-                    </span>
+                  {renderEntryNoteLine(
+                    entry,
+                    "min-w-0 line-clamp-2 break-words"
                   )}
                 </div>
               </div>
@@ -4824,10 +4869,9 @@ export function LedgerWorkspace({
               )}
             {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
-            {entry.note && (
-              <span className="truncate text-xs leading-snug text-muted-foreground">
-                {entry.note}
-              </span>
+            {renderEntryNoteLine(
+              entry,
+              "truncate text-xs leading-snug text-muted-foreground"
             )}
           </div>
         </TableCell>
@@ -5344,10 +5388,9 @@ export function LedgerWorkspace({
             </span>
             {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
-            {entry.note && (
-              <span className="line-clamp-1 text-[12px] leading-tight text-muted-foreground">
-                {entry.note}
-              </span>
+            {renderEntryNoteLine(
+              entry,
+              "line-clamp-1 text-[12px] leading-tight text-muted-foreground"
             )}
           </span>
           <CurrencyAmount

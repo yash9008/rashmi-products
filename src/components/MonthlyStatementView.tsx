@@ -17,6 +17,7 @@ import {
   shiftYearMonth,
 } from "@/lib/format";
 import { buildStatementsPeriodsRail } from "@/lib/statements-rail";
+import { computeUdhariPaymentMonthAttributions } from "@/lib/udhari";
 import type {
   AvailableMonthSummary,
   CustomerChannel,
@@ -221,6 +222,18 @@ export function MonthlyStatementView({
     () => buildBilledByDate(udhariOrders),
     [udhariOrders]
   );
+  const udhariPaymentAttributions = React.useMemo(
+    () =>
+      computeUdhariPaymentMonthAttributions(
+        store.udhariOrders ?? [],
+        store.udhariPayments ?? []
+      ),
+    [store.udhariOrders, store.udhariPayments]
+  );
+  const hasStatementActivity =
+    statement.activeDaysCount > 0 ||
+    statement.udhariOrderCount > 0 ||
+    statement.accrualExpensesIncluded > 0;
 
   /* ----------------------------- Attention strip ---------------------------- */
   const attentionItems = React.useMemo(() => {
@@ -625,7 +638,7 @@ export function MonthlyStatementView({
         </div>
       )}
 
-      {statement.activeDaysCount === 0 ? (
+      {!hasStatementActivity ? (
         <>
           <section
             aria-label="Empty period"
@@ -691,6 +704,8 @@ export function MonthlyStatementView({
             scope={scope}
             expanded={breakdownExpanded}
             onToggleExpanded={() => setBreakdownExpanded((prev) => !prev)}
+            daysByDate={daysByDate}
+            udhariPaymentAttributions={udhariPaymentAttributions}
             partyChannels={partyChannels}
             udhariPartyKeys={udhariPartyKeys}
             onSetPartyChannel={onSetPartyChannel}
@@ -956,6 +971,7 @@ export function MonthlyStatementView({
         daySummary={auditSummary}
         dayRecord={auditDate ? daysByDate[auditDate] ?? null : null}
         dayUdhariOrders={auditOrders}
+        udhariPaymentAttributions={udhariPaymentAttributions}
         onOpenInCashbook={onInspectDate}
       />
     </div>

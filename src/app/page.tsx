@@ -4415,6 +4415,7 @@ export default function DailyCashTallyPage() {
               partyRates={store.partyRates}
               allDays={store.days}
               allUdhariOrders={store.udhariOrders}
+              udhariPayments={store.udhariPayments}
               selectedDate={selectedDate}
               udhariBillingCycles={store.udhariBillingCycles}
               onAddUdhariOrders={handleAddUdhariOrders}

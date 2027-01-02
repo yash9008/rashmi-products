@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { computeMonthlyStatement } from "@/lib/accounting";
 import { collectUdhariPartyKeys, toPaise } from "@/lib/party-channels";
+import { computeUdhariPaymentMonthAttributions } from "@/lib/udhari";
 import {
   buildCashBoxWalkParts,
   buildCumulativeSeries,
@@ -10,6 +11,7 @@ import {
   buildEarnedIncomeSplit,
   buildEarnedSplitParts,
   buildProfitBridge,
+  buildReceivedPartyUdhariCues,
   buildReceivedProfitGapCues,
   computeIncomeChannelSplit,
   deriveIncomeChannelRows,
@@ -27,6 +29,7 @@ import type {
   LedgerStore,
   MonthlyStatement,
   UdhariOrder,
+  UdhariPayment,
 } from "@/types/ledger";
 
 function makeEntry(
@@ -783,4 +786,163 @@ test("Received-profit cues: expenses paid in another month use timing wording an
     },
   ]);
   assert.equal(cues.some((cue) => cue.key === "udhari"), false);
+});
+
+/* ----------------------- Statements CA alignment -------------------------- */
+
+function makeDatedRecord(
+  date: string,
+  entries: LedgerEntry[] = []
+): DayRecord {
+  return {
+    date,
+    entries,
+    openingCashOverride: null,
+    cashAdded: 0,
+    cashDeposited: 0,
+    actualCashCount: null,
+  };
+}
+
+function makeDatedStore(days: DayRecord[]): LedgerStore {
+  return {
+    version: 1,
+    cashBoxMode: "continuous",
+    days: Object.fromEntries(days.map((day) => [day.date, day])),
+    knownIncomeParties: [],
+    knownExpenseLabels: [],
+    products: [],
+    udhariOrders: [],
+    udhariPayments: [],
+    knownUdhariCustomers: [],
+  };
+}
+
+test("Cumulative Earned Profit endpoint matches statement.earnedProfit with For-month accrual", () => {
+  const store = makeDatedStore([
+    makeDatedRecord("2026-12-05", [
+      makeEntry("inc-dec", 150000, { party: "Dec sale" }),
+    ]),
+    makeDatedRecord("2027-01-03", [
+      makeEntry("rent-jan-for-dec", 90000, {
+        type: "expense",
+        party: "Rent",
+        mode: "cash",
+        accrualMonth: "2026-12",
+      }),
+    ]),
+    makeDatedRecord("2027-01-05", [
+      makeEntry("inc-jan", 100000, { party: "Jan sale" }),
+    ]),
+  ]);
+
+  const dec = computeMonthlyStatement("2026-12", store, "2027-02-15");
+  const jan = computeMonthlyStatement("2027-01", store, "2027-02-15");
+  assert.equal(dec.earnedProfit, 60000);
+  assert.equal(dec.accrualExpensesIncluded, 90000);
+  assert.equal(jan.earnedProfit, 100000);
+  assert.equal(jan.accrualExpensesExcluded, 90000);
+
+  for (const statement of [dec, jan]) {
+    const series = buildCumulativeSeries(
+      statement.days,
+      store.days,
+      store.udhariOrders ?? [],
+      "all",
+      {
+        mode: statement.mode,
+        yearMonth: statement.yearMonth,
+        excludedItems: statement.accrualExcludedItems,
+        includedTotal: statement.accrualExpensesIncluded,
+      }
+    );
+    const last = series[series.length - 1];
+    assert.equal(
+      last.earnedCumulative,
+      statement.earnedProfit,
+      `${statement.yearMonth} cumulative earned endpoint must equal earnedProfit`
+    );
+  }
+});
+
+test("Received party Udhari cues: pure prior-month collection vs mixed current sale", () => {
+  const orders: UdhariOrder[] = [
+    {
+      id: "o-dec-aarekar",
+      date: "2026-12-18",
+      customer: "aarekar",
+      productName: "Puranpoli",
+      quantity: 1,
+      unit: "pkt",
+      unitRate: 4625,
+      amount: 4625,
+      createdAt: "2026-12-18T10:00:00.000Z",
+    },
+    {
+      id: "o-dec-anand",
+      date: "2026-12-10",
+      customer: "Anand",
+      productName: "Puranpoli",
+      quantity: 1,
+      unit: "pkt",
+      unitRate: 2000,
+      amount: 2000,
+      createdAt: "2026-12-10T10:00:00.000Z",
+    },
+  ];
+  const payments: UdhariPayment[] = [
+    {
+      id: "pay-aarekar",
+      date: "2027-01-05",
+      customer: "aarekar",
+      amount: 4625,
+      mode: "upi",
+      ledgerEntryId: "e-aarekar",
+      createdAt: "2027-01-05T10:00:00.000Z",
+    },
+    {
+      id: "pay-anand",
+      date: "2027-01-06",
+      customer: "Anand",
+      amount: 2000,
+      mode: "cash",
+      ledgerEntryId: "e-anand-udhari",
+      createdAt: "2027-01-06T10:00:00.000Z",
+    },
+  ];
+  const attributions = computeUdhariPaymentMonthAttributions(orders, payments);
+  const daysByDate: Record<string, DayRecord> = {
+    "2027-01-05": makeDatedRecord("2027-01-05", [
+      makeEntry("e-aarekar", 4625, {
+        party: "aarekar",
+        mode: "upi",
+        udhariPaymentId: "pay-aarekar",
+      }),
+    ]),
+    "2027-01-06": makeDatedRecord("2027-01-06", [
+      makeEntry("e-anand-sale", 5000, { party: "Anand", mode: "cash" }),
+      makeEntry("e-anand-udhari", 2000, {
+        party: "Anand",
+        mode: "cash",
+        udhariPaymentId: "pay-anand",
+      }),
+    ]),
+  };
+
+  const cues = buildReceivedPartyUdhariCues(
+    daysByDate,
+    "2027-01-01",
+    "2027-01-31",
+    attributions,
+    "all"
+  );
+  const aarekar = cues.get("aarekar");
+  assert.equal(aarekar?.kind, "full");
+  assert.equal(aarekar?.priorMonthAmount, 4625);
+  assert.equal(aarekar?.label, "For Dec Udhari");
+
+  const anand = cues.get("anand");
+  assert.equal(anand?.kind, "partial");
+  assert.equal(anand?.priorMonthAmount, 2000);
+  assert.equal(anand?.label, "incl. ₹2,000 For Dec Udhari");
 });

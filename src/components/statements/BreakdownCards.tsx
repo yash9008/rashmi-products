@@ -9,23 +9,30 @@ import { formatINR } from "@/lib/format";
 import { CHANNEL_LABELS, isSyntheticWalkInParty } from "@/lib/party-channels";
 import type {
   CustomerChannel,
+  DayRecord,
   GroupedTotal,
   MonthlyStatement,
 } from "@/types/ledger";
+import type { UdhariPaymentMonthAttribution } from "@/lib/udhari";
 import type { ProductChannelFilter } from "@/lib/product-analytics";
 import {
   BREAKDOWN_LIMIT,
-  buildDualToneShares,
+  buildChannelShares,
+  buildReceivedPartyUdhariCues,
   channelLabel,
   computeIncomeChannelSplit,
+  isUdhariOnlyRow,
   scopedBreakdown,
   scopedTotals,
   UPI_OUT_SEGMENT_CLASS,
   type ChannelScope,
+  type ReceivedPartyUdhariCue,
 } from "./helpers";
 
 /** Local view filter — it never touches an accounting total. */
 type ChannelFilter = ProductChannelFilter;
+type PartyBasis = "sales" | "received";
+type ExpenseBasis = "earned" | "paid";
 
 const CHANNEL_FILTER_OPTIONS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -33,11 +40,25 @@ const CHANNEL_FILTER_OPTIONS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "direct", label: "Direct" },
 ];
 
+const PARTY_BASIS_OPTIONS: Array<{ value: PartyBasis; label: string }> = [
+  { value: "sales", label: "Sales" },
+  { value: "received", label: "Received" },
+];
+
+const EXPENSE_BASIS_OPTIONS: Array<{ value: ExpenseBasis; label: string }> = [
+  { value: "earned", label: "This Month" },
+  { value: "paid", label: "Paid Here" },
+];
+
 interface BreakdownCardsProps {
   statement: MonthlyStatement;
   scope: ChannelScope;
   expanded: boolean;
   onToggleExpanded: () => void;
+  /** Raw day records for received-party Udhari month cues. */
+  daysByDate: Record<string, DayRecord>;
+  /** Live month attribution per Udhari payment id. */
+  udhariPaymentAttributions?: Map<string, UdhariPaymentMonthAttribution>;
   /** Explicit channel overrides keyed by `normalizePartyKey(name)`. */
   partyChannels?: Record<string, CustomerChannel>;
   /** Normalised Udhari customer keys — they resolve `Shop` by default. */
@@ -72,10 +93,7 @@ function MoMDeltaBadge({
       ) : (
         <ArrowDown className="size-2.5" strokeWidth={1.6} aria-hidden="true" />
       )}
-      <span>
-        {row.deltaPercent >= 0 ? "+" : ""}
-        {row.deltaPercent.toFixed(0)}%
-      </span>
+      <span>{Math.abs(row.deltaPercent).toFixed(0)}%</span>
     </span>
   );
 }
@@ -87,6 +105,7 @@ function BreakdownRowItem({
   kind,
   channel,
   onToggleChannel,
+  udhariCue,
 }: {
   row: GroupedTotal;
   scope: ChannelScope;
@@ -95,19 +114,38 @@ function BreakdownRowItem({
   /** Income only, and only for a named party (never a Walk-in row). */
   channel?: CustomerChannel;
   onToggleChannel?: () => void;
+  /** Received view only: prior-month Udhari collection cue for this party. */
+  udhariCue?: ReceivedPartyUdhariCue;
 }) {
-  const dual = buildDualToneShares(row);
+  const shares = buildChannelShares(row);
+  const udhariTotal = row.udhariTotal ?? 0;
+  const udhariOnly = kind === "income" && isUdhariOnlyRow(row, scope);
   const barWidth = Math.min(100, Math.max(0, row.sharePercent));
   // In a single-channel scope the row total is already that channel's —
   // a dual-tone bar would claim the other channel's share, so stay single.
   const cashWidth =
-    scope === "all" ? (barWidth * dual.cashPercent) / 100 : barWidth;
+    scope === "all" ? (barWidth * shares.cashPercent) / 100 : barWidth;
   const upiWidth =
-    scope === "all" ? (barWidth * dual.upiPercent) / 100 : 0;
+    scope === "all" ? (barWidth * shares.upiPercent) / 100 : 0;
+  const udhariWidth =
+    scope === "all" ? (barWidth * shares.udhariPercent) / 100 : 0;
 
   const cashSegmentClass = kind === "income" ? "bg-income" : "bg-expense";
   const upiSegmentClass =
     kind === "income" ? "bg-primary" : UPI_OUT_SEGMENT_CLASS;
+
+  const splitParts: string[] = [];
+  if (scope === "all" && row.cashTotal + row.upiTotal + udhariTotal > 0) {
+    if (row.cashTotal > 0) {
+      splitParts.push(`Cash ${shares.cashPercent.toFixed(0)}%`);
+    }
+    if (row.upiTotal > 0) {
+      splitParts.push(`UPI ${shares.upiPercent.toFixed(0)}%`);
+    }
+    if (udhariTotal > 0) {
+      splitParts.push(`Udhari ${shares.udhariPercent.toFixed(0)}%`);
+    }
+  }
 
   const amount = (
     <CurrencyAmount
@@ -129,7 +167,19 @@ function BreakdownRowItem({
           {row.name}
         </span>
         <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
-          <span>{channelLabel(row, scope)}</span>
+          <span className={cn(udhariOnly && "font-medium text-udhari")}>
+            {channelLabel(row, scope)}
+          </span>
+          {row.accrualNote && (
+            <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">
+              {row.accrualNote}
+            </span>
+          )}
+          {udhariCue && (
+            <span className="inline-flex items-center rounded-full bg-udhari-soft px-1.5 py-px text-[10px] font-medium text-udhari">
+              {udhariCue.label}
+            </span>
+          )}
           {channel && (
             <>
               <span aria-hidden="true">·</span>
@@ -163,8 +213,8 @@ function BreakdownRowItem({
           className="flex h-1.5 min-w-[72px] flex-1 gap-[2px] overflow-hidden rounded-full bg-muted lg:min-w-[140px]"
           role="img"
           aria-label={
-            scope === "all" && row.cashTotal + row.upiTotal > 0
-              ? `${row.name} split: Cash ${dual.cashPercent.toFixed(0)}%, UPI ${dual.upiPercent.toFixed(0)}%`
+            splitParts.length > 0
+              ? `${row.name} split: ${splitParts.join(", ")}`
               : undefined
           }
         >
@@ -180,6 +230,12 @@ function BreakdownRowItem({
                 <div
                   className={cn("h-full min-w-[3px]", upiSegmentClass)}
                   style={{ width: `${upiWidth}%` }}
+                />
+              )}
+              {udhariWidth > 0 && (
+                <div
+                  className="h-full min-w-[3px] bg-udhari"
+                  style={{ width: `${udhariWidth}%` }}
                 />
               )}
             </>
@@ -253,6 +309,8 @@ export function BreakdownCards({
   scope,
   expanded,
   onToggleExpanded,
+  daysByDate,
+  udhariPaymentAttributions,
   partyChannels,
   udhariPartyKeys,
   onSetPartyChannel,
@@ -285,9 +343,63 @@ export function BreakdownCards({
     onChannelFilterChange?.(filter);
   };
 
+  // Sales | Received basis — period-keyed, defaults to Sales in All Business.
+  // Cash / UPI scopes always show received (Udhari orders have no channel).
+  const [partyBasisState, setPartyBasisState] = React.useState<{
+    period: string;
+    basis: PartyBasis;
+  }>({ period: statementPeriodKey, basis: "sales" });
+  const localPartyBasis: PartyBasis =
+    partyBasisState.period === statementPeriodKey
+      ? partyBasisState.basis
+      : "sales";
+  const effectivePartyBasis: PartyBasis =
+    scope === "all" ? localPartyBasis : "received";
+  const setPartyBasis = (basis: PartyBasis) =>
+    setPartyBasisState({ period: statementPeriodKey, basis });
+
+  // This Month | Paid Here expense basis — period-keyed, defaults to earned.
+  const [expenseBasisState, setExpenseBasisState] = React.useState<{
+    period: string;
+    basis: ExpenseBasis;
+  }>({ period: statementPeriodKey, basis: "earned" });
+  const localExpenseBasis: ExpenseBasis =
+    expenseBasisState.period === statementPeriodKey
+      ? expenseBasisState.basis
+      : "earned";
+  const canToggleExpenseBasis =
+    scope === "all" &&
+    statement.mode === "monthly" &&
+    (statement.accrualExpensesIncluded > 0 ||
+      statement.accrualExpensesExcluded > 0);
+  const effectiveExpenseBasis: ExpenseBasis =
+    scope === "all" && statement.mode === "monthly"
+      ? localExpenseBasis
+      : "paid";
+  const setExpenseBasis = (basis: ExpenseBasis) =>
+    setExpenseBasisState({ period: statementPeriodKey, basis });
+
+  const isSalesBasis = effectivePartyBasis === "sales";
+  const incomePanelTotal = isSalesBasis
+    ? statement.earnedIncome
+    : scoped.inflow;
+  const salesByPartyRows = statement.salesByParty;
+  const incomeByPartyRows = statement.incomeByParty;
+
   const fullIncomeRows = React.useMemo(
-    () => scopedBreakdown(statement.incomeByParty, scope, scoped.inflow),
-    [statement.incomeByParty, scope, scoped.inflow]
+    () =>
+      scopedBreakdown(
+        isSalesBasis ? salesByPartyRows : incomeByPartyRows,
+        scope,
+        incomePanelTotal
+      ),
+    [
+      isSalesBasis,
+      salesByPartyRows,
+      incomeByPartyRows,
+      scope,
+      incomePanelTotal,
+    ]
   );
   const incomeSplit = React.useMemo(
     () => computeIncomeChannelSplit(fullIncomeRows, partyChannels, udhariPartyKeys),
@@ -314,10 +426,39 @@ export function BreakdownCards({
         : 0,
   }));
 
+  const receivedUdhariCues = React.useMemo(
+    () =>
+      !isSalesBasis
+        ? buildReceivedPartyUdhariCues(
+            daysByDate,
+            statement.startDate,
+            statement.endDate,
+            udhariPaymentAttributions,
+            scope
+          )
+        : new Map<string, ReceivedPartyUdhariCue>(),
+    [
+      isSalesBasis,
+      daysByDate,
+      statement.startDate,
+      statement.endDate,
+      udhariPaymentAttributions,
+      scope,
+    ]
+  );
+
+  const expenseSourceRows =
+    effectiveExpenseBasis === "earned"
+      ? statement.earnedExpensesByLabel
+      : statement.expensesByLabel;
+  const expensePanelTotal =
+    effectiveExpenseBasis === "earned"
+      ? statement.earnedExpenses
+      : scoped.outflow;
   const expenseRows = scopedBreakdown(
-    statement.expensesByLabel,
+    expenseSourceRows,
     scope,
-    scoped.outflow
+    expensePanelTotal
   );
 
   const visibleIncomeRows = expanded
@@ -333,10 +474,26 @@ export function BreakdownCards({
   const momLabel = mom && scope === "all" ? mom.comparisonRangeLabel : null;
 
   const incomeHeaderTotal =
-    channelFilter === "all" ? scoped.inflow : filteredIncomeTotal;
+    channelFilter === "all" ? incomePanelTotal : filteredIncomeTotal;
 
   const filterLabel =
     channelFilter === "wholesale" ? "Wholesale" : "Direct";
+
+  const incomeCardTitle = isSalesBasis
+    ? "Sales by Party"
+    : scope === "upi"
+      ? "UPI Inflow by Party"
+      : "Money Received";
+  const incomeCardSubtitle = isSalesBasis
+    ? "Cash + UPI + Udhari · Share of panel"
+    : scope === "cash"
+      ? "Cash received · Share of panel"
+      : scope === "upi"
+        ? "UPI received · Share of panel"
+        : "Cash + UPI received · Share of panel";
+  const incomeCardSubtitleTitle = isSalesBasis
+    ? "Earned sales in this period — Cash + UPI sales plus Udhari billed. Share of panel."
+    : "Cash/UPI actually received in this period (incl. Udhari collections received). Share of panel.";
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
@@ -346,14 +503,12 @@ export function BreakdownCards({
           <div className="flex items-start justify-between gap-2 sm:items-center">
             <div className="flex min-w-0 flex-col gap-0.5">
               <div className="flex min-w-0 flex-wrap items-baseline gap-2">
-                <h2 className="metric-label">
-                  {scope === "upi" ? "UPI Inflow by Party" : "Income by Party"}
-                </h2>
+                <h2 className="metric-label">{incomeCardTitle}</h2>
                 <span
                   className="hidden shrink-0 text-[10px] text-muted-foreground min-[420px]:inline"
-                  title="Cash/UPI actually received in this period (incl. Udhari collections received). Earned income (₹ totals in the bridge/KPIs) also counts Udhari billed."
+                  title={incomeCardSubtitleTitle}
                 >
-                  Received only · Share of panel
+                  {incomeCardSubtitle}
                 </span>
                 {/* Unfiltered: desktop keeps the Top-3 share, mobile hands
                     that space to the channel split strip below. Filtered: the
@@ -376,7 +531,7 @@ export function BreakdownCards({
                 )}
               </div>
               <span className="text-[10px] text-muted-foreground min-[420px]:hidden">
-                Received only · Share of panel
+                {incomeCardSubtitle}
               </span>
             </div>
             <CurrencyAmount
@@ -406,28 +561,54 @@ export function BreakdownCards({
               </span>
             )}
 
-            {/* View filter — never printed, and it never edits a figure. */}
-            <div
-              role="group"
-              aria-label="Filter income parties by channel"
-              className="no-print flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
-            >
-              {CHANNEL_FILTER_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={channelFilter === option.value}
-                  onClick={() => setChannelFilter(option.value)}
-                  className={cn(
-                    "rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-colors",
-                    channelFilter === option.value
-                      ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
+            {/* View toggles — never printed, and they never edit a figure. */}
+            <div className="no-print flex shrink-0 flex-wrap items-center gap-1.5">
+              {scope === "all" && (
+                <div
+                  role="group"
+                  aria-label="Income basis"
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
                 >
-                  {option.label}
-                </button>
-              ))}
+                  {PARTY_BASIS_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={effectivePartyBasis === option.value}
+                      onClick={() => setPartyBasis(option.value)}
+                      className={cn(
+                        "rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-colors",
+                        effectivePartyBasis === option.value
+                          ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div
+                role="group"
+                aria-label="Filter income parties by channel"
+                className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
+              >
+                {CHANNEL_FILTER_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={channelFilter === option.value}
+                    onClick={() => setChannelFilter(option.value)}
+                    className={cn(
+                      "rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-colors",
+                      channelFilter === option.value
+                        ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -436,7 +617,9 @@ export function BreakdownCards({
           <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
             <p className="text-sm text-muted-foreground">
               {taggedIncomeRows.length === 0
-                ? "No income entries in this period."
+                ? isSalesBasis
+                  ? "No sales in this period."
+                  : "No income entries in this period."
                 : `No ${filterLabel} parties in this period.`}
             </p>
             {taggedIncomeRows.length > 0 && (
@@ -461,6 +644,7 @@ export function BreakdownCards({
                 channel={
                   isSyntheticWalkInParty(row.name) ? undefined : row.channel
                 }
+                udhariCue={receivedUdhariCues.get(row.name.trim().toLowerCase())}
                 onToggleChannel={
                   onSetPartyChannel
                     ? () =>
@@ -500,25 +684,58 @@ export function BreakdownCards({
 
       {/* Expenses by category */}
       <section className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] print-exact print-reset print-avoid-break">
-        <div className="flex items-start justify-between gap-2 border-b border-border/70 bg-surface-warm px-4 py-3 sm:items-center sm:px-5">
-          <div className="flex min-w-0 items-baseline gap-2">
-            <h2 className="metric-label">Expenses by Category</h2>
-            <span className="shrink-0 text-[10px] text-muted-foreground">
-              Share of panel
-            </span>
-            {expenseRows.length >= 3 && (
-              <span className="num-tabular shrink-0 rounded-full bg-expense-soft px-1.5 py-0.5 text-[10px] font-medium text-expense">
-                Top 3 = {topThreeShare(expenseRows).toFixed(0)}%
+        <div className="flex flex-col gap-2 border-b border-border/70 bg-surface-warm px-4 py-3 sm:px-5">
+          <div className="flex items-start justify-between gap-2 sm:items-center">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+              <h2 className="metric-label">Expenses by Category</h2>
+              <span className="shrink-0 text-[10px] text-muted-foreground">
+                Share of panel
               </span>
-            )}
+              {expenseRows.length >= 3 && (
+                <span className="num-tabular shrink-0 rounded-full bg-expense-soft px-1.5 py-0.5 text-[10px] font-medium text-expense">
+                  Top 3 = {topThreeShare(expenseRows).toFixed(0)}%
+                </span>
+              )}
+            </div>
+            <CurrencyAmount
+              value={expensePanelTotal}
+              className={cn(
+                "shrink-0 text-sm font-semibold",
+                expensePanelTotal > 0 ? "text-expense" : "text-muted-foreground"
+              )}
+            />
           </div>
-          <CurrencyAmount
-            value={scoped.outflow}
-            className={cn(
-              "shrink-0 text-sm font-semibold",
-              scoped.outflow > 0 ? "text-expense" : "text-muted-foreground"
-            )}
-          />
+          {canToggleExpenseBasis && (
+            <div className="flex items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label="Expense timing basis"
+                className="no-print inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
+              >
+                {EXPENSE_BASIS_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={effectiveExpenseBasis === option.value}
+                    onClick={() => setExpenseBasis(option.value)}
+                    title={
+                      option.value === "earned"
+                        ? "Expenses counted in this month's P&L (incl. For-month accrual)"
+                        : "Expenses actually paid in this period"
+                    }
+                    className={cn(
+                      "rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-colors",
+                      effectiveExpenseBasis === option.value
+                        ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {expenseRows.length === 0 ? (
