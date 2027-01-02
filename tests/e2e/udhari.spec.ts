@@ -19,6 +19,97 @@ async function openUdhari(
 }
 
 test.describe("Udhari flows (desktop)", () => {
+  test("Yojak Bhide row selects reliably; Shop pill keeps only its visible hit area", async ({
+    page,
+  }) => {
+    const { pushedOps } = await openUdhari(page, {
+      theme: "dark",
+      viewport: { width: 1280, height: 860 },
+    });
+
+    const customerList = page.getByRole("complementary", {
+      name: "Udhari customers",
+    });
+    const detail = page.getByRole("region", {
+      name: "Customer accumulation statement",
+    });
+    const yojakRow = customerList.getByRole("button", {
+      name: /View Yojak Bhide khata/i,
+    });
+    const yojakItem = customerList.locator("ul > li").filter({
+      has: page.getByText("Yojak Bhide", { exact: true }),
+    });
+    const yojakShopBadge = yojakItem.getByRole("button", {
+      name: /Channel: Shop\. Switch to Direct/,
+    });
+    const channelOps = () =>
+      pushedOps.filter(
+        (op) =>
+          op.kind === "update_settings" &&
+          op.partyChannels?.["yojak bhide"] === "direct"
+      );
+
+    // Baseline: select a different customer first.
+    await customerList
+      .getByRole("button", { name: /View Khedekar Caterers khata/i })
+      .click();
+    await expect(
+      detail.getByRole("heading", { name: "Khedekar Caterers" })
+    ).toBeVisible();
+
+    // Default click targets the row center — previously intercepted by the
+    // Shop pill hit-slop and toggled the channel instead of selecting Yojak.
+    await yojakRow.click();
+    await expect(detail.getByRole("heading", { name: "Yojak Bhide" })).toBeVisible();
+    await expect(
+      detail.getByRole("button", { name: /Channel: Shop\. Switch to Direct/ })
+    ).toBeVisible();
+    expect(channelOps()).toHaveLength(0);
+
+    // Edge 1: 3px above the visible pill used to fall inside its invisible
+    // `after:-inset-y-1.5` hit target. It must now select the row.
+    await customerList
+      .getByRole("button", { name: /View Khedekar Caterers khata/i })
+      .click();
+    const badgeBox = await yojakShopBadge.boundingBox();
+    expect(badgeBox).not.toBeNull();
+    if (badgeBox) {
+      await page.mouse.click(
+        badgeBox.x + badgeBox.width / 2,
+        badgeBox.y - 3
+      );
+    }
+    await expect(detail.getByRole("heading", { name: "Yojak Bhide" })).toBeVisible();
+    expect(channelOps()).toHaveLength(0);
+
+    // Edge 2: the non-interactive Monthly badge must let the click fall through
+    // to row selection (no dead pointer-events zone around the channel pill).
+    await customerList
+      .getByRole("button", { name: /View Khedekar Caterers khata/i })
+      .click();
+    const monthlyBadgeBox = await yojakItem
+      .getByText("Monthly", { exact: true })
+      .boundingBox();
+    expect(monthlyBadgeBox).not.toBeNull();
+    if (monthlyBadgeBox) {
+      await page.mouse.click(
+        monthlyBadgeBox.x + monthlyBadgeBox.width / 2,
+        monthlyBadgeBox.y + monthlyBadgeBox.height / 2
+      );
+    }
+    await expect(detail.getByRole("heading", { name: "Yojak Bhide" })).toBeVisible();
+    expect(channelOps()).toHaveLength(0);
+
+    // The tightened pill itself still works as its own toggle target.
+    await yojakItem
+      .getByRole("button", { name: /Channel: Shop\. Switch to Direct/ })
+      .click();
+    await expect(
+      detail.getByRole("button", { name: /Channel: Direct\. Switch to Shop/ })
+    ).toBeVisible();
+    await expect.poll(() => channelOps().length).toBe(1);
+  });
+
   test("month cohort pills, Pending/Cleared toggle, cross-tab search & month chips", async ({
     page,
   }) => {
@@ -205,12 +296,11 @@ test.describe("Udhari flows (desktop)", () => {
     await openUdhari(page, { theme: "dark", viewport: { width: 1280, height: 860 } });
 
     // Select Yojak Bhide (monthly billing cycle → exposes Month scope too).
-    // Click the left area of the row button so the inline Shop/Direct channel
-    // badge near the center of the card at 1280px doesn't intercept the click.
+    // Default center click must select the row even with the rich metadata.
     await page
       .getByRole("complementary", { name: "Udhari customers" })
       .getByRole("button", { name: /View Yojak Bhide khata/i })
-      .click({ position: { x: 20, y: 24 } });
+      .click();
 
     const detail = page.getByRole("region", {
       name: "Customer accumulation statement",
