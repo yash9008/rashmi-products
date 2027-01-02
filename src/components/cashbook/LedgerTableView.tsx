@@ -36,6 +36,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { SlidingToggleGroup } from "@/components/ui/sliding-segmented";
 import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
+import type { SplitExpenseEntryPayload } from "@/lib/split-expense";
 import { getDefaultEntryLabel } from "@/lib/format";
 import {
   groupLedgerEntries,
@@ -96,6 +97,7 @@ export interface LedgerTableViewProps {
   onAddUdhariOrders?: (payloads: UdhariOrderPayload[]) => void;
   onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: EntryAddPayload) => void;
+  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => boolean;
   onOpenUdhariDrawer: (prefillCustomer?: string) => void;
   onOpenCustomerUdhari: (customer: string) => void;
   editor: LedgerRowEditor;
@@ -144,6 +146,7 @@ export function LedgerTableView({
   onAddUdhariOrders,
   onOpenShopRates,
   onAddEntry,
+  onAddSplitExpense,
   onOpenUdhariDrawer,
   onOpenCustomerUdhari,
   editor,
@@ -895,6 +898,7 @@ export function LedgerTableView({
                 }
                 onOpenShopRates={onOpenShopRates}
                 onAddEntry={onAddEntry}
+                onAddSplitExpense={onAddSplitExpense}
                 onOpenUdhariDrawer={
                   tableAddType === "income" ? onOpenUdhariDrawer : undefined
                 }

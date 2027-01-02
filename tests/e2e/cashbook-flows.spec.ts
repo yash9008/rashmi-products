@@ -127,6 +127,151 @@ test.describe("Cashbook interactive flows (desktop)", () => {
     await dispatchDialog.getByRole("button", { name: "Close dispatch" }).click();
     await expect(dispatchDialog).toBeHidden();
   });
+
+  test("Expense Split helper: Samartha ₹3,294 → Cash ₹1,500 + auto-filled UPI ₹1,794, standard rows, totals & Undo", async ({
+    page,
+  }) => {
+    const { pushedOps, pushRequests } = await mountMockedApp(page, {
+      theme: "light",
+      viewport: { width: 1280, height: 860 },
+    });
+
+    const expenseCol = page.locator(
+      'section[aria-label="Expenses ledger column"]:visible'
+    );
+
+    // Expense composer only: Income column must NOT expose a Split toggle.
+    const incomeCol = page.locator(
+      'section[aria-label="Income ledger column"]:visible'
+    );
+    await expect(
+      incomeCol.getByRole("button", { name: "Split", exact: true })
+    ).toHaveCount(0);
+    await expect(
+      expenseCol.getByRole("button", { name: "Split", exact: true })
+    ).toBeVisible();
+
+    await expenseCol.getByLabel("Expense label").fill("Samartha");
+    await expenseCol.getByLabel("Expense amount").fill("3294");
+
+    // Toggle Split on: 2 leg rows (Cash default + UPI default), no 3rd leg yet.
+    await expenseCol.getByRole("button", { name: "Split", exact: true }).click();
+    const panel = expenseCol.getByTestId("split-expense-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.getByLabel("Split total bill")).toHaveValue("3294");
+    await expect(panel.getByLabel("Leg 1 amount")).toBeVisible();
+    await expect(panel.getByLabel("Leg 2 amount")).toBeVisible();
+    await expect(panel.getByLabel("Leg 3 amount")).toHaveCount(0);
+    // Split legs include UPI, so the Own-UPI toggle lights up even while the
+    // top-level mode toggle is still on its default Cash.
+    await expect(
+      expenseCol.getByRole("button", { name: /Own UPI \(reimburse\)/i })
+    ).toBeVisible();
+
+    // Leg 1 = Cash ₹1,500 → Leg 2 (UPI) auto-fills exact remainder ₹1,794.
+    await expect(
+      panel
+        .getByRole("group", { name: "Leg 1 payment mode" })
+        .getByRole("button", { name: "Cash" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await panel.getByLabel("Leg 1 amount").fill("1500");
+    await expect(panel.getByLabel("Leg 2 amount")).toHaveValue("1794");
+    await expect(
+      panel
+        .getByRole("group", { name: "Leg 2 payment mode" })
+        .getByRole("button", { name: "UPI" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.getByText("Remaining: ₹0")).toBeVisible();
+
+    // Optional 3rd leg can be added and removed; 2-leg remainder stays intact.
+    await panel.getByRole("button", { name: /Add 3rd leg/i }).click();
+    await expect(panel.getByLabel("Leg 3 amount")).toBeVisible();
+    await panel.getByRole("button", { name: "Remove leg 3" }).click();
+    await expect(panel.getByLabel("Leg 3 amount")).toHaveCount(0);
+    await expect(panel.getByLabel("Leg 2 amount")).toHaveValue("1794");
+
+    // Submit: both standard expense rows are created in one atomic sync batch.
+    await expenseCol.getByRole("button", { name: "Add", exact: true }).click();
+    await expect
+      .poll(
+        () =>
+          pushedOps.filter(
+            (op) =>
+              op.kind === "upsert_entry" &&
+              op.entry.type === "expense" &&
+              op.entry.party === "Samartha"
+          ).length
+      )
+      .toBe(2);
+
+    const samarthaUpserts = pushedOps.filter(
+      (op) =>
+        op.kind === "upsert_entry" &&
+        op.entry.type === "expense" &&
+        op.entry.party === "Samartha"
+    );
+    expect(
+      samarthaUpserts.map((op) =>
+        op.kind === "upsert_entry"
+          ? { mode: op.entry.mode, amount: op.entry.amount }
+          : null
+      )
+    ).toEqual(
+      expect.arrayContaining([
+        { mode: "cash", amount: 1500 },
+        { mode: "upi", amount: 1794 },
+      ])
+    );
+    // Both legs landed in the same push request (atomic batch).
+    expect(
+      pushRequests.some(
+        (request) =>
+          request.operations.filter(
+            (op) =>
+              op.kind === "upsert_entry" &&
+              op.entry.type === "expense" &&
+              op.entry.party === "Samartha"
+          ).length === 2
+      )
+    ).toBe(true);
+
+    // Both rows render as normal ledger rows under the same vendor name.
+    const samarthaRows = expenseCol.locator("li").filter({ hasText: "Samartha" });
+    await expect(samarthaRows).toHaveCount(2);
+    await expect(samarthaRows.filter({ hasText: "1,500" })).toHaveCount(1);
+    const samarthaUpiRow = samarthaRows.filter({ hasText: "1,794" });
+    await expect(samarthaUpiRow).toHaveCount(1);
+    await expect(
+      samarthaUpiRow.getByText("UPI", { exact: true }).first()
+    ).toBeVisible();
+
+    // Day totals: fixture had Cash ₹2,000 expenses; +1,500 Cash = ₹3,500,
+    // +1,794 UPI = ₹1,794 (total ₹5,294).
+    const overview = page.locator('section[aria-label="Daily cash overview"]');
+    await expect(
+      overview.getByText(/Cash ₹3,500/).filter({ visible: true }).first()
+    ).toBeVisible();
+    await expect(
+      overview.getByText(/UPI ₹1,794/).filter({ visible: true }).first()
+    ).toBeVisible();
+    await expect(
+      overview.getByText("₹5,294").filter({ visible: true }).first()
+    ).toBeVisible();
+
+    // Undo toast atomically removes both split legs; pre-existing rows remain.
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(samarthaRows).toHaveCount(0);
+    await expect.poll(() =>
+      pushedOps.filter(
+        (op) => op.kind === "delete_entry" && op.id.startsWith("entry-")
+      ).length
+    ).toBe(2);
+    await expect(expenseCol.getByText("Dal", { exact: true }).first()).toBeVisible();
+    await expect(expenseCol.getByText("Rent", { exact: true }).first()).toBeVisible();
+    await expect(
+      overview.getByText(/UPI ₹1,794/).filter({ visible: true }).first()
+    ).toHaveCount(0);
+  });
 });
 
 test.describe("Cashbook mobile sheets (390×844)", () => {

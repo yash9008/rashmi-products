@@ -15,6 +15,7 @@ import {
   sanitizeEntrySettlementFields,
 } from "@/lib/cash-profiles";
 import {
+  formatINR,
   formatShortDate,
   getDefaultEntryLabel,
 } from "@/lib/format";
@@ -29,6 +30,11 @@ import {
   setPartyRatesForItems,
 } from "@/lib/party-rates";
 import { normalizeAccrualMonth } from "@/lib/storage";
+import {
+  appendSplitExpenseEntries,
+  removeSplitExpenseEntries,
+  type SplitExpenseEntryPayload,
+} from "@/lib/split-expense";
 import { createSyncOp } from "@/lib/sync-client";
 import type {
   CashBoxMode,
@@ -249,6 +255,112 @@ export function useCashbookActions({
         },
       };
     }, ops);
+  };
+
+  /**
+   * Split-payment single-vendor expense: expands the validated legs into
+   * ordinary expense `LedgerEntry` rows written in ONE local mutation and ONE
+   * sync batch (no schema/sync-merge fields). The toast's Undo atomically
+   * removes only this batch's ids.
+   */
+  const addSplitExpense = (payloads: SplitExpenseEntryPayload[]): boolean => {
+    if (!hydrated || payloads.length < 2) return false;
+    const label = payloads[0]?.party?.trim();
+    if (!label) return false;
+    const allPayloadsValid = payloads.every((payload) => {
+      const paise =
+        typeof payload.amount === "number" && Number.isFinite(payload.amount)
+          ? Math.round(payload.amount * 100)
+          : Number.NaN;
+      return (
+        payload.type === "expense" &&
+        payload.party?.trim() === label &&
+        (payload.mode === "cash" || payload.mode === "upi") &&
+        Number.isFinite(paise) &&
+        paise > 0
+      );
+    });
+    if (!allPayloadsValid) return false;
+
+    const entryDate = clampToToday(selectedDate, todayISO);
+    const now = new Date().toISOString();
+    const newEntries: LedgerEntry[] = payloads.map((payload, index) => {
+      const entryHandledBy =
+        payload.handledBy === null
+          ? undefined
+          : payload.handledBy?.trim() || effectiveActiveProfileId || undefined;
+      const legMode: PaymentMode = payload.mode === "upi" ? "upi" : "cash";
+      const settlementFields = sanitizeEntrySettlementFields({
+        type: "expense",
+        mode: legMode,
+        handledBy: entryHandledBy,
+        personalUpi: payload.personalUpi,
+      });
+      const normalizedAccrualMonth = normalizeAccrualMonth(
+        payload.accrualMonth,
+        "expense",
+        entryDate
+      );
+      return {
+        id: `entry-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+        type: "expense",
+        party: label,
+        ...(payload.note ? { note: payload.note } : {}),
+        amount: payload.amount,
+        mode: payload.mode,
+        ...(entryHandledBy ? { handledBy: entryHandledBy } : {}),
+        ...settlementFields,
+        ...(normalizedAccrualMonth
+          ? { accrualMonth: normalizedAccrualMonth }
+          : {}),
+        createdAt: now,
+      };
+    });
+
+    const current = storeRef.current;
+    const nextLabels = label
+      ? prependUniqueLabel(current.knownExpenseLabels, label)
+      : current.knownExpenseLabels;
+    const ops: SyncOperation[] = newEntries.map((entry) =>
+      createSyncOp("upsert_entry", { date: entryDate, entry })
+    );
+    if (nextLabels !== current.knownExpenseLabels) {
+      ops.push(createSyncOp("update_settings", { knownExpenseLabels: nextLabels }));
+    }
+
+    commitMutation((prev) => {
+      const appended = appendSplitExpenseEntries(prev, entryDate, newEntries);
+      return label
+        ? {
+            ...appended,
+            knownExpenseLabels: prependUniqueLabel(
+              prev.knownExpenseLabels,
+              label
+            ),
+          }
+        : appended;
+    }, ops);
+
+    const entryIds = newEntries.map((entry) => entry.id);
+    const totalPaise = newEntries.reduce(
+      (sum, entry) => sum + Math.round(entry.amount * 100),
+      0
+    );
+    toast.success("Split expense added", {
+      description: `${label || "Expense"} · ${formatINR(totalPaise / 100)} · ${newEntries.length} legs`,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          commitMutation(
+            (prev) => removeSplitExpenseEntries(prev, entryDate, entryIds),
+            entryIds.map((id) =>
+              createSyncOp("delete_entry", { id, date: entryDate })
+            )
+          );
+        },
+      },
+    });
+    return true;
   };
 
   // The online-entry sheet writes through the SAME mutation path as the
@@ -743,6 +855,7 @@ export function useCashbookActions({
 
   return {
     handleAddEntry,
+    addSplitExpense,
     handleAddOnlineEntry,
     findEntryDate,
     openOnlineEntry,

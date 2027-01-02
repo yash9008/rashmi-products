@@ -18,6 +18,7 @@ import type {
   UdhariPayment,
 } from "@/types/ledger";
 import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
+import type { SplitExpenseEntryPayload } from "@/lib/split-expense";
 
 export type LedgerViewMode = "split" | "table";
 export type MobileColumnTab = "income" | "expense";
@@ -120,6 +121,8 @@ export interface LedgerWorkspaceProps {
   onAddUdhariOrders?: (payloads: UdhariOrderPayload[]) => void;
   onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: EntryAddPayload) => void;
+  /** Expense-only split helper: standard expense rows written as one batch. */
+  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => boolean;
   onUpdateEntry: (id: string, patch: EntryUpdatePayload) => void;
   onDeleteEntry: (id: string) => void;
   onOpenUdhariDrawer: (prefillCustomer?: string) => void;
