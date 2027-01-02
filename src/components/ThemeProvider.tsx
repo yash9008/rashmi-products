@@ -140,7 +140,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ThemeContext.Provider value={value}>
       {children}
-      <Toaster theme={theme} position="bottom-right" richColors />
+      <Toaster
+        theme={theme}
+        position="bottom-right"
+        mobileOffset={{
+          bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))",
+          left: "16px",
+          right: "16px",
+        }}
+        richColors
+      />
     </ThemeContext.Provider>
   );
 }

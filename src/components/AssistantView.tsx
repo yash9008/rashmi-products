@@ -213,6 +213,9 @@ export function AssistantView({
   );
 
   const messagesRef = React.useRef<AssistantFeedMessage[]>(messages);
+  const [initialMessageIds] = React.useState<Set<string>>(
+    () => new Set(messages.map((m) => m.id))
+  );
   const sendingRef = React.useRef(false);
   const busyMessageIdRef = React.useRef<string | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
@@ -992,34 +995,53 @@ export function AssistantView({
                     </div>
                   )}
                   {message.role === "user" ? (
-                    <div className="flex justify-end">
+                    <div
+                      className={cn(
+                        "flex justify-end",
+                        !initialMessageIds.has(message.id) &&
+                          "motion-card-enter"
+                      )}
+                    >
                       <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap text-primary-foreground">
                         {message.text}
                       </div>
                     </div>
                   ) : message.card ? (
-                    <AssistantReceiptCard
-                      card={message.card}
-                      messageState={message.state}
-                      hasRateUpdateOffer={Boolean(message.rateUpdateOffer)}
-                      busy={busy?.messageId === message.id}
-                      busyActionKind={
-                        busy?.messageId === message.id ? busy.kind : undefined
-                      }
-                      canViewCashbook={canViewCashbook}
-                      canViewUdhari={canViewUdhari}
-                      onAction={(action) => {
-                        void handleCardAction(message, action);
-                      }}
-                      onViewCashbook={() =>
-                        onOpenCashbook(message.card?.date || effectiveToday)
-                      }
-                      onViewUdhari={() =>
-                        onOpenUdhari(message.card?.party)
-                      }
-                    />
+                    <div
+                      className={cn(
+                        !initialMessageIds.has(message.id) &&
+                          "motion-card-enter"
+                      )}
+                    >
+                      <AssistantReceiptCard
+                        card={message.card}
+                        messageState={message.state}
+                        hasRateUpdateOffer={Boolean(message.rateUpdateOffer)}
+                        busy={busy?.messageId === message.id}
+                        busyActionKind={
+                          busy?.messageId === message.id ? busy.kind : undefined
+                        }
+                        canViewCashbook={canViewCashbook}
+                        canViewUdhari={canViewUdhari}
+                        onAction={(action) => {
+                          void handleCardAction(message, action);
+                        }}
+                        onViewCashbook={() =>
+                          onOpenCashbook(message.card?.date || effectiveToday)
+                        }
+                        onViewUdhari={() =>
+                          onOpenUdhari(message.card?.party)
+                        }
+                      />
+                    </div>
                   ) : (
-                    <div className="flex justify-start">
+                    <div
+                      className={cn(
+                        "flex justify-start",
+                        !initialMessageIds.has(message.id) &&
+                          "motion-card-enter"
+                      )}
+                    >
                       <div className="max-w-[90%] rounded-2xl rounded-bl-md border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground">
                         {message.text}
                       </div>

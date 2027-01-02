@@ -7,6 +7,10 @@ import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { DayAuditSheet } from "@/components/DayAuditSheet";
 import { Button } from "@/components/ui/button";
 import {
+  SlidingThumb,
+  useSlidingThumb,
+} from "@/components/ui/sliding-segmented";
+import {
   formatCompactRangeLabel,
   formatDisplayDate,
   formatINR,
@@ -133,6 +137,8 @@ export function MonthlyStatementView({
   // mix) stays folded on screen for a calm ledger-first read; it always
   // prints in full regardless of this screen-only toggle.
   const [detailsOpen, setDetailsOpen] = React.useState(false);
+  const scopeTrackRef = React.useRef<HTMLDivElement>(null);
+  const scopeThumb = useSlidingThumb(scopeTrackRef, scope);
   const tableSectionRef = React.useRef<HTMLElement | null>(null);
 
   const productBreakdown = React.useMemo(
@@ -569,10 +575,13 @@ export function MonthlyStatementView({
         <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
           {/* Channel scope — All / Cash / Online / UPI for the statement itself */}
           <div
+            ref={scopeTrackRef}
             role="group"
             aria-label="Channel scope"
-            className="no-print inline-flex shrink-0 items-center rounded-lg border border-border bg-muted p-0.5 text-xs dark:bg-background max-sm:flex max-sm:flex-1 max-sm:justify-center"
+            data-thumb-ready={scopeThumb.ready ? "true" : "false"}
+            className="motion-segmented-track no-print relative inline-flex shrink-0 items-center rounded-lg border border-border bg-muted p-0.5 text-xs dark:bg-background max-sm:flex max-sm:flex-1 max-sm:justify-center"
           >
+            <SlidingThumb {...scopeThumb} />
             {SCOPE_OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -580,7 +589,7 @@ export function MonthlyStatementView({
                 onClick={() => setScope(option.value)}
                 aria-pressed={scope === option.value}
                 className={cn(
-                  "inline-flex items-center justify-center rounded-md px-2.5 py-1.5 font-medium transition-colors max-sm:min-h-[38px] max-sm:flex-1 max-sm:whitespace-nowrap sm:py-1",
+                  "relative z-10 inline-flex items-center justify-center rounded-md px-2.5 py-1.5 font-medium transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] max-sm:min-h-[38px] max-sm:flex-1 max-sm:whitespace-nowrap sm:py-1",
                   scope === option.value
                     ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                     : "text-muted-foreground hover:text-foreground"
@@ -717,39 +726,41 @@ export function MonthlyStatementView({
 
           {/* Detailed analysis & charts — folded by default for a calm
               ledger-first phone read, always expanded in print. */}
-          <button
-            type="button"
-            onClick={() => setDetailsOpen((prev) => !prev)}
-            aria-expanded={detailsOpen}
-            aria-controls="statement-detailed-analysis"
-            className="no-print flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-3.5 text-left shadow-[0_1px_2px_rgba(22,22,20,0.035)] transition-[background-color,scale] duration-150 active:scale-[0.995] hover:bg-surface-warm/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
-          >
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-semibold tracking-tight text-foreground">
-                Detailed Analysis &amp; Charts
+          <div className="flex flex-col">
+            <button
+              type="button"
+              onClick={() => setDetailsOpen((prev) => !prev)}
+              aria-expanded={detailsOpen}
+              aria-controls="statement-detailed-analysis"
+              className="no-print flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-3.5 text-left shadow-[0_1px_2px_rgba(22,22,20,0.035)] transition-[background-color,border-color,scale] duration-150 ease-[var(--ease-out)] active:scale-[0.99] hover:border-border/90 hover:bg-surface-warm/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+            >
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-sm font-semibold tracking-tight text-foreground">
+                  Detailed Analysis &amp; Charts
+                </span>
+                <span className="text-[13px] leading-5 text-muted-foreground">
+                  Profit bridge, daily graph, cash reconciliation &amp; business mix
+                </span>
               </span>
-              <span className="text-[13px] leading-5 text-muted-foreground">
-                Profit bridge, daily graph, cash reconciliation &amp; business mix
-              </span>
-            </span>
-            <ChevronDown
-              className={cn(
-                "size-4 shrink-0 text-muted-foreground transition-transform",
-                detailsOpen && "rotate-180"
-              )}
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-          </button>
+              <ChevronDown
+                className={cn(
+                  "size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
+                  detailsOpen && "rotate-180"
+                )}
+                strokeWidth={1.6}
+                aria-hidden="true"
+              />
+            </button>
 
-          <div
-            id="statement-detailed-analysis"
-            className={cn(
-              detailsOpen
-                ? "flex flex-col gap-5"
-                : "hidden print:flex print:flex-col print:gap-5"
-            )}
-          >
+            <div
+              id="statement-detailed-analysis"
+              data-open={detailsOpen ? "true" : "false"}
+              aria-hidden={!detailsOpen}
+              inert={!detailsOpen}
+              className="motion-collapsible print:block"
+            >
+              <div className="motion-collapsible-inner -mx-1 px-1 pb-1 print:m-0 print:p-0">
+                <div className="flex flex-col gap-5 pt-5 print:pt-0">
             <ProfitBridgeCard
               statement={statement}
               scope={scope}
@@ -786,6 +797,9 @@ export function MonthlyStatementView({
               earnedSplit={earnedSplit}
               udhariPeriodLabel={udhariPeriodLabel}
             />
+                </div>
+              </div>
+            </div>
           </div>
         </>
       )}

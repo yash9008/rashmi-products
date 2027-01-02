@@ -104,7 +104,7 @@ export const DailyAuditTable = React.forwardRef<
             Daily Statement
           </h2>
           {recordedCount > 0 && (
-            <span className="hidden text-xs text-muted-foreground sm:inline">
+            <span className="no-print hidden text-xs text-muted-foreground sm:inline">
               Click a row to audit the day
             </span>
           )}

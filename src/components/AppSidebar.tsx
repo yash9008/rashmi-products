@@ -264,7 +264,7 @@ function SidebarBody({
 
   const navItemClass = (isActive: boolean) =>
     cn(
-      "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+      "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
       isActive
         ? cn("bg-sidebar-active font-medium text-sidebar-active-foreground", activePillShadow)
         : "font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -797,7 +797,7 @@ function SidebarBody({
 
 const compactRailButtonClass = (isActive: boolean) =>
   cn(
-    "relative inline-flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+    "relative inline-flex size-10 shrink-0 items-center justify-center rounded-lg transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
     isActive
       ? cn("bg-sidebar-active text-sidebar-active-foreground", activePillShadow)
       : "text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -1080,7 +1080,7 @@ export function AppSidebar({
                 onClick={() => props.onChangeView(tab.id)}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors",
+                  "relative flex flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] transition-[scale,color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring",
                   isActive
                     ? "font-semibold text-primary"
                     : "font-normal text-muted-foreground"
@@ -1088,8 +1088,8 @@ export function AppSidebar({
               >
                 <span
                   className={cn(
-                    "relative inline-flex items-center justify-center rounded-md px-3.5 py-1 transition-colors",
-                    isActive && "bg-primary-soft"
+                    "relative inline-flex items-center justify-center rounded-md px-3.5 py-1 transition-[scale,background-color,color] duration-180 ease-[var(--ease-out)]",
+                    isActive ? "bg-primary-soft scale-100" : "scale-[0.96]"
                   )}
                 >
                   <Icon

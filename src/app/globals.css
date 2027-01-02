@@ -107,8 +107,9 @@
   --warning: #b45309;
   --warning-soft: #fffbeb;
 
-  /* Motion — interruptible spring-like deceleration + drawer curve */
+  /* Motion — interruptible spring-like deceleration + drawer & sliding curves */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
@@ -307,6 +308,208 @@
   [role="button"] {
     transition-duration: 0.01ms !important;
   }
+
+  .motion-segmented-thumb {
+    transition-duration: 0.01ms !important;
+  }
+
+  .motion-collapsible,
+  .motion-collapsible-inner {
+    transition-duration: 0.01ms !important;
+  }
+
+  .motion-row-enter,
+  .motion-card-enter,
+  .motion-panel-enter,
+  .motion-detail-enter {
+    animation-name: motion-fade-only !important;
+    animation-duration: 120ms !important;
+    translate: none !important;
+    transform: none !important;
+  }
+
+  .motion-press:active {
+    scale: none !important;
+  }
+}
+
+/* Tactile motion keyframes & utilities — GPU-composited transform/opacity only.
+   Uses `backwards` fill so settled elements leave no lingering containing block. */
+@keyframes motion-fade-only {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes motion-row-enter {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes motion-card-enter {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.992;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes motion-panel-enter {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes motion-detail-slide-in {
+  from {
+    opacity: 0;
+    translate: 12px 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.motion-row-enter {
+  animation: motion-row-enter 160ms var(--ease-out) backwards;
+}
+
+.motion-card-enter {
+  animation: motion-card-enter 180ms var(--ease-out) backwards;
+}
+
+.motion-panel-enter {
+  animation: motion-panel-enter 150ms var(--ease-out) backwards;
+}
+
+.motion-fade-enter {
+  animation: motion-fade-only 140ms var(--ease-out) backwards;
+}
+
+@media (max-width: 639.98px) {
+  .max-sm\:motion-detail-enter {
+    animation: motion-detail-slide-in 190ms var(--ease-drawer) backwards;
+  }
+}
+
+/* Sliding active thumb inside segmented tracks — positioned via translate3d
+   by `useSlidingThumb`, always interruptible mid-flight. */
+.motion-segmented-thumb {
+  position: absolute;
+  top: var(--thumb-top, 2px);
+  bottom: var(--thumb-bottom, 2px);
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--thumb-radius, 6px);
+  background-color: var(--card);
+  box-shadow: 0 1px 2px rgba(22, 22, 20, 0.08);
+  transform: translate3d(var(--thumb-x, 0px), 0, 0);
+  width: var(--thumb-w, 0px);
+  opacity: 1;
+  transition:
+    transform 200ms var(--ease-out),
+    width 200ms var(--ease-out),
+    opacity 120ms var(--ease-out);
+  will-change: transform, width;
+}
+
+.dark .motion-segmented-thumb {
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.motion-segmented-thumb[data-animate="false"] {
+  transition: none;
+}
+
+.motion-segmented-thumb[data-ready="false"] {
+  opacity: 0;
+}
+
+.motion-segmented-track[data-thumb-ready="true"] > [aria-pressed="true"],
+.motion-segmented-track[data-thumb-ready="true"] > [aria-selected="true"] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+
+.motion-segmented-track > [aria-pressed],
+.motion-segmented-track > [aria-selected] {
+  position: relative;
+  z-index: 1;
+}
+
+/* Smooth CSS-grid height + opacity collapsible (zero JS height measurement).
+   Pad the inner content with `p-1 -m-1` where focus rings could touch edges. */
+.motion-collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 190ms var(--ease-out),
+    opacity 150ms var(--ease-out);
+}
+
+.motion-collapsible[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms var(--ease-drawer),
+    opacity 180ms var(--ease-out);
+}
+
+.motion-collapsible-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Subtle hover lift gated strictly to fine pointers (no sticky touch hover). */
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift {
+    transition:
+      transform 160ms var(--ease-out),
+      box-shadow 160ms var(--ease-out),
+      background-color 150ms var(--ease-out),
+      border-color 150ms var(--ease-out);
+  }
+  .hover-lift:hover {
+    transform: translateY(-1px);
+  }
+}
+
+.motion-press {
+  transition:
+    scale 140ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+}
+
+.motion-press:active {
+  scale: 0.97;
 }
 
 /* High-contrast / forced-colors: active pressed and nav states lose their
@@ -467,6 +670,43 @@
 
   .no-print {
     display: none !important;
+  }
+
+  /* Keep every motion utility completely static & visible on paper. */
+  .motion-row-enter,
+  .motion-card-enter,
+  .motion-panel-enter,
+  .motion-fade-enter,
+  .max-sm\:motion-detail-enter {
+    animation: none !important;
+    opacity: 1 !important;
+    translate: none !important;
+    transform: none !important;
+    scale: none !important;
+  }
+
+  .motion-collapsible,
+  .motion-collapsible[data-open="false"],
+  .motion-collapsible[data-open="true"] {
+    display: block !important;
+    grid-template-rows: 1fr !important;
+    opacity: 1 !important;
+    transition: none !important;
+  }
+
+  .motion-collapsible-inner {
+    overflow: visible !important;
+  }
+
+  .motion-segmented-thumb {
+    display: none !important;
+  }
+
+  .motion-press,
+  .hover-lift {
+    transition: none !important;
+    transform: none !important;
+    scale: none !important;
   }
 
   .print-reset {
