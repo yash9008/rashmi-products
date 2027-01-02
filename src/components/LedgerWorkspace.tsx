@@ -46,6 +46,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  SlidingThumb,
+  SlidingToggleGroup,
+  useSlidingThumb,
+} from "@/components/ui/sliding-segmented";
 import { computeChangeFromReceived } from "@/lib/change-given";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import {
@@ -214,7 +219,7 @@ export function ChannelToggle({
   itemClassName?: string;
 }) {
   return (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[channel]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -239,7 +244,7 @@ export function ChannelToggle({
       >
         {CHANNEL_LABELS.direct}
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 }
 
@@ -263,7 +268,7 @@ export function PaymentModeToggle({
   itemClassName?: string;
 }) {
   return (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[mode]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -288,7 +293,7 @@ export function PaymentModeToggle({
       >
         UPI
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 }
 
@@ -314,7 +319,7 @@ export function IncomeModeToggle({
   itemClassName?: string;
 }) {
   return (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[mode]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -347,7 +352,7 @@ export function IncomeModeToggle({
       >
         Udhari
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 }
 
@@ -419,7 +424,7 @@ export function ChannelBadge({
       // click/tap target so the toggle never becomes a pixel hunt.
       className={cn(
         badgeClass,
-        "relative after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10 focus-visible:border-primary/40 focus-visible:bg-primary-soft focus-visible:text-primary"
+        "relative transition-[scale,color,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10 focus-visible:border-primary/40 focus-visible:bg-primary-soft focus-visible:text-primary"
       )}
     >
       {label}
@@ -3141,6 +3146,58 @@ export function LedgerWorkspace({
   const [expandedGroups, setExpandedGroups] = React.useState<Set<string>>(
     () => new Set()
   );
+  // Track newly added entries for this day so ONLY freshly added rows animate in
+  // (never existing rows on initial paint, date change, or filter toggle).
+  const [entryAnimState, setEntryAnimState] = React.useState<{
+    date: string;
+    seenIds: Set<string>;
+    newIds: Set<string>;
+  }>(() => ({
+    date: selectedDate,
+    seenIds: new Set(entries.map((entry) => entry.id)),
+    newIds: new Set(),
+  }));
+
+  if (entryAnimState.date !== selectedDate) {
+    setEntryAnimState({
+      date: selectedDate,
+      seenIds: new Set(entries.map((entry) => entry.id)),
+      newIds: new Set(),
+    });
+  } else {
+    const missing = entries.filter(
+      (entry) => !entryAnimState.seenIds.has(entry.id)
+    );
+    if (missing.length > 0) {
+      const nextSeen = new Set(entryAnimState.seenIds);
+      const nextNew = new Set<string>();
+      for (const entry of missing) {
+        nextSeen.add(entry.id);
+        nextNew.add(entry.id);
+      }
+      setEntryAnimState({
+        date: selectedDate,
+        seenIds: nextSeen,
+        newIds: nextNew,
+      });
+    }
+  }
+  const newEntryIds =
+    entryAnimState.date === selectedDate ? entryAnimState.newIds : null;
+
+  const smTabTrackRef = React.useRef<HTMLDivElement>(null);
+  const smActiveTab =
+    viewMode === "table"
+      ? "table"
+      : mobileColumn === "expense"
+        ? "expense"
+        : "income";
+  const smTabThumb = useSlidingThumb(smTabTrackRef, smActiveTab);
+
+  const phoneTabTrackRef = React.useRef<HTMLDivElement>(null);
+  const phoneActiveTab = viewMode === "table" ? "table" : mobileScope;
+  const phoneTabThumb = useSlidingThumb(phoneTabTrackRef, phoneActiveTab);
+
   // Expanded customer groups (and branch buckets inside them) in the Credit
   // given today band; reset whenever the viewed date changes.
   const [expandedCreditKeys, setExpandedCreditKeys] = React.useState<
@@ -4019,7 +4076,8 @@ export function LedgerWorkspace({
             "group relative flex min-h-[48px] items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-surface-warm/80 sm:min-h-[44px] sm:px-5",
             nested
               ? "ml-4 border-l-2 border-border pl-8 sm:pl-14"
-              : ""
+              : "",
+            newEntryIds?.has(entry.id) && "motion-row-enter"
           )}
         >
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -4544,7 +4602,8 @@ export function LedgerWorkspace({
           <TableRow
             className={cn(
               "cursor-pointer text-sm hover:bg-surface-warm",
-              nested && "bg-surface-warm"
+              nested && "bg-surface-warm",
+              newEntryIds?.has(entry.id) && "motion-row-enter"
             )}
             onClick={() =>
               setTableExpandedId((prev) =>
@@ -4809,7 +4868,8 @@ export function LedgerWorkspace({
         key={entry.id}
         className={cn(
           "group text-sm hover:bg-surface-warm",
-          nested && "bg-surface-warm"
+          nested && "bg-surface-warm",
+          newEntryIds?.has(entry.id) && "motion-row-enter"
         )}
       >
         <TableCell className="min-w-0 px-3 py-3 whitespace-normal sm:px-5">
@@ -5068,7 +5128,7 @@ export function LedgerWorkspace({
                   type="button"
                   aria-expanded={isExpanded}
                   onClick={() => toggleCreditGroup(group.customerKey)}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-warm/60 sm:px-5"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-[background-color,scale] duration-150 ease-[var(--ease-out)] active:scale-[0.995] hover:bg-surface-warm/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary sm:px-5"
                 >
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-udhari/25 bg-udhari-soft text-xs font-semibold text-udhari">
                     {partyMonogram(group.customer)}
@@ -5117,82 +5177,96 @@ export function LedgerWorkspace({
                   </span>
                 </button>
 
-                {isExpanded && (
-                  <div
-                    className={cn(
-                      "mb-3 overflow-hidden rounded-xl border border-border bg-surface-warm",
-                      isSmUp ? "mr-5 ml-[52px]" : "mx-3 ml-[52px]"
-                    )}
-                  >
-                    {group.hasBranches ? (
-                      <div className="divide-y divide-border/70">
-                        {group.branches.map((branch) => {
-                          const branchKey = `${group.customerKey}::${branch.label}`;
-                          const branchExpanded =
-                            expandedCreditBranchKeys.has(branchKey);
-                          return (
-                            <div key={branchKey}>
-                              <button
-                                type="button"
-                                aria-expanded={branchExpanded}
-                                onClick={() => toggleCreditBranch(branchKey)}
-                                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-card/60"
-                              >
-                                <span className="min-w-0 flex-1">
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="truncate text-[13px] font-medium text-foreground">
-                                      {branch.label}
+                <div
+                  data-open={isExpanded ? "true" : "false"}
+                  aria-hidden={!isExpanded}
+                  inert={!isExpanded}
+                  className="motion-collapsible"
+                >
+                  <div className="motion-collapsible-inner">
+                    <div
+                      className={cn(
+                        "mb-3 overflow-hidden rounded-xl border border-border bg-surface-warm",
+                        isSmUp ? "mr-5 ml-[52px]" : "mx-3 ml-[52px]"
+                      )}
+                    >
+                      {group.hasBranches ? (
+                        <div className="divide-y divide-border/70">
+                          {group.branches.map((branch) => {
+                            const branchKey = `${group.customerKey}::${branch.label}`;
+                            const branchExpanded =
+                              expandedCreditBranchKeys.has(branchKey);
+                            return (
+                              <div key={branchKey}>
+                                <button
+                                  type="button"
+                                  aria-expanded={branchExpanded}
+                                  onClick={() => toggleCreditBranch(branchKey)}
+                                  className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-card/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-1.5">
+                                      <span className="truncate text-[13px] font-medium text-foreground">
+                                        {branch.label}
+                                      </span>
+                                      <ChevronDown
+                                        className={cn(
+                                          "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
+                                          branchExpanded && "rotate-180"
+                                        )}
+                                        strokeWidth={1.6}
+                                        aria-hidden="true"
+                                      />
                                     </span>
-                                    <ChevronDown
-                                      className={cn(
-                                        "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
-                                        branchExpanded && "rotate-180"
+                                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                                      {branch.itemSummary}
+                                    </span>
+                                  </span>
+                                  <CurrencyAmount
+                                    value={branch.totalAmount}
+                                    className="shrink-0 text-sm font-medium text-foreground"
+                                  />
+                                </button>
+                                <div
+                                  data-open={branchExpanded ? "true" : "false"}
+                                  aria-hidden={!branchExpanded}
+                                  inert={!branchExpanded}
+                                  className="motion-collapsible"
+                                >
+                                  <div className="motion-collapsible-inner">
+                                    <ul className="divide-y divide-border/50 border-t border-border/60 bg-card/40">
+                                      {branch.orders.map((order) =>
+                                        renderCreditOrderLine(
+                                          order,
+                                          customerBranches
+                                        )
                                       )}
-                                      strokeWidth={1.6}
-                                      aria-hidden="true"
-                                    />
-                                  </span>
-                                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                                    {branch.itemSummary}
-                                  </span>
-                                </span>
-                                <CurrencyAmount
-                                  value={branch.totalAmount}
-                                  className="shrink-0 text-sm font-medium text-foreground"
-                                />
-                              </button>
-                              {branchExpanded && (
-                                <ul className="divide-y divide-border/50 border-t border-border/60 bg-card/40">
-                                  {branch.orders.map((order) =>
-                                    renderCreditOrderLine(
-                                      order,
-                                      customerBranches
-                                    )
-                                  )}
-                                </ul>
-                              )}
-                            </div>
-                          );
-                        })}
+                                    </ul>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-border/60">
+                          {group.orders.map((order) =>
+                            renderCreditOrderLine(order, customerBranches)
+                          )}
+                        </ul>
+                      )}
+                      <div className="border-t border-border/70 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCustomerUdhari(group.customer)}
+                          className="text-xs font-medium text-udhari transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        >
+                          Open Khata →
+                        </button>
                       </div>
-                    ) : (
-                      <ul className="divide-y divide-border/60">
-                        {group.orders.map((order) =>
-                          renderCreditOrderLine(order, customerBranches)
-                        )}
-                      </ul>
-                    )}
-                    <div className="border-t border-border/70 px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => onOpenCustomerUdhari(group.customer)}
-                        className="text-xs font-medium text-udhari transition-colors hover:underline"
-                      >
-                        Open Khata →
-                      </button>
                     </div>
                   </div>
-                )}
+                </div>
               </li>
             );
           })}
@@ -5332,7 +5406,13 @@ export function LedgerWorkspace({
         : null;
 
     return (
-      <li key={entry.id} className="bg-card">
+      <li
+        key={entry.id}
+        className={cn(
+          "bg-card",
+          newEntryIds?.has(entry.id) && "motion-row-enter"
+        )}
+      >
         <button
           type="button"
           aria-expanded={isExpanded}
@@ -5451,10 +5531,13 @@ export function LedgerWorkspace({
         <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-1.5 lg:hidden">
           {isSmUp ? (
             <div
+              ref={smTabTrackRef}
               role="tablist"
               aria-label="Mobile ledger view"
-              className="grid w-full grid-cols-3 rounded-lg bg-muted p-0.5 dark:bg-background"
+              data-thumb-ready={smTabThumb.ready ? "true" : "false"}
+              className="motion-segmented-track relative grid w-full grid-cols-3 rounded-lg bg-muted p-0.5 dark:bg-background"
             >
+              <SlidingThumb {...smTabThumb} />
               <button
                 type="button"
                 role="tab"
@@ -5464,7 +5547,7 @@ export function LedgerWorkspace({
                   if (viewMode !== "split") onViewModeChange("split");
                 }}
                 className={cn(
-                  "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  "num-tabular relative z-10 h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] min-[360px]:px-2 min-[360px]:text-[13px]",
                   viewMode === "split" && mobileColumn === "income"
                     ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                     : "font-normal text-muted-foreground"
@@ -5481,7 +5564,7 @@ export function LedgerWorkspace({
                   if (viewMode !== "split") onViewModeChange("split");
                 }}
                 className={cn(
-                  "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  "num-tabular relative z-10 h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] min-[360px]:px-2 min-[360px]:text-[13px]",
                   viewMode === "split" && mobileColumn === "expense"
                     ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                     : "font-normal text-muted-foreground"
@@ -5495,7 +5578,7 @@ export function LedgerWorkspace({
                 aria-selected={viewMode === "table"}
                 onClick={() => onViewModeChange("table")}
                 className={cn(
-                  "h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  "relative z-10 h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] min-[360px]:px-2 min-[360px]:text-[13px]",
                   viewMode === "table"
                     ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                     : "font-normal text-muted-foreground"
@@ -5506,10 +5589,13 @@ export function LedgerWorkspace({
             </div>
           ) : (
             <div
+              ref={phoneTabTrackRef}
               role="tablist"
               aria-label="Today's activity view"
-              className="grid w-full grid-cols-4 rounded-xl bg-muted p-0.5 dark:bg-background"
+              data-thumb-ready={phoneTabThumb.ready ? "true" : "false"}
+              className="motion-segmented-track relative grid w-full grid-cols-4 rounded-xl bg-muted p-0.5 dark:bg-background"
             >
+              <SlidingThumb {...phoneTabThumb} />
               {(
                 [
                   { id: "all", label: "All" },
@@ -5537,7 +5623,7 @@ export function LedgerWorkspace({
                       if (viewMode !== "split") onViewModeChange("split");
                     }}
                     className={cn(
-                      "h-10 rounded-[9px] px-1 text-[12px] whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none",
+                      "relative z-10 h-10 rounded-[9px] px-1 text-[12px] whitespace-nowrap transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none",
                       active
                         ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                         : "font-normal text-muted-foreground"
@@ -5795,7 +5881,7 @@ export function LedgerWorkspace({
                 switcher already owns the scope, so this is a duplicate bar there. */}
             <div className="hidden flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2.5 sm:flex sm:px-5">
               <div className="flex flex-wrap items-center gap-2">
-                <ToggleGroup
+                <SlidingToggleGroup
                   value={[typeFilter]}
                   onValueChange={(vals) => {
                     const next = vals[vals.length - 1];
@@ -5813,23 +5899,23 @@ export function LedgerWorkspace({
                 >
                   <ToggleGroupItem
                     value="all"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     All ({filteredCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="income"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     Income ({filteredIncomeCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="expense"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     Expenses ({filteredExpenseCount})
                   </ToggleGroupItem>
-                </ToggleGroup>
+                </SlidingToggleGroup>
 
                 {/* No payment-mode toggle here: the header control owns the
                     channel scope for both views, so the table toolbar keeps only

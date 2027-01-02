@@ -5,6 +5,10 @@ import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { ChannelBadge } from "@/components/LedgerWorkspace";
+import {
+  SlidingThumb,
+  useSlidingThumb,
+} from "@/components/ui/sliding-segmented";
 import { formatINR } from "@/lib/format";
 import { CHANNEL_LABELS, isSyntheticWalkInParty } from "@/lib/party-channels";
 import type {
@@ -49,6 +53,54 @@ const EXPENSE_BASIS_OPTIONS: Array<{ value: ExpenseBasis; label: string }> = [
   { value: "earned", label: "This Month" },
   { value: "paid", label: "Paid Here" },
 ];
+
+function MiniSegmented<T extends string>({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  className,
+}: {
+  value: T;
+  options: Array<{ value: T; label: string; title?: string }>;
+  onChange: (next: T) => void;
+  ariaLabel: string;
+  className?: string;
+}) {
+  const trackRef = React.useRef<HTMLDivElement>(null);
+  const thumb = useSlidingThumb(trackRef, value);
+  return (
+    <div
+      ref={trackRef}
+      role="group"
+      aria-label={ariaLabel}
+      data-thumb-ready={thumb.ready ? "true" : "false"}
+      className={cn(
+        "motion-segmented-track relative inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background",
+        className
+      )}
+    >
+      <SlidingThumb {...thumb} />
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          title={option.title}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "relative z-10 rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97]",
+            value === option.value
+              ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 interface BreakdownCardsProps {
   statement: MonthlyStatement;
@@ -564,51 +616,19 @@ export function BreakdownCards({
             {/* View toggles — never printed, and they never edit a figure. */}
             <div className="no-print flex shrink-0 flex-wrap items-center gap-1.5">
               {scope === "all" && (
-                <div
-                  role="group"
-                  aria-label="Income basis"
-                  className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
-                >
-                  {PARTY_BASIS_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={effectivePartyBasis === option.value}
-                      onClick={() => setPartyBasis(option.value)}
-                      className={cn(
-                        "rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-colors",
-                        effectivePartyBasis === option.value
-                          ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
+                <MiniSegmented
+                  ariaLabel="Income basis"
+                  value={effectivePartyBasis}
+                  options={PARTY_BASIS_OPTIONS}
+                  onChange={setPartyBasis}
+                />
               )}
-              <div
-                role="group"
-                aria-label="Filter income parties by channel"
-                className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
-              >
-                {CHANNEL_FILTER_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={channelFilter === option.value}
-                    onClick={() => setChannelFilter(option.value)}
-                    className={cn(
-                      "rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-colors",
-                      channelFilter === option.value
-                        ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              <MiniSegmented
+                ariaLabel="Filter income parties by channel"
+                value={channelFilter}
+                options={CHANNEL_FILTER_OPTIONS}
+                onChange={setChannelFilter}
+              />
             </div>
           </div>
         </div>
@@ -707,33 +727,19 @@ export function BreakdownCards({
           </div>
           {canToggleExpenseBasis && (
             <div className="flex items-center justify-between gap-2">
-              <div
-                role="group"
-                aria-label="Expense timing basis"
-                className="no-print inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-muted p-0.5 dark:bg-background"
-              >
-                {EXPENSE_BASIS_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={effectiveExpenseBasis === option.value}
-                    onClick={() => setExpenseBasis(option.value)}
-                    title={
-                      option.value === "earned"
-                        ? "Expenses counted in this month's P&L (incl. For-month accrual)"
-                        : "Expenses actually paid in this period"
-                    }
-                    className={cn(
-                      "rounded-[6px] px-2 py-0.5 text-[10px] font-medium transition-colors",
-                      effectiveExpenseBasis === option.value
-                        ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              <MiniSegmented
+                ariaLabel="Expense timing basis"
+                value={effectiveExpenseBasis}
+                options={EXPENSE_BASIS_OPTIONS.map((option) => ({
+                  ...option,
+                  title:
+                    option.value === "earned"
+                      ? "Expenses counted in this month's P&L (incl. For-month accrual)"
+                      : "Expenses actually paid in this period",
+                }))}
+                onChange={setExpenseBasis}
+                className="no-print"
+              />
             </div>
           )}
         </div>

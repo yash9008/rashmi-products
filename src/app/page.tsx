@@ -15,7 +15,8 @@ import {
   type LedgerViewMode,
   type ModeFilter,
 } from "@/components/LedgerWorkspace";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SlidingToggleGroup } from "@/components/ui/sliding-segmented";
 import { MonthlyStatementView } from "@/components/MonthlyStatementView";
 import { OnlineEntrySheet } from "@/components/OnlineEntrySheet";
 import { PinGate } from "@/components/PinGate";
@@ -4169,7 +4170,7 @@ export default function DailyCashTallyPage() {
   }
 
   const ledgerViewToggle = (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[ledgerViewMode]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -4181,19 +4182,19 @@ export default function DailyCashTallyPage() {
     >
       <ToggleGroupItem
         value="split"
-        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         <Columns2 className="size-3.5" strokeWidth={1.6} />
         <span>Split</span>
       </ToggleGroupItem>
       <ToggleGroupItem
         value="table"
-        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
+        className="h-7 gap-1.5 rounded-[6px] border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         <List className="size-3.5" strokeWidth={1.6} />
         <span>Table</span>
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 
   // The payment-mode filter is the ONE owner of the channel scope: it sits in
@@ -4202,7 +4203,7 @@ export default function DailyCashTallyPage() {
   // only mirrors the value, so a scoped day can never be hidden behind a
   // duplicate control in the table toolbar.
   const ledgerModeFilterToggle = (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[modeFilter]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -4216,23 +4217,23 @@ export default function DailyCashTallyPage() {
     >
       <ToggleGroupItem
         value="all"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         All
       </ToggleGroupItem>
       <ToggleGroupItem
         value="cash"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         Cash
       </ToggleGroupItem>
       <ToggleGroupItem
         value="upi"
-        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
+        className="h-7 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)]"
       >
         UPI
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 
   return (
@@ -4333,7 +4334,7 @@ export default function DailyCashTallyPage() {
             onOpenUdhari={handleAssistantOpenUdhari}
           />
         ) : activeView === "daily" ? (
-          <main className="flex min-h-0 flex-1 flex-col">
+          <main className="motion-fade-enter flex min-h-0 flex-1 flex-col">
             <CashMetricStrip
               summary={currentSummary}
               todayISO={todayISO}
@@ -4431,7 +4432,7 @@ export default function DailyCashTallyPage() {
             />
           </main>
         ) : activeView === "udhari" ? (
-          <main className="flex min-h-0 flex-1 flex-col">
+          <main className="motion-fade-enter flex min-h-0 flex-1 flex-col">
             <UdhariView
               store={store}
               selectedDate={selectedDate}
@@ -4465,7 +4466,7 @@ export default function DailyCashTallyPage() {
             />
           </main>
         ) : activeView === "preorders" ? (
-          <main className="flex min-h-0 flex-1 flex-col">
+          <main className="motion-fade-enter flex min-h-0 flex-1 flex-col">
             <PreOrdersView
               store={store}
               todayISO={todayISO}
@@ -4480,7 +4481,7 @@ export default function DailyCashTallyPage() {
             />
           </main>
         ) : (
-          <main className="flex-1">
+          <main className="motion-fade-enter flex-1">
             <MonthlyStatementView
               statement={activeStatement}
               store={store}

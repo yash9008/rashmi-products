@@ -19,6 +19,10 @@ import { BranchPills } from "@/components/BranchPills";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { ChangeGivenCard } from "@/components/ChangeGivenCard";
 import {
+  SlidingThumb,
+  useSlidingThumb,
+} from "@/components/ui/sliding-segmented";
+import {
   computeDraftLineAmount,
   filterPartySuggestions,
   findLastSaleItemsForParty,
@@ -175,15 +179,20 @@ function SheetSegmented<T extends string>({
   ariaLabel: string;
   className?: string;
 }) {
+  const trackRef = React.useRef<HTMLDivElement>(null);
+  const thumb = useSlidingThumb(trackRef, value);
   return (
     <div
+      ref={trackRef}
       role="group"
       aria-label={ariaLabel}
+      data-thumb-ready={thumb.ready ? "true" : "false"}
       className={cn(
-        "inline-flex rounded-xl bg-muted p-1 dark:bg-background",
+        "motion-segmented-track relative inline-flex rounded-xl bg-muted p-1 dark:bg-background",
         className
       )}
     >
+      <SlidingThumb {...thumb} />
       {options.map((option) => {
         const active = value === option.value;
         return (
@@ -193,7 +202,7 @@ function SheetSegmented<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              "min-h-[44px] flex-1 rounded-[9px] px-3 text-[13px] font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none",
+              "relative z-10 min-h-[44px] flex-1 rounded-[9px] px-3 text-[13px] font-medium transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none",
               active
                 ? "bg-card text-foreground shadow-[0_1px_2px_rgba(22,22,20,0.08)] dark:ring-1 dark:ring-border"
                 : "text-muted-foreground hover:text-foreground"
@@ -218,12 +227,12 @@ export function MobileCashbookEntrySheet({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop
           data-slot="mobile-entry-backdrop"
-          className="fixed inset-0 z-50 bg-neutral-950/45 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none dark:bg-black/75"
+          className="fixed inset-0 z-50 bg-neutral-950/45 transition-opacity duration-200 ease-[var(--ease-out)] data-ending-style:duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none dark:bg-black/75"
         />
         <DialogPrimitive.Popup
           data-slot="mobile-entry-sheet"
           initialFocus={false}
-          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] w-full flex-col gap-0 overscroll-contain rounded-t-2xl border-t border-border bg-card text-foreground shadow-[0_16px_48px_-12px_rgba(22,22,20,0.22)] transition-[translate,opacity] duration-250 ease-[var(--ease-drawer)] data-ending-style:translate-y-[2.5rem] data-ending-style:opacity-0 data-starting-style:translate-y-[2.5rem] data-starting-style:opacity-0 motion-reduce:transition-none dark:shadow-[0_20px_56px_-12px_rgba(0,0,0,0.65)]"
+          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] w-full flex-col gap-0 overscroll-contain rounded-t-2xl border-t border-border bg-card text-foreground shadow-[0_16px_48px_-12px_rgba(22,22,20,0.22)] transition-[translate,opacity] duration-260 ease-[var(--ease-drawer)] data-ending-style:duration-180 data-ending-style:ease-[var(--ease-out)] data-ending-style:translate-y-[2.5rem] data-ending-style:opacity-0 data-starting-style:translate-y-[2.5rem] data-starting-style:opacity-0 motion-reduce:transition-none dark:shadow-[0_20px_56px_-12px_rgba(0,0,0,0.65)]"
         >
           <MobileEntryForm key={type} type={type} onOpenChange={onOpenChange} {...rest} />
         </DialogPrimitive.Popup>

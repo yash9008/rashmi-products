@@ -46,6 +46,10 @@ import {
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
+  SlidingThumb,
+  useSlidingThumb,
+} from "@/components/ui/sliding-segmented";
+import {
   formatINR,
   formatMonthNameShort,
   formatShortDate,
@@ -358,7 +362,7 @@ function UdhariMonthPillBar({
 }) {
   if (cohorts.visiblePillMonths.length === 0) return null;
   const pillClass =
-    "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] leading-none font-medium whitespace-nowrap transition-[scale,background-color,color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:min-h-8 sm:text-[11px]";
+    "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] leading-none font-medium whitespace-nowrap transition-[scale,background-color,color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none sm:min-h-8 sm:text-[11px]";
   return (
     <div
       role="group"
@@ -440,10 +444,13 @@ function CustomerFilterToggle({
   onChange: (next: CustomerFilter) => void;
   counts: { pending: number; cleared: number };
 }) {
+  const trackRef = React.useRef<HTMLDivElement>(null);
+  const thumb = useSlidingThumb(trackRef, filter);
   const itemClass =
-    "h-10 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)] active:scale-[0.98] sm:h-7";
+    "relative z-10 h-10 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)] active:scale-[0.98] sm:h-7";
   return (
     <ToggleGroup
+      ref={trackRef}
       value={[filter]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -452,9 +459,11 @@ function CustomerFilterToggle({
         }
       }}
       spacing={0}
-      className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
+      data-thumb-ready={thumb.ready ? "true" : "false"}
+      className="motion-segmented-track relative w-full rounded-lg bg-muted p-0.5 dark:bg-background"
       aria-label="Filter customers"
     >
+      <SlidingThumb {...thumb} />
       <ToggleGroupItem value="pending" className={itemClass}>
         Pending ({counts.pending})
       </ToggleGroupItem>
@@ -2469,8 +2478,12 @@ export function UdhariView({
 
           {/* Selected customer statement */}
           <section
+            key={mobileDetailVisible ? `detail-${activeSummary?.key ?? "none"}` : "list-pane"}
             aria-label="Customer accumulation statement"
-            className="flex min-h-0 min-w-0 flex-col max-sm:overflow-visible sm:overflow-hidden lg:min-h-[380px]"
+            className={cn(
+              "flex min-h-0 min-w-0 flex-col max-sm:overflow-visible sm:overflow-hidden lg:min-h-[380px]",
+              mobileDetailVisible && "max-sm:motion-detail-enter"
+            )}
           >
             {/* Phone Screen 2 top back bar */}
             <div className="chrome-translucent sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 flex items-center border-b border-border/70 px-2 py-1 backdrop-blur sm:hidden">
@@ -2793,7 +2806,7 @@ export function UdhariView({
                     <form
                       id="udhari-payment-form"
                       onSubmit={handlePaymentSubmit}
-                      className="mt-3.5 rounded-lg border border-border/80 bg-surface-warm/70 p-3 sm:p-3.5 dark:bg-background/35"
+                      className="motion-panel-enter mt-3.5 rounded-lg border border-border/80 bg-surface-warm/70 p-3 sm:p-3.5 dark:bg-background/35"
                     >
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                         <span className="metric-label">Record payment</span>
