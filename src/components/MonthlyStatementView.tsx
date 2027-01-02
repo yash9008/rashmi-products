@@ -755,8 +755,6 @@ export function MonthlyStatementView({
             <div
               id="statement-detailed-analysis"
               data-open={detailsOpen ? "true" : "false"}
-              aria-hidden={!detailsOpen}
-              inert={!detailsOpen}
               className="motion-collapsible print:block"
             >
               <div className="motion-collapsible-inner -mx-1 px-1 pb-1 print:m-0 print:p-0">
