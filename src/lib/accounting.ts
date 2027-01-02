@@ -862,7 +862,11 @@ function buildStatementRange({
           ...(entry.note ? { note: entry.note } : {}),
           accrualMonth,
         };
-        if (paidYM === yearMonth && accrualMonth !== yearMonth) {
+        if (
+          date >= normalizedStart &&
+          date <= normalizedEnd &&
+          accrualMonth !== yearMonth
+        ) {
           accrualExpensesExcluded = roundMoney(accrualExpensesExcluded + amt);
           accrualExcludedItems.push(adjustment);
         } else if (paidYM !== yearMonth && accrualMonth === yearMonth) {
@@ -885,16 +889,12 @@ function buildStatementRange({
   // Cash/UPI sub-totals still drive the dual-tone expense bars.
   const earnedExpenseMap = new Map<string, GroupedStatBucket>();
   const excludedExpenseIds = new Set(accrualExcludedItems.map((item) => item.id));
-  const handledExcludedIds = new Set<string>();
   for (const date of datesInRange) {
     const dayRecord = store.days[date];
     if (!dayRecord) continue;
     for (const entry of dayRecord.entries) {
       if (entry.type !== "expense") continue;
-      if (excludedExpenseIds.has(entry.id)) {
-        handledExcludedIds.add(entry.id);
-        continue;
-      }
+      if (excludedExpenseIds.has(entry.id)) continue;
       const label =
         entry.party.trim() || getDefaultEntryLabel(entry.type, entry.mode);
       const amtPaise = toPaise(
@@ -911,17 +911,6 @@ function buildStatementRange({
         toPaise(item.amount),
         item.mode,
         { accrualMonth: getYearMonth(item.paidDate) }
-      );
-    }
-    // Rare partial-month range (MTD comparison): an in-month excluded expense
-    // paid after the comparison window still reduces `earnedExpenses`.
-    for (const item of accrualExcludedItems) {
-      if (handledExcludedIds.has(item.id)) continue;
-      addToBucket(
-        earnedExpenseMap,
-        item.party,
-        -toPaise(item.amount),
-        item.mode
       );
     }
   }

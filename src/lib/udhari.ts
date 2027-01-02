@@ -1996,7 +1996,8 @@ function buildUdhariBillEventLines(
       const p = entry.item.payment;
       paid = roundMoney(paid + p.amount);
       const modeLabel = p.mode === "upi" ? "जीपे/यूपीआय" : "रोख";
-      const noteLabel = p.note ? ` — ${p.note}` : "";
+      const trimmedNote = p.note?.trim();
+      const noteLabel = trimmedNote ? ` — ${trimmedNote}` : "";
       lines.push(
         `• ${formatMarathiShortDate(p.date)} — ${formatINR(p.amount)} मिळाले (${modeLabel})${noteLabel}`
       );
