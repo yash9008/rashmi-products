@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
+  buildE2EPull,
   expectNoHorizontalOverflow,
   mountMockedApp,
   navFor,
@@ -108,6 +109,74 @@ test.describe("Udhari flows (desktop)", () => {
       detail.getByRole("button", { name: /Channel: Direct\. Switch to Shop/ })
     ).toBeVisible();
     await expect.poll(() => channelOps().length).toBe(1);
+  });
+
+  test("Billed Xd ago cue shows on Regular cards only and never blocks row selection", async ({
+    page,
+  }) => {
+    const pull = buildE2EPull();
+    if (pull.changes.settings) {
+      pull.changes.settings.udhariBillCutoffs = {
+        "khedekar caterers": {
+          date: "2026-12-19",
+          createdAt: "2026-12-19T12:00:00.000Z",
+        },
+        "yojak bhide": {
+          date: "2026-12-20",
+          createdAt: "2026-12-20T12:00:00.000Z",
+        },
+      };
+    }
+    await mountMockedApp(page, {
+      pull,
+      theme: "dark",
+      viewport: { width: 1280, height: 860 },
+    });
+    await navFor(page).getByRole("button", { name: /^Udhari/ }).click();
+    await expect(
+      page.getByRole("group", { name: "Month cohorts" })
+    ).toBeVisible();
+    await waitRaf(page);
+
+    const customerList = page.getByRole("complementary", {
+      name: "Udhari customers",
+    });
+    const detail = page.getByRole("region", {
+      name: "Customer accumulation statement",
+    });
+    const khedekarItem = customerList.locator("ul > li").filter({
+      has: page.getByText("Khedekar Caterers", { exact: true }),
+    });
+    const yojakItem = customerList.locator("ul > li").filter({
+      has: page.getByText("Yojak Bhide", { exact: true }),
+    });
+
+    // Regular customer with seeded cutoff (Dec 19 → Jan 2 = 14d).
+    const cue = khedekarItem.getByText("Billed 14d ago", { exact: true });
+    await expect(cue).toBeVisible();
+    // Monthly customer (Yojak Bhide) also has a cutoff seeded, but stays hidden.
+    await expect(yojakItem.getByText(/^Billed /)).toHaveCount(0);
+    await expect(customerList.getByText(/^Billed /)).toHaveCount(1);
+
+    // Rows still select normally, and clicking directly on the cue pill
+    // (pointer-events-none) falls through to the row selection button.
+    await customerList
+      .getByRole("button", { name: /View Yojak Bhide khata/i })
+      .click();
+    await expect(
+      detail.getByRole("heading", { name: "Yojak Bhide" })
+    ).toBeVisible();
+    const cueBox = await cue.boundingBox();
+    expect(cueBox).not.toBeNull();
+    if (cueBox) {
+      await page.mouse.click(
+        cueBox.x + cueBox.width / 2,
+        cueBox.y + cueBox.height / 2
+      );
+    }
+    await expect(
+      detail.getByRole("heading", { name: "Khedekar Caterers" })
+    ).toBeVisible();
   });
 
   test("month cohort pills, Pending/Cleared toggle, cross-tab search & month chips", async ({

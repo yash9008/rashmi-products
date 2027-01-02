@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import {
+  BilledAgoCue,
   CrossTabSearchCue,
   CustomerFilterToggle,
   CustomerStatusBadge,
@@ -23,7 +24,16 @@ import {
   type UdhariMonthCohort,
   type UdhariMonthCohortSummary,
 } from "@/lib/udhari";
-import type { CustomerChannel, PaymentMode, UdhariBillingCycle } from "@/types/ledger";
+import {
+  formatUdhariBilledAgoCue,
+  lookupUdhariBillCutoff,
+} from "@/lib/udhari-billed-cue";
+import type {
+  CustomerChannel,
+  PaymentMode,
+  UdhariBillCutoff,
+  UdhariBillingCycle,
+} from "@/types/ledger";
 
 type UdhariSummary = ReturnType<typeof computeUdhariCustomerSummaries>[number];
 
@@ -42,6 +52,7 @@ export interface CustomerRosterSharedProps {
   selectedDate: string;
   partyChannels?: Record<string, CustomerChannel>;
   udhariPartyKeys: Set<string>;
+  udhariBillCutoffs?: Record<string, UdhariBillCutoff>;
   udhariBillingCycles?: Record<string, UdhariBillingCycle>;
   getCustomerRowLabel: (cust: UdhariSummary) => string;
   getSmartMonthUnpaid: (cust: UdhariSummary) => number;
@@ -75,7 +86,8 @@ export function MobileCustomerList(props: CustomerRosterSharedProps) {
   const {
     filter, onFilterChange: setFilter, filterCounts,
     customerView, filteredSummaries, cohorts, activeMonthCohort, effectiveMonthKey,
-    currentYearMonth, partyChannels, udhariPartyKeys, udhariBillingCycles,
+    currentYearMonth, todayISO, partyChannels, udhariPartyKeys,
+    udhariBillCutoffs, udhariBillingCycles,
     getCustomerRowLabel, onOpenCustomerDetail: openCustomerDetail,
   } = props;
   const activeMonthShort = activeMonthCohort ? formatMonthNameShort(activeMonthCohort.yearMonth) : "";
@@ -130,6 +142,17 @@ export function MobileCustomerList(props: CustomerRosterSharedProps) {
                 const showPay = effectiveMonthKey
                   ? monthPending
                   : cust.status === "pending";
+                const billedAgoCue = formatUdhariBilledAgoCue({
+                  balance: effectiveMonthKey
+                    ? (monthEntry?.unpaid ?? 0)
+                    : cust.balance,
+                  isMonthly,
+                  cutoff: lookupUdhariBillCutoff(
+                    udhariBillCutoffs,
+                    cust.customer
+                  ),
+                  todayISO,
+                });
                 return (
                   <li key={cust.key}>
                     <div className="relative rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(22,22,20,0.025)] transition-colors hover:border-border active:bg-surface-warm dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
@@ -192,6 +215,7 @@ export function MobileCustomerList(props: CustomerRosterSharedProps) {
                               />
                             )
                           )}
+                          <BilledAgoCue cue={billedAgoCue} className="mt-1" />
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
                           <div className="flex items-center gap-1">
@@ -265,7 +289,7 @@ export function TabletCustomerRail(props: CustomerRosterSharedProps) {
     filter, onFilterChange: setFilter, filterCounts,
     customerView, filteredSummaries, activeSummaryKey, cohorts, activeMonthCohort, effectiveMonthKey,
     currentYearMonth, todayISO, selectedDate,
-    udhariBillingCycles, getCustomerRowLabel,
+    udhariBillCutoffs, udhariBillingCycles, getCustomerRowLabel,
     getSmartMonthUnpaid, renderCustomerChannel, onSelectCustomer,
     onSetPaymentScope: setPaymentScope, onSetOverpaymentConfirm: setOverpaymentConfirm,
     onSetPaymentOpenForKey: setPaymentOpenForKey,
@@ -330,6 +354,17 @@ export function TabletCustomerRail(props: CustomerRosterSharedProps) {
                   const showPay = effectiveMonthKey
                     ? monthPending
                     : cust.status === "pending";
+                  const billedAgoCue = formatUdhariBilledAgoCue({
+                    balance: effectiveMonthKey
+                      ? (monthEntry?.unpaid ?? 0)
+                      : cust.balance,
+                    isMonthly,
+                    cutoff: lookupUdhariBillCutoff(
+                      udhariBillCutoffs,
+                      cust.customer
+                    ),
+                    todayISO,
+                  });
                   return (
                     <li key={cust.key} className="snap-start">
                       <div
@@ -416,6 +451,7 @@ export function TabletCustomerRail(props: CustomerRosterSharedProps) {
                               />
                             )
                           )}
+                          <BilledAgoCue cue={billedAgoCue} />
                           <span className="mt-auto flex items-center justify-between gap-2 pt-0.5">
                             {showPay ? (
                               <button
@@ -501,7 +537,7 @@ export function DesktopCustomerRoster(props: CustomerRosterSharedProps) {
   const {
     filter, onFilterChange: setFilter, filterCounts,
     customerView, filteredSummaries, activeSummaryKey, cohorts, activeMonthCohort, effectiveMonthKey,
-    currentYearMonth, udhariBillingCycles,
+    currentYearMonth, todayISO, udhariBillCutoffs, udhariBillingCycles,
     getCustomerRowLabel, renderCustomerChannel, onSelectCustomer,
     onSetPaymentScope: setPaymentScope, onSetOverpaymentConfirm: setOverpaymentConfirm,
   } = props;
@@ -559,6 +595,17 @@ export function DesktopCustomerRoster(props: CustomerRosterSharedProps) {
                       inMonthView && monthEntry
                         ? Math.max(0, cust.balance - monthEntry.unpaid)
                         : 0;
+                    const billedAgoCue = formatUdhariBilledAgoCue({
+                      balance: effectiveMonthKey
+                        ? (monthEntry?.unpaid ?? 0)
+                        : cust.balance,
+                      isMonthly,
+                      cutoff: lookupUdhariBillCutoff(
+                        udhariBillCutoffs,
+                        cust.customer
+                      ),
+                      todayISO,
+                    });
                     return (
                       <li key={cust.key} className="relative">
                         <div
@@ -649,6 +696,10 @@ export function DesktopCustomerRoster(props: CustomerRosterSharedProps) {
                                   />
                                 )
                               )}
+                              <BilledAgoCue
+                                cue={billedAgoCue}
+                                className="mt-1"
+                              />
                             </span>
 
                             <span className="min-w-[64px] shrink-0 text-right">

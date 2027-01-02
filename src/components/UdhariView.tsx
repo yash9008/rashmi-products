@@ -862,6 +862,7 @@ export function UdhariView({
     selectedDate,
     partyChannels,
     udhariPartyKeys,
+    udhariBillCutoffs,
     udhariBillingCycles,
     getCustomerRowLabel,
     getSmartMonthUnpaid,
