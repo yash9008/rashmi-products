@@ -287,6 +287,7 @@ export function resolveProduct(
   if (!rawCompact) return null;
 
   let best: { product: ProductItem; score: number } | null = null;
+  let secondBestScore = 0;
   let tied = false;
 
   for (const product of products) {
@@ -330,14 +331,24 @@ export function resolveProduct(
 
     if (score <= 0) continue;
     if (!best || score > best.score + 0.001) {
+      if (best) secondBestScore = Math.max(secondBestScore, best.score);
       best = { product, score };
       tied = false;
     } else if (Math.abs(score - best.score) <= 0.001 && best.product.id !== product.id) {
+      secondBestScore = Math.max(secondBestScore, score);
       tied = true;
+    } else if (best.product.id !== product.id) {
+      secondBestScore = Math.max(secondBestScore, score);
     }
   }
 
   if (!best || tied) return null;
+  // Ambiguous substring/fuzzy root (e.g. "poli" / "पोळी" matching both
+  // Puranpoli and Telpoli): refuse to guess when two distinct products score
+  // closely below exact/phonetic confidence.
+  if (best.score < 92 && secondBestScore >= 65 && best.score - secondBestScore < 8) {
+    return null;
+  }
   return best.product;
 }
 
@@ -424,6 +435,7 @@ export function resolveParty(
   // 3. Similarity scoring.
   let best: { name: string; score: number } | null = null;
   let tied = false;
+  let fullRawTokenMatchCount = 0;
 
   for (const candidate of candidates) {
     const candNorm = normalizeText(candidate);
@@ -439,6 +451,7 @@ export function resolveParty(
     } else {
       const rawTokens = rawNorm.split(" ").filter(Boolean);
       const candTokens = candNorm.split(" ").filter(Boolean);
+      let matchedRawTokens = 0;
       let sharedChars = 0;
       for (const rt of rawTokens) {
         for (const ct of candTokens) {
@@ -450,14 +463,19 @@ export function resolveParty(
             (Math.min(rt.length, ct.length) >= 4 &&
               levenshtein(rt, ct) <= 1);
           if (tokenMatch) {
+            matchedRawTokens += 1;
             sharedChars += Math.min(rt.length, ct.length);
             break;
           }
         }
       }
+      if (rawTokens.length > 0 && matchedRawTokens === rawTokens.length) {
+        fullRawTokenMatchCount += 1;
+      }
       if (sharedChars > 0) {
         const unionSize = new Set([...rawTokens, ...candTokens]).size;
-        score = Math.max(score, 40 + (sharedChars / unionSize) * 30);
+        const tokenRatio = matchedRawTokens / Math.max(1, unionSize);
+        score = Math.max(score, Math.min(88, 55 + tokenRatio * 33));
       }
 
       const maxLen = Math.max(rawCompact.length, candCompact.length);
@@ -482,6 +500,9 @@ export function resolveParty(
     }
   }
 
+  // If the entire spoken input is a generic token/prefix shared by 2+ known
+  // shops (e.g. "Sweets" or "Shri"), refuse to guess a single party.
+  if (best && best.score < 94 && fullRawTokenMatchCount >= 2) return null;
   if (!best || tied) return null;
   return best.name;
 }
@@ -947,6 +968,22 @@ function handleSale(
         warning: `Unknown product: ${rawItem.product}`,
       });
     }
+    if (
+      isValidUnit(rawItem.unit) &&
+      Array.isArray(product.allowedUnits) &&
+      product.allowedUnits.length > 0 &&
+      !product.allowedUnits.includes(rawItem.unit)
+    ) {
+      const allowedText = product.allowedUnits.join("/");
+      return confirmationResponse({
+        reply: `${product.name} is sold in ${allowedText} (not ${rawItem.unit}) — please confirm the quantity in ${allowedText}.`,
+        date,
+        title: "Unsupported unit",
+        party,
+        pendingDraft: canonicalPendingSaleDraft(parsed, party, resolvedItems),
+        warning: `${product.name} only supports ${allowedText}, not ${rawItem.unit}`,
+      });
+    }
     const unit: ProductUnit = isValidUnit(rawItem.unit)
       ? rawItem.unit
       : product.defaultUnit;
@@ -1045,6 +1082,32 @@ function handleSale(
   }
 
   const pendingDraft = canonicalPendingSaleDraft(parsed, party, resolvedItems);
+
+  // Refuse auto-save when the user explicitly stated a rupee total that
+  // disagrees with the item-level rate × quantity (+ delivery) sum.
+  const spokenTotal = parseAmountValue(parsed.totalAmount);
+  if (spokenTotal !== undefined && spokenTotal > 0) {
+    const spokenPaise = Math.round(roundMoney(spokenTotal) * 100);
+    const computedPaise = Math.round(roundMoney(total) * 100);
+    const diffPaise = spokenPaise - computedPaise;
+    if (diffPaise !== 0) {
+      const absDiff = Math.abs(diffPaise) / 100;
+      const warning = `Total mismatch of ${formatINR(absDiff)}: items add up to ${formatINR(total)} but spoken total is ${formatINR(spokenPaise / 100)}. Please check quantity, rate, or total before saving.`;
+      return confirmationResponse({
+        reply: warning,
+        date,
+        title: "Total mismatch",
+        subtitle: `${party} · items ${formatINR(total)} vs spoken ${formatINR(spokenPaise / 100)}`,
+        party,
+        badge: `Mismatch ${formatINR(absDiff)}`,
+        lines: saleCardLines(resolvedItems, deliveryCharge, "neutral"),
+        totalAmount: total,
+        totalTone: "neutral",
+        warning,
+        pendingDraft,
+      });
+    }
+  }
 
   // Decide sale mode.
   let chosenMode: "cash" | "upi" | "udhari" | null = null;
@@ -2489,6 +2552,7 @@ function productMatchesLine(
 }
 
 function executeUndo(
+  parsed: ParsedIntent,
   refs: AssistantEntryRef[],
   ctx: EvaluateContext
 ): AssistantResponse {
@@ -2533,24 +2597,35 @@ function executeUndo(
         ? "udhari"
         : "neutral",
   }));
+  const earliestDate = refs.reduce((min, ref) => {
+    if (isValidIsoDate(ref.date) && (!isValidIsoDate(min) || ref.date < min)) {
+      return ref.date;
+    }
+    return min;
+  }, refs[0]?.date ?? ctx.today);
   const card: AssistantCard = {
     status: "saved",
     title: "Undone",
     subtitle: `${refs.length} ${refs.length === 1 ? "entry" : "entries"} removed`,
-    date: refs[0]?.date ?? ctx.today,
+    date: earliestDate,
     badge: "Undo",
     lines,
     totalAmount: total,
     totalTone: "neutral",
     actions: [],
   };
-  return {
-    status: "saved",
-    reply: `Removed ${refs.length} ${refs.length === 1 ? "entry" : "entries"} (${formatINR(total)}).`,
-    ops,
-    card,
-    entryRefs: [],
-  };
+  return finalizeMutation({
+    response: {
+      status: "saved",
+      reply: `Removed ${refs.length} ${refs.length === 1 ? "entry" : "entries"} (${formatINR(total)}).`,
+      ops,
+      card,
+      entryRefs: [],
+    },
+    parsed,
+    date: earliestDate,
+    ctx,
+  });
 }
 
 function patchLineField(
@@ -3588,7 +3663,7 @@ function handlePatch(
     };
   }
   if (patch.field === "undo") {
-    return executeUndo(allRefs, ctx);
+    return executeUndo(parsed, allRefs, ctx);
   }
 
   let targetRefs = allRefs;

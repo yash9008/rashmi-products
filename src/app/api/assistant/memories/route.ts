@@ -69,9 +69,16 @@ export async function GET(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  await connection();
   const auth = await requireMemoriesAuth(request);
   if (!auth.ok) return auth.response;
+
+  // Demo Mode is strictly read/sample-only: reject server mutation with 403.
+  if (auth.demo) {
+    return Response.json(
+      { error: "Demo mode is sample-only — live assistant memories are untouched" },
+      { status: 403, headers: NO_STORE_HEADERS }
+    );
+  }
 
   let id = new URL(request.url).searchParams.get("id")?.trim() ?? "";
   if (!id) {
@@ -92,14 +99,6 @@ export async function DELETE(request: Request) {
     return Response.json(
       { error: "Memory id is required" },
       { status: 400, headers: NO_STORE_HEADERS }
-    );
-  }
-
-  // Demo Mode never writes/deletes live Supabase assistant_memories.
-  if (auth.demo) {
-    return Response.json(
-      { ok: true, deleted: false, demo: true },
-      { status: 200, headers: NO_STORE_HEADERS }
     );
   }
 

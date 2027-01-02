@@ -14,6 +14,8 @@ import {
   verifyPin,
 } from "@/lib/server/auth";
 
+const MAX_PIN_LENGTH = 64;
+
 export async function POST(request: Request) {
   if (isProductionPinMisconfigured()) {
     return Response.json(
@@ -70,6 +72,14 @@ export async function POST(request: Request) {
           "retry-after": String(rateLimit.retryAfterSec),
         },
       }
+    );
+  }
+
+  if (candidatePin.length > MAX_PIN_LENGTH) {
+    recordPinFailure(ip);
+    return Response.json(
+      { error: "Incorrect PIN" },
+      { status: 401, headers: NO_STORE_HEADERS }
     );
   }
 
