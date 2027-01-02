@@ -162,6 +162,11 @@ test.describe("Cashbook interactive flows (desktop)", () => {
     await expect(panel.getByLabel("Leg 1 amount")).toBeVisible();
     await expect(panel.getByLabel("Leg 2 amount")).toBeVisible();
     await expect(panel.getByLabel("Leg 3 amount")).toHaveCount(0);
+    // Split legs include UPI, so the Own-UPI toggle lights up even while the
+    // top-level mode toggle is still on its default Cash.
+    await expect(
+      expenseCol.getByRole("button", { name: /Own UPI \(reimburse\)/i })
+    ).toBeVisible();
 
     // Leg 1 = Cash ₹1,500 → Leg 2 (UPI) auto-fills exact remainder ₹1,794.
     await expect(

@@ -263,8 +263,24 @@ export function useCashbookActions({
    * sync batch (no schema/sync-merge fields). The toast's Undo atomically
    * removes only this batch's ids.
    */
-  const addSplitExpense = (payloads: SplitExpenseEntryPayload[]) => {
-    if (!hydrated || payloads.length < 2) return;
+  const addSplitExpense = (payloads: SplitExpenseEntryPayload[]): boolean => {
+    if (!hydrated || payloads.length < 2) return false;
+    const label = payloads[0]?.party?.trim();
+    if (!label) return false;
+    const allPayloadsValid = payloads.every((payload) => {
+      const paise =
+        typeof payload.amount === "number" && Number.isFinite(payload.amount)
+          ? Math.round(payload.amount * 100)
+          : Number.NaN;
+      return (
+        payload.type === "expense" &&
+        payload.party?.trim() === label &&
+        (payload.mode === "cash" || payload.mode === "upi") &&
+        Number.isFinite(paise) &&
+        paise > 0
+      );
+    });
+    if (!allPayloadsValid) return false;
 
     const entryDate = clampToToday(selectedDate, todayISO);
     const now = new Date().toISOString();
@@ -288,7 +304,7 @@ export function useCashbookActions({
       return {
         id: `entry-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
         type: "expense",
-        party: payload.party,
+        party: label,
         ...(payload.note ? { note: payload.note } : {}),
         amount: payload.amount,
         mode: payload.mode,
@@ -301,7 +317,6 @@ export function useCashbookActions({
       };
     });
 
-    const label = payloads[0]?.party?.trim();
     const current = storeRef.current;
     const nextLabels = label
       ? prependUniqueLabel(current.knownExpenseLabels, label)
@@ -345,6 +360,7 @@ export function useCashbookActions({
         },
       },
     });
+    return true;
   };
 
   // The online-entry sheet writes through the SAME mutation path as the

@@ -126,7 +126,7 @@ interface ComposerProps {
     items?: SaleLineItem[];
   }) => void;
   /** Expense-only split helper: standard expense rows written as one batch. */
-  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => void;
+  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => boolean;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
   pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
   onOpenCustomerUdhari?: (customer: string) => void;
@@ -358,7 +358,11 @@ export function QuickAddComposer({
       ? computeChangeFromReceived(composerBillAmount, parsedCustomerGave)
       : undefined;
   const canComposerPersonalUpiExpense =
-    !isIncome && activeMode === "upi" && effectiveHandledBy !== null;
+    !isIncome &&
+    (splitActive
+      ? splitLegs.some((leg) => leg.mode === "upi")
+      : activeMode === "upi") &&
+    effectiveHandledBy !== null;
 
   const toggleComposerChange = () => {
     setChangeOpen((prev) => {
@@ -737,7 +741,8 @@ export function QuickAddComposer({
         });
         return;
       }
-      onAddSplitExpense?.(built.entries);
+      const saved = onAddSplitExpense?.(built.entries);
+      if (!saved) return;
     } else {
       const changeOut = composerChangeValue;
       onAddEntry({

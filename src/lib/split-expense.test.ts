@@ -351,7 +351,7 @@ test("split 3: accounting parity — split rows and manual rows produce identica
   assert.equal(splitStatement.expensesByLabel[0].count, 2);
 });
 
-test("split 4: strict validator rejects over-allocation, zero/negative/empty legs, duplicate or invalid inputs", () => {
+test("split 4: strict validator rejects over-allocation, zero/negative/empty legs, and invalid inputs", () => {
   const overAllocated = validateSplitExpense(100, [
     { mode: "cash", amount: 150 },
     { mode: "upi", amount: 10 },
@@ -398,16 +398,13 @@ test("split 4: strict validator rejects over-allocation, zero/negative/empty leg
     assert.ok(invalidMode.errors.some((e) => e.code === "invalid-mode"));
   }
 
-  // Exact duplicate legs (same mode + same paise) are rejected as accidental
-  // double-entry; same mode with different amounts stays legal.
-  const duplicateLeg = validateSplitExpense(100, [
-    { mode: "cash", amount: 50 },
-    { mode: "cash", amount: 50 },
+  // Equal same-mode legs are legal (per-transaction limits, two accounts):
+  // only positive paise amounts summing exactly to the bill are required.
+  const equalSameModeLegs = validateSplitExpense(1000, [
+    { mode: "upi", amount: 500 },
+    { mode: "upi", amount: 500 },
   ]);
-  assert.equal(duplicateLeg.ok, false);
-  if (!duplicateLeg.ok) {
-    assert.ok(duplicateLeg.errors.some((e) => e.code === "duplicate-leg"));
-  }
+  assert.equal(equalSameModeLegs.ok, true);
 
   const sameModeDifferentAmounts = validateSplitExpense(100, [
     { mode: "cash", amount: 40 },
@@ -473,6 +470,87 @@ test("split 4: strict validator rejects over-allocation, zero/negative/empty leg
   if (!missingParty.ok) {
     assert.ok(missingParty.errors.some((e) => e.code === "missing-party"));
   }
+});
+
+test("split 4b: equal same-mode legs are valid and produce exact accounting totals", () => {
+  // Real-world split: ₹2,500 = Cash ₹500 + UPI ₹1,000 (account A) + UPI ₹1,000 (account B).
+  const threeLeg = buildSplitExpenseEntries(
+    2500,
+    [
+      { mode: "cash", amount: 500 },
+      { mode: "upi", amount: 1000 },
+      { mode: "upi", amount: 1000 },
+    ],
+    { party: "Samartha" }
+  );
+  assert.equal(threeLeg.ok, true);
+  if (!threeLeg.ok) return;
+  assert.equal(threeLeg.totalPaise, 250000);
+  assert.deepEqual(
+    threeLeg.entries.map((entry) => ({
+      mode: entry.mode,
+      amountPaise: amountToPaise(entry.amount),
+      party: entry.party,
+    })),
+    [
+      { mode: "cash", amountPaise: 50000, party: "Samartha" },
+      { mode: "upi", amountPaise: 100000, party: "Samartha" },
+      { mode: "upi", amountPaise: 100000, party: "Samartha" },
+    ]
+  );
+
+  const threeLegStore = appendSplitExpenseEntries(
+    makeStore([]),
+    DATE,
+    threeLeg.entries.map((payload, index) =>
+      entryFromSplitPayload(payload, `three-leg-${index}`)
+    )
+  );
+  const threeLegDay = computeDaySummary(DATE, threeLegStore);
+  assert.equal(threeLegDay.cashExpenses, 500);
+  assert.equal(threeLegDay.upiExpenses, 2000);
+  assert.equal(threeLegDay.totalExpenses, 2500);
+  assert.equal(threeLegDay.closingCash, 10000 - 500);
+  assert.equal(threeLegDay.cashExpenseCount, 1);
+  assert.equal(threeLegDay.upiExpenseCount, 2);
+
+  // Two equal UPI transfers: ₹500 + ₹500 = ₹1,000.
+  const equalUpi = buildSplitExpenseEntries(
+    1000,
+    [
+      { mode: "upi", amount: 500 },
+      { mode: "upi", amount: 500 },
+    ],
+    { party: "Samartha" }
+  );
+  assert.equal(equalUpi.ok, true);
+  if (!equalUpi.ok) return;
+  assert.equal(equalUpi.totalPaise, 100000);
+  assert.deepEqual(
+    equalUpi.entries.map((entry) => ({
+      mode: entry.mode,
+      amountPaise: amountToPaise(entry.amount),
+    })),
+    [
+      { mode: "upi", amountPaise: 50000 },
+      { mode: "upi", amountPaise: 50000 },
+    ]
+  );
+
+  const equalUpiStore = appendSplitExpenseEntries(
+    makeStore([]),
+    DATE,
+    equalUpi.entries.map((payload, index) =>
+      entryFromSplitPayload(payload, `equal-upi-${index}`)
+    )
+  );
+  const equalUpiDay = computeDaySummary(DATE, equalUpiStore);
+  assert.equal(equalUpiDay.cashExpenses, 0);
+  assert.equal(equalUpiDay.upiExpenses, 1000);
+  assert.equal(equalUpiDay.totalExpenses, 1000);
+  assert.equal(equalUpiDay.closingCash, 10000);
+  assert.equal(equalUpiDay.expenseCount, 2);
+  assert.equal(equalUpiDay.upiExpenseCount, 2);
 });
 
 test("split 5: payload builder preserves shared party/note/attribution and defaults to 2–3 legs", () => {

@@ -97,7 +97,7 @@ export interface LedgerTableViewProps {
   onAddUdhariOrders?: (payloads: UdhariOrderPayload[]) => void;
   onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: EntryAddPayload) => void;
-  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => void;
+  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => boolean;
   onOpenUdhariDrawer: (prefillCustomer?: string) => void;
   onOpenCustomerUdhari: (customer: string) => void;
   editor: LedgerRowEditor;

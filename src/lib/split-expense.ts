@@ -24,7 +24,6 @@ export type SplitExpenseErrorCode =
   | "invalid-mode"
   | "invalid-amount"
   | "non-positive-leg"
-  | "duplicate-leg"
   | "sum-mismatch"
   | "missing-party";
 
@@ -300,22 +299,6 @@ export function validateSplitExpense(
     }
 
     parsedLegs.push({ mode: leg.mode, amountPaise: paise });
-  });
-
-  const seenLegs = new Map<string, number>();
-  parsedLegs.forEach((leg, index) => {
-    if (!leg) return;
-    const key = `${leg.mode}:${leg.amountPaise}`;
-    const firstIndex = seenLegs.get(key);
-    if (firstIndex !== undefined) {
-      errors.push({
-        code: "duplicate-leg",
-        message: `Leg ${index + 1}: duplicates leg ${firstIndex + 1} (same mode and amount).`,
-        legIndex: index,
-      });
-    } else {
-      seenLegs.set(key, index);
-    }
   });
 
   if (
