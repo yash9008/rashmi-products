@@ -7,6 +7,7 @@ import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
 import type { PouchCheckpoint } from "@/lib/pouch-checkpoint";
 import { isPouchVerificationDue } from "@/lib/pouch-verify";
+import type { PriorMonthBagState } from "@/lib/prior-month-bag";
 import { type CashBoxMode, type DaySummary } from "@/types/ledger";
 
 interface CashMetricStripProps {
@@ -26,6 +27,10 @@ interface CashMetricStripProps {
   headerControls?: React.ReactNode;
   /** Daily Cashbook-only per-person pouch handoff cards (rendered under hero / KPI strip). */
   pouchHandoff?: React.ReactNode;
+  /** Read-only prior-month carried pouch pill (continuous cash box only). */
+  priorMonthBag?: PriorMonthBagState | null;
+  /** Jump to the prior month's end date to settle the carried bag. */
+  onJumpToDate?: (date: string) => void;
 }
 
 const LG_QUERY = "(min-width: 1024px)";
@@ -542,6 +547,54 @@ function PouchCheckpointStatus({
   );
 }
 
+/**
+ * Calm amber pill showing the prior month's un-settled carried bag alongside
+ * this month's pure cash. Vanishes automatically when the prior bag settles
+ * to ₹0 (or below).
+ */
+function PriorMonthBagPill({
+  bag,
+  onJumpToDate,
+  compact = false,
+}: {
+  bag: PriorMonthBagState;
+  onJumpToDate?: (date: string) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-udhari/35 bg-udhari-soft/45 px-3 py-2 text-left",
+        compact && "py-1.5"
+      )}
+    >
+      <div className="min-w-0">
+        <p
+          className={cn(
+            "num-tabular leading-tight font-semibold text-udhari",
+            compact ? "text-[11px]" : "text-[12px]"
+          )}
+        >
+          {bag.prevMonthShort} bag open: {formatINR(bag.priorBagAmount)}
+        </p>
+        <p className="num-tabular mt-0.5 text-[11px] leading-tight text-muted-foreground">
+          {bag.thisMonthShort} pure cash:{" "}
+          {formatINR(bag.thisMonthPureCash, { signed: true })}
+        </p>
+      </div>
+      {onJumpToDate && (
+        <button
+          type="button"
+          onClick={() => onJumpToDate(bag.settleDate)}
+          className="num-tabular inline-flex min-h-[36px] shrink-0 items-center rounded-full border border-udhari/35 bg-card/70 px-3 text-[11.5px] leading-none font-medium whitespace-nowrap text-udhari transition-colors hover:bg-udhari-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15 motion-reduce:transition-none"
+        >
+          Settle {bag.settleDateLabel} →
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function CashMetricStrip({
   summary,
   todayISO,
@@ -550,6 +603,8 @@ export function CashMetricStrip({
   onOpenReconcile,
   headerControls,
   pouchHandoff,
+  priorMonthBag,
+  onJumpToDate,
 }: CashMetricStripProps) {
   const isLgUp = useIsLgUp();
   const openingOrigin =
@@ -741,6 +796,14 @@ export function CashMetricStrip({
                   checkpoint={pouchCheckpoint}
                   onOpenReconcile={onOpenReconcile}
                   centered
+                />
+              </div>
+            )}
+            {priorMonthBag && (
+              <div className="mt-2.5 w-full">
+                <PriorMonthBagPill
+                  bag={priorMonthBag}
+                  onJumpToDate={onJumpToDate}
                 />
               </div>
             )}
@@ -1106,6 +1169,13 @@ export function CashMetricStrip({
               </span>
             </p>
           ) : null}
+          {priorMonthBag && (
+            <PriorMonthBagPill
+              bag={priorMonthBag}
+              onJumpToDate={onJumpToDate}
+              compact
+            />
+          )}
         </div>
 
         {/* Income — cash + UPI */}

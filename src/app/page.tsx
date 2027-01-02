@@ -96,6 +96,7 @@ import {
 } from "@/lib/sync-merge";
 import type { AssistantRateUpdateOffer } from "@/lib/assistant/types";
 import { findLatestPouchCheckpoint } from "@/lib/pouch-checkpoint";
+import { computePriorMonthBagState } from "@/lib/prior-month-bag";
 import {
   canEditOrderToAmount,
   computeUdhariCustomerSummaries,
@@ -1034,6 +1035,11 @@ export default function DailyCashTallyPage() {
 
   const allSummaries = React.useMemo(
     () => computeAllDaySummaries(store, selectedDate),
+    [store, selectedDate]
+  );
+
+  const priorMonthBag = React.useMemo(
+    () => computePriorMonthBagState(store, selectedDate),
     [store, selectedDate]
   );
 
@@ -4327,6 +4333,8 @@ export default function DailyCashTallyPage() {
               todayISO={todayISO}
               cashBoxMode={store.cashBoxMode}
               pouchCheckpoint={pouchCheckpoint}
+              priorMonthBag={priorMonthBag}
+              onJumpToDate={setSelectedDate}
               onOpenReconcile={(target) => openReconcile(target ?? null)}
               pouchHandoff={
                 <PouchHandoffStrip
