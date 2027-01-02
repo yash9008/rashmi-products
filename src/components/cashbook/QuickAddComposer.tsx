@@ -4,7 +4,6 @@ import * as React from "react";
 import {
   ArrowLeftRight,
   CalendarDays,
-  Check,
   ChevronDown,
   Package,
   Plus,
@@ -15,7 +14,6 @@ import {
 import { cn } from "cn";
 import { toast } from "sonner";
 import { BranchPills } from "@/components/BranchPills";
-import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { parseNumericInput } from "@/components/mobile-cashbook-helpers";
 import { ByProfilePill, useProfileControls } from "@/components/Profiles";
 import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
@@ -33,7 +31,6 @@ import {
   useIsSmUp,
   type IncomeMode,
 } from "@/components/cashbook/types";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { resolveEffectiveHandledBy } from "@/lib/cash-profiles";
 import { computeChangeFromReceived } from "@/lib/change-given";
@@ -45,16 +42,14 @@ import {
   getYearMonth,
   shiftYearMonth,
 } from "@/lib/format";
-import { isSyntheticWalkInParty, resolvePartyChannel } from "@/lib/party-channels";
-import { formatSaleLineItemSummary, sumSaleLineItems } from "@/lib/party-rates";
-import { normalizeAccrualMonth } from "@/lib/storage";
+import { resolvePartyChannel } from "@/lib/party-channels";
+import { sumSaleLineItems } from "@/lib/party-rates";
 import {
   canonicalizeBranchCustomerName,
   composeOrderNoteWithBranch,
   getLoggedBranchTotalsForDate,
   getRecurringUdhariQuickPicks,
   normalizeCustomerKey,
-  normalizeDeliveryCharge,
   pickNextUnloggedBranch,
   resolveCustomerBranches,
 } from "@/lib/udhari";

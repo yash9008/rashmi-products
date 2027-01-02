@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { cn } from "cn";
 import { MobileCashbookEntrySheet } from "@/components/MobileCashbookEntrySheet";
 import { useProfileControls } from "@/components/Profiles";
@@ -40,7 +40,6 @@ import {
 import {
   computeUdhariPaymentMonthAttributions,
   groupDayUdhariOrders,
-  normalizeCustomerKey,
 } from "@/lib/udhari";
 import { type EntryType } from "@/types/ledger";
 

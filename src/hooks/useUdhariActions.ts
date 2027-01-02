@@ -77,13 +77,9 @@ export function useUdhariActions({
   activeView,
   openCustomerUdhari,
   selectedDate,
-  setSelectedDate,
   effectiveActiveProfileId,
-  editingUdhariOrder,
   setEditingUdhariOrder,
   setUdhariDrawerOpen,
-  setSelectedUdhariCustomer,
-  findEntryDate,
 }: UseUdhariActionsParams) {
   const withUdhariChannel = (
     customer: string,
@@ -118,7 +114,7 @@ export function useUdhariActions({
         [createSyncOp("update_settings", { udhariBillCutoffs: nextCutoffs })]
       );
     },
-    [commitMutation]
+    [commitMutation, storeRef]
   );
 
   /**
@@ -156,7 +152,7 @@ export function useUdhariActions({
         }
       );
     },
-    [commitMutation]
+    [commitMutation, storeRef]
   );
 
   const handleSaveDispatchMatrix = React.useCallback(
@@ -354,7 +350,7 @@ export function useUdhariActions({
       );
       return true;
     },
-    [commitMutation, effectiveActiveProfileId, todayISO]
+    [commitMutation, effectiveActiveProfileId, storeRef, todayISO]
   );
 
   const handleAddUdhariOrder = (payload: UdhariOrderPayload) => {

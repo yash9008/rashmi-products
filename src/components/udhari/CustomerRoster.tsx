@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronRight, Search, X } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import {
@@ -14,7 +14,6 @@ import {
   type CustomerFilter,
 } from "@/components/udhari/badges";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { formatINR, formatMonthNameShort, formatShortDate } from "@/lib/format";
 import { CHANNEL_LABELS, resolvePartyChannel } from "@/lib/party-channels";
 import {
@@ -77,7 +76,7 @@ export function MobileCustomerList(props: CustomerRosterSharedProps) {
     filter, onFilterChange: setFilter, filterCounts,
     customerView, filteredSummaries, cohorts, activeMonthCohort, effectiveMonthKey,
     currentYearMonth, partyChannels, udhariPartyKeys, udhariBillingCycles,
-    getCustomerRowLabel, renderCustomerChannel, onOpenCustomerDetail: openCustomerDetail,
+    getCustomerRowLabel, onOpenCustomerDetail: openCustomerDetail,
   } = props;
   const activeMonthShort = activeMonthCohort ? formatMonthNameShort(activeMonthCohort.yearMonth) : "";
   return (
@@ -266,7 +265,7 @@ export function TabletCustomerRail(props: CustomerRosterSharedProps) {
     filter, onFilterChange: setFilter, filterCounts,
     customerView, filteredSummaries, activeSummaryKey, cohorts, activeMonthCohort, effectiveMonthKey,
     currentYearMonth, todayISO, selectedDate,
-    partyChannels, udhariPartyKeys, udhariBillingCycles, getCustomerRowLabel,
+    udhariBillingCycles, getCustomerRowLabel,
     getSmartMonthUnpaid, renderCustomerChannel, onSelectCustomer,
     onSetPaymentScope: setPaymentScope, onSetOverpaymentConfirm: setOverpaymentConfirm,
     onSetPaymentOpenForKey: setPaymentOpenForKey,
@@ -276,7 +275,6 @@ export function TabletCustomerRail(props: CustomerRosterSharedProps) {
   } = props;
   const activeSummary = activeSummaryKey ? { key: activeSummaryKey } : null;
   const activeMonthShort = activeMonthCohort ? formatMonthNameShort(activeMonthCohort.yearMonth) : "";
-  const setSelectedCustomer = onSelectCustomer;
   return (
           <div className="hidden overflow-hidden border-b border-border/70 sm:block lg:hidden">
             <div className="border-b border-border/70 bg-surface-warm px-4 py-2.5">
@@ -503,14 +501,12 @@ export function DesktopCustomerRoster(props: CustomerRosterSharedProps) {
   const {
     filter, onFilterChange: setFilter, filterCounts,
     customerView, filteredSummaries, activeSummaryKey, cohorts, activeMonthCohort, effectiveMonthKey,
-    currentYearMonth, partyChannels, udhariPartyKeys, udhariBillingCycles,
+    currentYearMonth, udhariBillingCycles,
     getCustomerRowLabel, renderCustomerChannel, onSelectCustomer,
     onSetPaymentScope: setPaymentScope, onSetOverpaymentConfirm: setOverpaymentConfirm,
-    onSetPaymentOpenForKey: setPaymentOpenForKey,
   } = props;
   const activeSummary = activeSummaryKey ? { key: activeSummaryKey } : null;
   const activeMonthShort = activeMonthCohort ? formatMonthNameShort(activeMonthCohort.yearMonth) : "";
-  const setSelectedCustomer = onSelectCustomer;
   return (
           <aside
             aria-label="Udhari customers"

@@ -252,7 +252,14 @@ export function useLedgerSync({
         }
       }
     },
-    []
+    [
+      setAuthState,
+      setLastSyncedAt,
+      setPendingSyncCount,
+      setStore,
+      setSyncBackend,
+      setSyncStatus,
+    ]
   );
 
   React.useEffect(() => {
@@ -305,17 +312,27 @@ export function useLedgerSync({
         void syncOutboxAndPull({ pullAfter: false });
       }
     },
-    [syncOutboxAndPull]
+    [setPendingSyncCount, setStore, syncOutboxAndPull]
   );
 
-  const initializeWorkspaceDates = React.useCallback((today: string) => {
-    setTodayISO(today);
-    setSelectedDate(today);
-    setStatementMode("monthly");
-    setStatementMonth(getCurrentYearMonth(today));
-    setCustomEnd(today);
-    setCustomStart(shiftDate(today, -2));
-  }, []);
+  const initializeWorkspaceDates = React.useCallback(
+    (today: string) => {
+      setTodayISO(today);
+      setSelectedDate(today);
+      setStatementMode("monthly");
+      setStatementMonth(getCurrentYearMonth(today));
+      setCustomEnd(today);
+      setCustomStart(shiftDate(today, -2));
+    },
+    [
+      setCustomEnd,
+      setCustomStart,
+      setSelectedDate,
+      setStatementMode,
+      setStatementMonth,
+      setTodayISO,
+    ]
+  );
 
   const hydrateAndSync = React.useCallback(async () => {
     deviceIdRef.current = getOrCreateDeviceId();
@@ -491,7 +508,18 @@ export function useLedgerSync({
 
     initializeWorkspaceDates(today);
     setHydrated(true);
-  }, [initializeWorkspaceDates]);
+  }, [
+    initializeWorkspaceDates,
+    setAuthState,
+    setDemoMode,
+    setHydrated,
+    setLastSyncedAt,
+    setPendingSyncCount,
+    setPinRequired,
+    setStore,
+    setSyncBackend,
+    setSyncStatus,
+  ]);
 
   React.useEffect(() => {
     const timer = setTimeout(() => {
@@ -577,7 +605,15 @@ export function useLedgerSync({
       window.removeEventListener("online", resyncOnActive);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [hydrated, authState, demoMode, syncOutboxAndPull]);
+  }, [
+    hydrated,
+    authState,
+    demoMode,
+    setSelectedDate,
+    setStore,
+    setTodayISO,
+    syncOutboxAndPull,
+  ]);
 
   const handleManualSync = React.useCallback(() => {
     if (demoModeRef.current) return;

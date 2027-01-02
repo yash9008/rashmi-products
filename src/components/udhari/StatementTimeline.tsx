@@ -2,9 +2,7 @@
 
 import * as React from "react";
 import {
-  ArrowRight,
   ChevronDown,
-  ChevronRight,
   Pencil,
   Trash2,
 } from "lucide-react";
@@ -57,7 +55,6 @@ export interface StatementTimelineProps {
 }
 
 export function StatementTimeline({
-  activeSummary,
   activeOrderById,
   groupedTimeline,
   monthBuckets,
@@ -72,8 +69,6 @@ export function StatementTimeline({
   onDeletePayment,
   onInspectDate,
 }: StatementTimelineProps) {
-  const renderOrderQty = (order: UdhariOrder) => <OrderQtyLabel order={order} />;
-
   const renderPaymentOrderTag = (payment: UdhariPayment) => {
     const order = payment.orderId
       ? activeOrderById.get(payment.orderId)

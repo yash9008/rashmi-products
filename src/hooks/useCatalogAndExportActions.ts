@@ -5,10 +5,8 @@ import { toast } from "sonner";
 import type { CatalogDefaultUpdate } from "@/components/ShopRatesSheet";
 import type { CommitMutationFn } from "@/hooks/ledger-helpers";
 import {
-  formatCompactRangeLabel,
   formatMonthYear,
   formatShortDate,
-  getDefaultEntryLabel,
   getTodayISO,
 } from "@/lib/format";
 import {
@@ -63,7 +61,6 @@ export function useCatalogAndExportActions({
   setStatementMonth,
   selectedDate,
   setSelectedDate,
-  setSelectedUdhariCustomer,
 }: UseCatalogAndExportActionsParams) {
   const handleSetPartyChannel = React.useCallback(
     (party: string, channel: CustomerChannel) => {
@@ -94,7 +91,7 @@ export function useCatalogAndExportActions({
             : "Counted as a direct buyer in every split.",
       });
     },
-    [commitMutation]
+    [commitMutation, storeRef]
   );
 
   const handleSavePartyRates = React.useCallback(
@@ -107,7 +104,7 @@ export function useCatalogAndExportActions({
         [createSyncOp("update_settings", { partyRates: normalized })]
       );
     },
-    [commitMutation]
+    [commitMutation, storeRef]
   );
 
   const handleSaveCatalogDefaults = React.useCallback(
@@ -158,7 +155,7 @@ export function useCatalogAndExportActions({
         ops
       );
     },
-    [commitMutation]
+    [commitMutation, storeRef]
   );
 
   const handleAddProduct = (product: Omit<ProductItem, "id">) => {

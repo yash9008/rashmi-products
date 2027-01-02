@@ -1,9 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, Check, Plus, X } from "lucide-react";
+import { Check } from "lucide-react";
 import { cn } from "cn";
-import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

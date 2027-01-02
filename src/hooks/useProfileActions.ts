@@ -44,12 +44,15 @@ export function useProfileActions({
     [commitMutation]
   );
 
-  const handleSelectProfile = React.useCallback((profileId: string) => {
-    const current = normalizeProfiles(storeRef.current.profiles);
-    if (!current.some((profile) => profile.id === profileId)) return;
-    setActiveProfileId(profileId);
-    writeActiveProfileId(profileId);
-  }, []);
+  const handleSelectProfile = React.useCallback(
+    (profileId: string) => {
+      const current = normalizeProfiles(storeRef.current.profiles);
+      if (!current.some((profile) => profile.id === profileId)) return;
+      setActiveProfileId(profileId);
+      writeActiveProfileId(profileId);
+    },
+    [setActiveProfileId, storeRef]
+  );
 
   const handleCreateProfile = React.useCallback(
     (name: string, opts?: { select?: boolean }): CashProfile | null => {
@@ -71,7 +74,7 @@ export function useProfileActions({
       toast.success(`Profile added · ${created.name}`);
       return created;
     },
-    [persistProfiles]
+    [persistProfiles, setActiveProfileId, storeRef]
   );
 
   const handleRenameProfile = React.useCallback(
@@ -102,7 +105,7 @@ export function useProfileActions({
       );
       return true;
     },
-    [persistProfiles]
+    [persistProfiles, storeRef]
   );
 
   const handleDeleteProfile = React.useCallback(
@@ -124,7 +127,7 @@ export function useProfileActions({
       }
       toast(`Removed ${removed.name}`);
     },
-    [effectiveActiveProfileId, persistProfiles]
+    [effectiveActiveProfileId, persistProfiles, setActiveProfileId, storeRef]
   );
 
   const profileControls = React.useMemo<ProfileControls>(

@@ -3,7 +3,6 @@
 import * as React from "react";
 import {
   Check,
-  ChevronDown,
   ChevronRight,
   Package,
   Pencil,
@@ -17,7 +16,6 @@ import { QuickAddComposer } from "@/components/cashbook/QuickAddComposer";
 import { UpiBadge } from "@/components/cashbook/controls";
 import type { LedgerRowEditor } from "@/components/cashbook/EntryRowParts";
 import {
-  isChannelTaggableParty,
   useIsSmUp,
   type EntryAddPayload,
   type ModeFilter,
@@ -120,8 +118,6 @@ export function LedgerTableView({
   filteredExpenseCount,
   visibleCount,
   effectiveModeFilter,
-  isUnassignedPersonFilter,
-  personFilter,
   search,
   expandedGroups,
   tableExpandedId,

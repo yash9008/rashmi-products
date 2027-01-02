@@ -3,7 +3,6 @@
 import * as React from "react";
 import {
   Check,
-  ChevronDown,
   ChevronRight,
   Package,
   Pencil,
@@ -84,7 +83,6 @@ export function SplitLedgerColumn({
   modeFilter,
   search,
   personFilter,
-  isUnassignedPersonFilter,
   desktopByPerson,
   expandedGroups,
   onToggleGroup,

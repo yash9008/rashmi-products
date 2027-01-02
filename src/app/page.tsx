@@ -67,7 +67,6 @@ import { collectUdhariPartyKeys } from "@/lib/party-channels";
 import {
   arePartyRatesEqual,
   normalizePartyRates,
-  normalizeProductKey,
   setPartyProductRate,
 } from "@/lib/party-rates";
 import {
@@ -259,8 +258,6 @@ export default function DailyCashTallyPage() {
 
   const {
     storeRef,
-    demoModeRef,
-    syncOutboxAndPull,
     commitMutation,
     hydrateAndSync,
     handleManualSync,
@@ -287,14 +284,7 @@ export default function DailyCashTallyPage() {
     setCustomEnd,
   });
 
-  const {
-    profileControls,
-    persistProfiles,
-    handleSelectProfile,
-    handleCreateProfile,
-    handleRenameProfile,
-    handleDeleteProfile,
-  } = useProfileActions({
+  const { profileControls } = useProfileActions({
     storeRef,
     commitMutation,
     profiles,
@@ -653,7 +643,7 @@ export default function DailyCashTallyPage() {
         [createSyncOp("update_settings", { partyRates: nextPartyRates })]
       );
     },
-    [commitMutation]
+    [commitMutation, storeRef]
   );
 
   const handleAssistantOpenCashbook = React.useCallback(
@@ -687,7 +677,6 @@ export default function DailyCashTallyPage() {
     handleAddOnlineEntry,
     findEntryDate,
     openOnlineEntry,
-    handleSelectOnlineDay,
     handleUpdateEntry,
     handleDeleteEntry,
     updateDayFields,

@@ -35,8 +35,6 @@ import type {
   PaymentMode,
   PreOrder,
   PreOrderSettlementMode,
-  PreOrderStatus,
-  UdhariOrder,
 } from "@/types/ledger";
 import type { SyncOperation } from "@/types/sync";
 
@@ -58,9 +56,7 @@ export function usePreOrderActions({
   commitMutation,
   todayISO,
   selectedDate,
-  setSelectedDate,
   effectiveActiveProfileId,
-  editingPreOrder,
   setEditingPreOrder,
   setPreOrderDrawerOpen,
   findEntryDate,

@@ -72,8 +72,6 @@ export function MobileActivityFeed({
     renderEditAccrualBlock,
     renderAccrualBadge,
     renderEditItemsBlock,
-    renderHandlerBadge,
-    renderChannelBadge,
   } = editor;
 
   const renderMobileActivityRow = (entry: LedgerEntry) => {

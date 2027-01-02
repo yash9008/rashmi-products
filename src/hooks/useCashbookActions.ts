@@ -7,7 +7,6 @@ import {
   clampToToday,
   extractUdhariPaymentNote,
   prependUniqueLabel,
-  roundMoney,
   type CommitMutationFn,
 } from "@/hooks/ledger-helpers";
 import { createBlankDayRecord } from "@/lib/accounting";
@@ -16,7 +15,6 @@ import {
   sanitizeEntrySettlementFields,
 } from "@/lib/cash-profiles";
 import {
-  formatINR,
   formatShortDate,
   getDefaultEntryLabel,
 } from "@/lib/format";
@@ -43,7 +41,6 @@ import type {
   PartyRateMap,
   PaymentMode,
   SaleLineItem,
-  UdhariPayment,
 } from "@/types/ledger";
 import type { SyncOperation } from "@/types/sync";
 
@@ -68,7 +65,6 @@ export function useCashbookActions({
   commitMutation,
   todayISO,
   selectedDate,
-  setSelectedDate,
   effectiveActiveProfileId,
   hydrated,
   activeView,
@@ -326,7 +322,7 @@ export function useCashbookActions({
       }
       return undefined;
     },
-    []
+    [storeRef]
   );
 
   // Opening the online-entry sheet always records where the entry will file,
@@ -375,17 +371,22 @@ export function useCashbookActions({
       hydrated,
       onlineEntryTargetDate,
       selectedDate,
+      setOnlineEntryOpen,
+      setOnlineEntryTargetDate,
       todayISO,
     ]
   );
 
-  const handleSelectOnlineDay = React.useCallback((date: string) => {
-    setOnlineEntryTargetDate(date);
-  }, []);
+  const handleSelectOnlineDay = React.useCallback(
+    (date: string) => {
+      setOnlineEntryTargetDate(date);
+    },
+    [setOnlineEntryTargetDate]
+  );
 
   React.useEffect(() => {
     openOnlineEntryRef.current = openOnlineEntry;
-  }, [openOnlineEntry]);
+  }, [openOnlineEntry, openOnlineEntryRef]);
 
   const handleUpdateEntry = (
     id: string,

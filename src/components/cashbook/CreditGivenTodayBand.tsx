@@ -1,16 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { partyMonogram } from "@/components/mobile-cashbook-helpers";
 import { Button } from "@/components/ui/button";
-import {
-  isMonthlyUdhariCustomer,
-  useIsSmUp,
-  type ModeFilter,
-} from "@/components/cashbook/types";
+import { useIsSmUp, type ModeFilter } from "@/components/cashbook/types";
 import { formatINR } from "@/lib/format";
 import {
   extractOrderBranch,
@@ -42,7 +38,6 @@ export function CreditGivenTodayBand({
   dayUdhariTotal,
   expandedCreditKeys,
   expandedCreditBranchKeys,
-  udhariBillingCycles,
   onToggleCreditGroup,
   onToggleCreditBranch,
   onDeleteUdhariOrder,

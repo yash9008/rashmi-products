@@ -2,10 +2,7 @@
 
 import * as React from "react";
 import {
-  ArrowLeft,
-  CalendarDays,
   ChevronLeft,
-  ChevronRight,
   IndianRupee,
   Plus,
   ReceiptText,
@@ -13,14 +10,13 @@ import {
 import { cn } from "cn";
 import { toast } from "sonner";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
-import { ChannelBadge, usePartyChannelControls } from "@/components/LedgerWorkspace";
+import { ChannelBadge } from "@/components/LedgerWorkspace";
 import { Button } from "@/components/ui/button";
 import {
   type CustomerFilter,
   type BillScope,
   type UdhariViewProps,
   CustomerStatusBadge,
-  MonthlyBillingBadge,
   UdhariUnpaidMonthChips,
   railMaskImage,
 } from "@/components/udhari/badges";

@@ -1,9 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { CalendarDays, Search } from "lucide-react";
 import { cn } from "cn";
-import { CurrencyAmount } from "@/components/CurrencyAmount";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
@@ -15,7 +13,6 @@ import {
   formatOrderQtyLabel,
   type UdhariBillScope,
   type UdhariCustomerCohort,
-  type UdhariMonthCohort,
   type UdhariMonthCohortSummary,
 } from "@/lib/udhari";
 import type {

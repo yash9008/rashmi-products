@@ -43,11 +43,9 @@ export interface UdhariTickerProps {
 export function UdhariTicker({
   mobileDetailVisible,
   cohorts,
-  currentYearMonth,
   effectiveMonthKey,
   onSelectMonthKey,
   activeMonthCohort,
-  activeMonthShort,
   tickerModel,
   tickerHeroColor,
   agingSplitLine,
