@@ -326,12 +326,12 @@ export function useLedgerRowEditor({
         {change > 0 && (
           <span className="num-tabular inline-flex w-fit flex-wrap items-center gap-1 rounded-md border border-income/20 bg-income-soft/60 px-1.5 py-0.5 text-[11px] leading-4 text-income">
             <span>
-              Shop gave {formatINR(shopGave)} · Change {formatINR(change)} (
+              Gave {formatINR(shopGave)} · Change {formatINR(change)} (
               {changeModeLabel})
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-medium">
-              {reimburseUpi ? "GPay back" : "Take from pouch"}
+              {reimburseUpi ? "GPay back" : "From pouch"}
             </span>
           </span>
         )}

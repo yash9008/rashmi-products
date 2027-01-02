@@ -6,6 +6,10 @@ import { cn } from "cn";
 import { MobileCashbookEntrySheet } from "@/components/MobileCashbookEntrySheet";
 import { useProfileControls } from "@/components/Profiles";
 import {
+  SlidingThumb,
+  useSlidingThumb,
+} from "@/components/ui/sliding-segmented";
+import {
   ChannelBadge,
   ChannelToggle,
   IncomeModeToggle,
@@ -141,6 +145,58 @@ export function LedgerWorkspace({
   const [expandedGroups, setExpandedGroups] = React.useState<Set<string>>(
     () => new Set()
   );
+  // Track newly added entries for this day so ONLY freshly added rows animate in
+  // (never existing rows on initial paint, date change, or filter toggle).
+  const [entryAnimState, setEntryAnimState] = React.useState<{
+    date: string;
+    seenIds: Set<string>;
+    newIds: Set<string>;
+  }>(() => ({
+    date: selectedDate,
+    seenIds: new Set(entries.map((entry) => entry.id)),
+    newIds: new Set(),
+  }));
+
+  if (entryAnimState.date !== selectedDate) {
+    setEntryAnimState({
+      date: selectedDate,
+      seenIds: new Set(entries.map((entry) => entry.id)),
+      newIds: new Set(),
+    });
+  } else {
+    const missing = entries.filter(
+      (entry) => !entryAnimState.seenIds.has(entry.id)
+    );
+    if (missing.length > 0) {
+      const nextSeen = new Set(entryAnimState.seenIds);
+      const nextNew = new Set<string>();
+      for (const entry of missing) {
+        nextSeen.add(entry.id);
+        nextNew.add(entry.id);
+      }
+      setEntryAnimState({
+        date: selectedDate,
+        seenIds: nextSeen,
+        newIds: nextNew,
+      });
+    }
+  }
+  const newEntryIds =
+    entryAnimState.date === selectedDate ? entryAnimState.newIds : null;
+
+  const smTabTrackRef = React.useRef<HTMLDivElement>(null);
+  const smActiveTab =
+    viewMode === "table"
+      ? "table"
+      : mobileColumn === "expense"
+        ? "expense"
+        : "income";
+  const smTabThumb = useSlidingThumb(smTabTrackRef, smActiveTab);
+
+  const phoneTabTrackRef = React.useRef<HTMLDivElement>(null);
+  const phoneActiveTab = viewMode === "table" ? "table" : mobileScope;
+  const phoneTabThumb = useSlidingThumb(phoneTabTrackRef, phoneActiveTab);
+
   // Expanded customer groups (and branch buckets inside them) in the Credit
   // given today band; reset whenever the viewed date changes.
   const [expandedCreditKeys, setExpandedCreditKeys] = React.useState<
@@ -423,10 +479,13 @@ export function LedgerWorkspace({
         <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-warm px-3 py-1.5 lg:hidden">
           {isSmUp ? (
             <div
+              ref={smTabTrackRef}
               role="tablist"
               aria-label="Mobile ledger view"
-              className="grid w-full grid-cols-3 rounded-lg bg-muted p-0.5 dark:bg-background"
+              data-thumb-ready={smTabThumb.ready ? "true" : "false"}
+              className="motion-segmented-track relative grid w-full grid-cols-3 rounded-lg bg-muted p-0.5 dark:bg-background"
             >
+              <SlidingThumb {...smTabThumb} />
               <button
                 type="button"
                 role="tab"
@@ -436,7 +495,7 @@ export function LedgerWorkspace({
                   if (viewMode !== "split") onViewModeChange("split");
                 }}
                 className={cn(
-                  "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  "num-tabular relative z-10 h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] min-[360px]:px-2 min-[360px]:text-[13px]",
                   viewMode === "split" && mobileColumn === "income"
                     ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                     : "font-normal text-muted-foreground"
@@ -453,7 +512,7 @@ export function LedgerWorkspace({
                   if (viewMode !== "split") onViewModeChange("split");
                 }}
                 className={cn(
-                  "num-tabular h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  "num-tabular relative z-10 h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] min-[360px]:px-2 min-[360px]:text-[13px]",
                   viewMode === "split" && mobileColumn === "expense"
                     ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                     : "font-normal text-muted-foreground"
@@ -467,7 +526,7 @@ export function LedgerWorkspace({
                 aria-selected={viewMode === "table"}
                 onClick={() => onViewModeChange("table")}
                 className={cn(
-                  "h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-colors min-[360px]:px-2 min-[360px]:text-[13px]",
+                  "relative z-10 h-10 rounded-[6px] px-1.5 text-xs whitespace-nowrap transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.98] min-[360px]:px-2 min-[360px]:text-[13px]",
                   viewMode === "table"
                     ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                     : "font-normal text-muted-foreground"
@@ -478,10 +537,13 @@ export function LedgerWorkspace({
             </div>
           ) : (
             <div
+              ref={phoneTabTrackRef}
               role="tablist"
               aria-label="Today's activity view"
-              className="grid w-full grid-cols-4 rounded-xl bg-muted p-0.5 dark:bg-background"
+              data-thumb-ready={phoneTabThumb.ready ? "true" : "false"}
+              className="motion-segmented-track relative grid w-full grid-cols-4 rounded-xl bg-muted p-0.5 dark:bg-background"
             >
+              <SlidingThumb {...phoneTabThumb} />
               {(
                 [
                   { id: "all", label: "All" },
@@ -509,7 +571,7 @@ export function LedgerWorkspace({
                       if (viewMode !== "split") onViewModeChange("split");
                     }}
                     className={cn(
-                      "h-10 rounded-[9px] px-1 text-[12px] whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none",
+                      "relative z-10 h-10 rounded-[9px] px-1 text-[12px] whitespace-nowrap transition-[scale,background-color,color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none",
                       active
                         ? "bg-card font-medium text-primary shadow-[0_1px_2px_rgba(22,22,20,0.06)] dark:ring-1 dark:ring-border"
                         : "font-normal text-muted-foreground"
@@ -621,6 +683,7 @@ export function LedgerWorkspace({
                     onOpenUdhariDrawer={onOpenUdhariDrawer}
                     onOpenCustomerUdhari={onOpenCustomerUdhari}
                     editor={editor}
+                    newEntryIds={newEntryIds}
                   />
                 ) : (
                   <SplitLedgerColumn
@@ -657,6 +720,7 @@ export function LedgerWorkspace({
                     onOpenUdhariDrawer={onOpenUdhariDrawer}
                     onOpenCustomerUdhari={onOpenCustomerUdhari}
                     editor={editor}
+                    newEntryIds={newEntryIds}
                   />
                 )}
               </div>
@@ -727,6 +791,7 @@ export function LedgerWorkspace({
                   onStartEditing={startEditing}
                   onDeleteEntry={onDeleteEntry}
                   editor={editor}
+                  newEntryIds={newEntryIds}
                 />
               </>
             )}
@@ -804,6 +869,7 @@ export function LedgerWorkspace({
                 onOpenUdhariDrawer={onOpenUdhariDrawer}
                 onOpenCustomerUdhari={onOpenCustomerUdhari}
                 editor={editor}
+                newEntryIds={newEntryIds}
               />
               <SplitLedgerColumn
                 type="expense"
@@ -838,6 +904,7 @@ export function LedgerWorkspace({
                 onOpenUdhariDrawer={onOpenUdhariDrawer}
                 onOpenCustomerUdhari={onOpenCustomerUdhari}
                 editor={editor}
+                newEntryIds={newEntryIds}
               />
             </div>
 
@@ -891,6 +958,7 @@ export function LedgerWorkspace({
             onOpenUdhariDrawer={onOpenUdhariDrawer}
             onOpenCustomerUdhari={onOpenCustomerUdhari}
             editor={editor}
+            newEntryIds={newEntryIds}
             creditGivenBand={creditGivenBandNode}
           />
         )}

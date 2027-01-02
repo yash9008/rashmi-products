@@ -46,7 +46,10 @@ export interface CustomerRosterSharedProps {
   udhariBillingCycles?: Record<string, UdhariBillingCycle>;
   getCustomerRowLabel: (cust: UdhariSummary) => string;
   getSmartMonthUnpaid: (cust: UdhariSummary) => number;
-  renderCustomerChannel: (customer: string) => React.ReactNode;
+  renderCustomerChannel: (
+    customer: string,
+    options?: { tightHitArea?: boolean }
+  ) => React.ReactNode;
   onOpenCustomerDetail: (cust: UdhariSummary, openPayment?: boolean) => void;
   onSelectCustomer: (customer: string | null) => void;
   onSetPaymentScope: React.Dispatch<
@@ -178,7 +181,7 @@ export function MobileCustomerList(props: CustomerRosterSharedProps) {
                             ) : (
                               <p className="num-tabular mt-1 text-[11px] leading-4 font-medium text-income">
                                 {activeMonthShort} cleared ✓ ·{" "}
-                                {formatINR(monthEntry.cleared)} paid
+                                {formatINR(monthEntry.cleared)}
                               </p>
                             )
                           ) : (
@@ -383,7 +386,7 @@ export function TabletCustomerRail(props: CustomerRosterSharedProps) {
                                 {formatShortDate(cust.lastActivityDate)}
                               </span>
                             </span>
-                            <span className="pointer-events-auto relative z-10 inline-flex shrink-0 items-center gap-1">
+                            <span className="relative z-10 inline-flex shrink-0 items-center gap-1">
                               {isMonthly && <MonthlyBillingBadge />}
                               {renderCustomerChannel(cust.customer)}
                             </span>
@@ -404,7 +407,7 @@ export function TabletCustomerRail(props: CustomerRosterSharedProps) {
                             ) : (
                               <span className="num-tabular text-[10px] leading-4 font-medium text-income">
                                 {activeMonthShort} cleared ✓ ·{" "}
-                                {formatINR(monthEntry.cleared)} paid
+                                {formatINR(monthEntry.cleared)}
                               </span>
                             )
                           ) : (
@@ -615,9 +618,11 @@ export function DesktopCustomerRoster(props: CustomerRosterSharedProps) {
                                   {cust.orderCount === 1 ? "order" : "orders"} ·{" "}
                                   {formatShortDate(cust.lastActivityDate)}
                                 </span>
-                                <span className="pointer-events-auto relative z-10 inline-flex shrink-0 items-center gap-1">
+                                <span className="relative z-10 inline-flex shrink-0 items-center gap-1">
                                   {isMonthly && <MonthlyBillingBadge />}
-                                  {renderCustomerChannel(cust.customer)}
+                                  {renderCustomerChannel(cust.customer, {
+                                    tightHitArea: true,
+                                  })}
                                 </span>
                               </span>
                               {inMonthView && monthEntry ? (
@@ -634,9 +639,9 @@ export function DesktopCustomerRoster(props: CustomerRosterSharedProps) {
                                     )}
                                   </span>
                                 ) : (
-                                  <span className="num-tabular mt-1 block text-[10px] leading-4 font-medium text-income">
+                                  <span className="num-tabular mt-1 block whitespace-nowrap text-[10px] leading-4 font-medium text-income">
                                     {activeMonthShort} cleared ✓ ·{" "}
-                                    {formatINR(monthEntry.cleared)} paid
+                                    {formatINR(monthEntry.cleared)}
                                   </span>
                                 )
                               ) : (

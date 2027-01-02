@@ -69,7 +69,7 @@ export function PaymentBar({
                     <form
                       id="udhari-payment-form"
                       onSubmit={handlePaymentSubmit}
-                      className="mt-3.5 rounded-lg border border-border/80 bg-surface-warm/70 p-3 sm:p-3.5 dark:bg-background/35"
+                      className="motion-panel-enter mt-3.5 rounded-lg border border-border/80 bg-surface-warm/70 p-3 sm:p-3.5 dark:bg-background/35"
                     >
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
                         <span className="metric-label">Record payment</span>

@@ -36,6 +36,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SlidingToggleGroup } from "@/components/ui/sliding-segmented";
 import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
 import { getDefaultEntryLabel } from "@/lib/format";
 import {
@@ -100,6 +101,7 @@ export interface LedgerTableViewProps {
   onOpenUdhariDrawer: (prefillCustomer?: string) => void;
   onOpenCustomerUdhari: (customer: string) => void;
   editor: LedgerRowEditor;
+  newEntryIds?: Set<string> | null;
   creditGivenBand: React.ReactNode;
 }
 
@@ -149,6 +151,7 @@ export function LedgerTableView({
   onOpenUdhariDrawer,
   onOpenCustomerUdhari,
   editor,
+  newEntryIds,
   creditGivenBand,
 }: LedgerTableViewProps) {
   const isSmUp = useIsSmUp();
@@ -338,7 +341,8 @@ export function LedgerTableView({
           <TableRow
             className={cn(
               "cursor-pointer text-sm hover:bg-surface-warm",
-              nested && "bg-surface-warm"
+              nested && "bg-surface-warm",
+              newEntryIds?.has(entry.id) && "motion-row-enter"
             )}
             onClick={() =>
               setTableExpandedId((prev) =>
@@ -603,7 +607,8 @@ export function LedgerTableView({
         key={entry.id}
         className={cn(
           "group text-sm hover:bg-surface-warm",
-          nested && "bg-surface-warm"
+          nested && "bg-surface-warm",
+          newEntryIds?.has(entry.id) && "motion-row-enter"
         )}
       >
         <TableCell className="min-w-0 px-3 py-3 whitespace-normal sm:px-5">
@@ -782,7 +787,7 @@ export function LedgerTableView({
                 switcher already owns the scope, so this is a duplicate bar there. */}
             <div className="hidden flex-wrap items-center justify-between gap-2.5 border-b border-border bg-card px-4 py-2.5 sm:flex sm:px-5">
               <div className="flex flex-wrap items-center gap-2">
-                <ToggleGroup
+                <SlidingToggleGroup
                   value={[typeFilter]}
                   onValueChange={(vals) => {
                     const next = vals[vals.length - 1];
@@ -800,23 +805,23 @@ export function LedgerTableView({
                 >
                   <ToggleGroupItem
                     value="all"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     All ({filteredCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="income"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     Income ({filteredIncomeCount})
                   </ToggleGroupItem>
                   <ToggleGroupItem
                     value="expense"
-                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
+                    className="h-7 rounded-md border-0 px-2.5 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] active:scale-[0.97] aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground"
                   >
                     Expenses ({filteredExpenseCount})
                   </ToggleGroupItem>
-                </ToggleGroup>
+                </SlidingToggleGroup>
 
                 {/* No payment-mode toggle here: the header control owns the
                     channel scope for both views, so the table toolbar keeps only

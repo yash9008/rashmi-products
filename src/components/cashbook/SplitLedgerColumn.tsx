@@ -72,6 +72,7 @@ export interface SplitLedgerColumnProps {
   onOpenUdhariDrawer: (prefillCustomer?: string) => void;
   onOpenCustomerUdhari: (customer: string) => void;
   editor: LedgerRowEditor;
+  newEntryIds?: Set<string> | null;
 }
 
 export function SplitLedgerColumn({
@@ -108,6 +109,7 @@ export function SplitLedgerColumn({
   onOpenUdhariDrawer,
   onOpenCustomerUdhari,
   editor,
+  newEntryIds,
 }: SplitLedgerColumnProps) {
   const { profiles } = useProfileControls();
   const { partyChannels, udhariPartyKeys } = usePartyChannelControls();
@@ -369,15 +371,16 @@ export function SplitLedgerColumn({
             "group relative flex min-h-[48px] items-center justify-between gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-surface-warm/80 sm:min-h-[44px] sm:px-5",
             nested
               ? "ml-4 border-l-2 border-border pl-8 sm:pl-14"
-              : ""
+              : "",
+            newEntryIds?.has(entry.id) && "motion-row-enter"
           )}
         >
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
               <span
                 title={entry.party || undefined}
                 className={cn(
-                  "line-clamp-2 break-words sm:line-clamp-1 sm:truncate",
+                  "line-clamp-2 max-w-full break-words sm:line-clamp-1 sm:truncate",
                   entry.party
                     ? "font-normal text-foreground"
                     : "italic font-normal text-muted-foreground"

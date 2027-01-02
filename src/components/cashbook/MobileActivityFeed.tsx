@@ -30,6 +30,7 @@ export interface MobileActivityFeedProps {
   onStartEditing: (entry: LedgerEntry) => void;
   onDeleteEntry: (id: string) => void;
   editor: LedgerRowEditor;
+  newEntryIds?: Set<string> | null;
 }
 
 export function MobileActivityFeed({
@@ -43,6 +44,7 @@ export function MobileActivityFeed({
   onStartEditing,
   onDeleteEntry,
   editor,
+  newEntryIds,
 }: MobileActivityFeedProps) {
   const { partyChannels, udhariPartyKeys } = usePartyChannelControls();
   const startEditing = onStartEditing;
@@ -205,7 +207,13 @@ export function MobileActivityFeed({
         : null;
 
     return (
-      <li key={entry.id} className="bg-card">
+      <li
+        key={entry.id}
+        className={cn(
+          "bg-card",
+          newEntryIds?.has(entry.id) && "motion-row-enter"
+        )}
+      >
         <button
           type="button"
           aria-expanded={isExpanded}
@@ -258,8 +266,8 @@ export function MobileActivityFeed({
                   Udhari
                 </Badge>
               )}
+              {renderAccrualBadge(entry)}
             </span>
-            {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
             {renderEntryNoteLine(
               entry,

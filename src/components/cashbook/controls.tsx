@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { cn } from "cn";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SlidingToggleGroup } from "@/components/ui/sliding-segmented";
 import { CHANNEL_LABELS } from "@/lib/party-channels";
 import type { CustomerChannel, PaymentMode } from "@/types/ledger";
 import type { IncomeMode } from "@/components/cashbook/types";
@@ -54,7 +55,7 @@ export function ChannelToggle({
   itemClassName?: string;
 }) {
   return (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[channel]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -79,7 +80,7 @@ export function ChannelToggle({
       >
         {CHANNEL_LABELS.direct}
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 }
 
@@ -103,7 +104,7 @@ export function PaymentModeToggle({
   itemClassName?: string;
 }) {
   return (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[mode]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -128,7 +129,7 @@ export function PaymentModeToggle({
       >
         UPI
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 }
 
@@ -153,7 +154,7 @@ export function IncomeModeToggle({
   itemClassName?: string;
 }) {
   return (
-    <ToggleGroup
+    <SlidingToggleGroup
       value={[mode]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
@@ -186,7 +187,7 @@ export function IncomeModeToggle({
       >
         Udhari
       </ToggleGroupItem>
-    </ToggleGroup>
+    </SlidingToggleGroup>
   );
 }
 
@@ -212,10 +213,13 @@ export function ChannelBadge({
   channel,
   onToggle,
   className,
+  tightHitArea = false,
 }: {
   channel: CustomerChannel;
   onToggle?: () => void;
   className?: string;
+  /** Keeps the tap target to the visible pill (compact desktop roster rows). */
+  tightHitArea?: boolean;
 }) {
   const next = channel === "wholesale" ? "direct" : "wholesale";
   const label = CHANNEL_LABELS[channel];
@@ -232,7 +236,7 @@ export function ChannelBadge({
   // A read-only badge stays a span: a button that does nothing is a trap for
   // keyboard and screen-reader users.
   if (!onToggle) {
-    return <span className={badgeClass}>{label}</span>;
+    return <span className={cn(badgeClass, "pointer-events-none")}>{label}</span>;
   }
   return (
     <button
@@ -241,10 +245,15 @@ export function ChannelBadge({
       title={`${label} · tap to mark ${nextLabel}`}
       aria-label={`Channel: ${label}. Switch to ${nextLabel}`}
       // The visual pill stays compact, while the pseudo-element extends the
-      // click/tap target so the toggle never becomes a pixel hunt.
+      // click/tap target so the toggle never becomes a pixel hunt. Parent
+      // rows that set `pointer-events-none` only re-enable this button; compact
+      // desktop roster rows opt out of the invisible slop via `tightHitArea`
+      // so an adjacent row-center click still selects the customer.
       className={cn(
         badgeClass,
-        "relative after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10 focus-visible:border-primary/40 focus-visible:bg-primary-soft focus-visible:text-primary"
+        "pointer-events-auto relative transition-[scale,color,background-color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.95] hover:border-primary/40 hover:bg-primary-soft hover:text-primary focus-visible:z-10 focus-visible:border-primary/40 focus-visible:bg-primary-soft focus-visible:text-primary",
+        !tightHitArea &&
+          "after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']"
       )}
     >
       {label}

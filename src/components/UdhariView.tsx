@@ -117,7 +117,10 @@ export function UdhariView({
     [store.udhariOrders, store.udhariPayments, store.knownUdhariCustomers]
   );
 
-  const renderCustomerChannel = (customer: string) => {
+  const renderCustomerChannel = (
+    customer: string,
+    options?: { tightHitArea?: boolean }
+  ) => {
     const channel = resolvePartyChannel(
       customer,
       partyChannels,
@@ -126,6 +129,7 @@ export function UdhariView({
     return (
       <ChannelBadge
         channel={channel}
+        tightHitArea={options?.tightHitArea}
         onToggle={
           onSetPartyChannel
             ? () =>
@@ -952,8 +956,12 @@ export function UdhariView({
           <DesktopCustomerRoster {...rosterProps} />
           {/* Selected customer statement */}
           <section
+            key={mobileDetailVisible ? `detail-${activeSummary?.key ?? "none"}` : "list-pane"}
             aria-label="Customer accumulation statement"
-            className="flex min-h-0 min-w-0 flex-col max-sm:overflow-visible sm:overflow-hidden lg:min-h-[380px]"
+            className={cn(
+              "flex min-h-0 min-w-0 flex-col max-sm:overflow-visible sm:overflow-hidden lg:min-h-[380px]",
+              mobileDetailVisible && "max-sm:motion-detail-enter"
+            )}
           >
             {/* Phone Screen 2 top back bar */}
             <div className="chrome-translucent sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 flex items-center border-b border-border/70 px-2 py-1 backdrop-blur sm:hidden">

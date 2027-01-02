@@ -1644,7 +1644,7 @@ export function QuickAddComposer({
             fit their chips and keep a clean edge. */}
         {(quickPickOptions.length > 0 || canUseUdhari) &&
           fixedMode !== "upi" && (
-            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:max-lg:[mask-image:none] xl:[mask-image:none]">
+            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:max-lg:[mask-image:none] 2xl:[mask-image:none] 2xl:pr-0">
               {quickPickChips}
             </div>
           )}

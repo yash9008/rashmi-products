@@ -139,7 +139,7 @@ export function CreditGivenTodayBand({
                   type="button"
                   aria-expanded={isExpanded}
                   onClick={() => toggleCreditGroup(group.customerKey)}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-surface-warm/60 sm:px-5"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-[background-color,scale] duration-150 ease-[var(--ease-out)] active:scale-[0.995] hover:bg-surface-warm/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary sm:px-5"
                 >
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-udhari/25 bg-udhari-soft text-xs font-semibold text-udhari">
                     {partyMonogram(group.customer)}
@@ -188,82 +188,96 @@ export function CreditGivenTodayBand({
                   </span>
                 </button>
 
-                {isExpanded && (
-                  <div
-                    className={cn(
-                      "mb-3 overflow-hidden rounded-xl border border-border bg-surface-warm",
-                      isSmUp ? "mr-5 ml-[52px]" : "mx-3 ml-[52px]"
-                    )}
-                  >
-                    {group.hasBranches ? (
-                      <div className="divide-y divide-border/70">
-                        {group.branches.map((branch) => {
-                          const branchKey = `${group.customerKey}::${branch.label}`;
-                          const branchExpanded =
-                            expandedCreditBranchKeys.has(branchKey);
-                          return (
-                            <div key={branchKey}>
-                              <button
-                                type="button"
-                                aria-expanded={branchExpanded}
-                                onClick={() => toggleCreditBranch(branchKey)}
-                                className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-card/60"
-                              >
-                                <span className="min-w-0 flex-1">
-                                  <span className="flex items-center gap-1.5">
-                                    <span className="truncate text-[13px] font-medium text-foreground">
-                                      {branch.label}
+                <div
+                  data-open={isExpanded ? "true" : "false"}
+                  aria-hidden={!isExpanded}
+                  inert={!isExpanded}
+                  className="motion-collapsible"
+                >
+                  <div className="motion-collapsible-inner">
+                    <div
+                      className={cn(
+                        "mb-3 overflow-hidden rounded-xl border border-border bg-surface-warm",
+                        isSmUp ? "mr-5 ml-[52px]" : "mx-3 ml-[52px]"
+                      )}
+                    >
+                      {group.hasBranches ? (
+                        <div className="divide-y divide-border/70">
+                          {group.branches.map((branch) => {
+                            const branchKey = `${group.customerKey}::${branch.label}`;
+                            const branchExpanded =
+                              expandedCreditBranchKeys.has(branchKey);
+                            return (
+                              <div key={branchKey}>
+                                <button
+                                  type="button"
+                                  aria-expanded={branchExpanded}
+                                  onClick={() => toggleCreditBranch(branchKey)}
+                                  className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-card/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-1.5">
+                                      <span className="truncate text-[13px] font-medium text-foreground">
+                                        {branch.label}
+                                      </span>
+                                      <ChevronDown
+                                        className={cn(
+                                          "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
+                                          branchExpanded && "rotate-180"
+                                        )}
+                                        strokeWidth={1.6}
+                                        aria-hidden="true"
+                                      />
                                     </span>
-                                    <ChevronDown
-                                      className={cn(
-                                        "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 ease-[var(--ease-out)] motion-reduce:transition-none",
-                                        branchExpanded && "rotate-180"
+                                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                                      {branch.itemSummary}
+                                    </span>
+                                  </span>
+                                  <CurrencyAmount
+                                    value={branch.totalAmount}
+                                    className="shrink-0 text-sm font-medium text-foreground"
+                                  />
+                                </button>
+                                <div
+                                  data-open={branchExpanded ? "true" : "false"}
+                                  aria-hidden={!branchExpanded}
+                                  inert={!branchExpanded}
+                                  className="motion-collapsible"
+                                >
+                                  <div className="motion-collapsible-inner">
+                                    <ul className="divide-y divide-border/50 border-t border-border/60 bg-card/40">
+                                      {branch.orders.map((order) =>
+                                        renderCreditOrderLine(
+                                          order,
+                                          customerBranches
+                                        )
                                       )}
-                                      strokeWidth={1.6}
-                                      aria-hidden="true"
-                                    />
-                                  </span>
-                                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                                    {branch.itemSummary}
-                                  </span>
-                                </span>
-                                <CurrencyAmount
-                                  value={branch.totalAmount}
-                                  className="shrink-0 text-sm font-medium text-foreground"
-                                />
-                              </button>
-                              {branchExpanded && (
-                                <ul className="divide-y divide-border/50 border-t border-border/60 bg-card/40">
-                                  {branch.orders.map((order) =>
-                                    renderCreditOrderLine(
-                                      order,
-                                      customerBranches
-                                    )
-                                  )}
-                                </ul>
-                              )}
-                            </div>
-                          );
-                        })}
+                                    </ul>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-border/60">
+                          {group.orders.map((order) =>
+                            renderCreditOrderLine(order, customerBranches)
+                          )}
+                        </ul>
+                      )}
+                      <div className="border-t border-border/70 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenCustomerUdhari(group.customer)}
+                          className="text-xs font-medium text-udhari transition-colors hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                        >
+                          Open Khata →
+                        </button>
                       </div>
-                    ) : (
-                      <ul className="divide-y divide-border/60">
-                        {group.orders.map((order) =>
-                          renderCreditOrderLine(order, customerBranches)
-                        )}
-                      </ul>
-                    )}
-                    <div className="border-t border-border/70 px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => onOpenCustomerUdhari(group.customer)}
-                        className="text-xs font-medium text-udhari transition-colors hover:underline"
-                      >
-                        Open Khata →
-                      </button>
                     </div>
                   </div>
-                )}
+                </div>
               </li>
             );
           })}

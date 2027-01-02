@@ -80,9 +80,10 @@ export function WhatsAppBillPopover({
                         />
                         <PopoverContent
                           align="end"
-                          className="w-[min(22rem,calc(100vw-2rem))] space-y-3 p-3.5 sm:w-96"
+                          collisionPadding={16}
+                          className="max-h-[min(36rem,var(--available-height,calc(100dvh-2rem)))] w-[min(23rem,calc(100vw-1.5rem))] space-y-2.5 overflow-y-auto overscroll-contain p-3.5 sm:w-[25rem] sm:space-y-3"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-col gap-2">
                             <span className="text-xs font-semibold text-foreground">
                               WhatsApp Bill
                             </span>
@@ -106,14 +107,14 @@ export function WhatsAppBillPopover({
                                   }
                                 }}
                                 spacing={0}
-                                className="rounded-lg bg-muted p-0.5 dark:bg-background"
+                                className="grid w-full grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5 sm:flex dark:bg-background"
                                 aria-label="WhatsApp bill scope"
                               >
                                 {cutoffBoundary?.isActive &&
                                   cutoffBoundary.cutoffDate && (
                                     <ToggleGroupItem
                                       value="since-cutoff"
-                                      className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                      className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                     >
                                       Since{" "}
                                       {formatShortDate(cutoffBoundary.cutoffDate)}
@@ -122,7 +123,7 @@ export function WhatsAppBillPopover({
                                 {showCycleScope && (
                                   <ToggleGroupItem
                                     value="cycle"
-                                    className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                    className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                   >
                                     Current Unpaid
                                   </ToggleGroupItem>
@@ -130,14 +131,14 @@ export function WhatsAppBillPopover({
                                 {showMonthScope && (
                                   <ToggleGroupItem
                                     value="month"
-                                    className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                    className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                   >
                                     Month
                                   </ToggleGroupItem>
                                 )}
                                 <ToggleGroupItem
                                   value="all"
-                                  className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                  className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                 >
                                   Full History
                                 </ToggleGroupItem>
@@ -208,7 +209,7 @@ export function WhatsAppBillPopover({
                             </div>
                           </div>
 
-                          <pre className="max-h-56 overflow-y-auto rounded-lg border border-border bg-muted/50 p-3 font-sans text-xs whitespace-pre-wrap text-body-ink">
+                          <pre className="max-h-36 overflow-y-auto overscroll-contain rounded-lg border border-border bg-muted/50 p-3 font-sans text-xs whitespace-pre-wrap text-body-ink sm:max-h-56">
                             {whatsappText}
                           </pre>
 
@@ -218,7 +219,7 @@ export function WhatsAppBillPopover({
                               size="sm"
                               variant="outline"
                               onClick={handleCopyWhatsApp}
-                              className="h-8 text-xs font-medium"
+                              className="h-10 flex-1 text-xs font-medium sm:h-8 sm:flex-none"
                             >
                               <Copy data-icon="inline-start" />
                               <span>Copy Bill</span>
@@ -227,7 +228,7 @@ export function WhatsAppBillPopover({
                               type="button"
                               size="sm"
                               onClick={handleOpenWhatsApp}
-                              className="h-8 text-xs font-medium"
+                              className="h-10 flex-1 text-xs font-medium sm:h-8 sm:flex-none"
                             >
                               <ExternalLink data-icon="inline-start" />
                               <span>Open WhatsApp</span>

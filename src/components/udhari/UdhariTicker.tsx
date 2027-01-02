@@ -351,19 +351,20 @@ export function UdhariTicker({
         <div
           aria-label="Quick Monthly Dispatch"
           className={cn(
-            "flex flex-wrap items-center gap-1.5 border-y border-border/60 bg-surface-warm/60 px-4 py-2 sm:px-6",
+            "flex flex-nowrap items-center gap-1.5 overflow-x-auto border-y border-border/60 bg-surface-warm/60 py-2 pr-6 pl-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_90%,transparent)] sm:flex-wrap sm:px-6 sm:[mask-image:none]",
             mobileDetailVisible && "max-sm:hidden"
           )}
         >
-          <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-            Quick Monthly Dispatch
+          <span className="shrink-0 text-[10px] font-semibold tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
+            Quick Monthly
+            <span className="hidden sm:inline"> Dispatch</span>
           </span>
           {pinnedMonthlyCustomers.map((name) => (
             <button
               key={normalizeCustomerKey(name)}
               type="button"
               onClick={() => onOpenAddOrder(name)}
-              className="inline-flex min-h-10 items-center rounded-full border border-primary/30 bg-primary-soft/70 px-3 text-[11px] font-medium text-primary transition-[scale,background-color] duration-150 ease-[var(--ease-out)] hover:bg-primary-soft active:scale-[0.97] motion-reduce:transition-none sm:min-h-7 sm:px-2.5"
+              className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-primary/30 bg-primary-soft/70 px-2.5 text-[11px] font-medium whitespace-nowrap text-primary transition-[scale,background-color] duration-150 ease-[var(--ease-out)] hover:bg-primary-soft active:scale-[0.97] motion-reduce:transition-none sm:min-h-7"
             >
               {name} · Monthly +
             </button>
