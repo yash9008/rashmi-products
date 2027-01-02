@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
+  buildE2EPull,
   expectNoHorizontalOverflow,
   mountMockedApp,
   navFor,
@@ -346,6 +347,113 @@ test.describe("Udhari flows (desktop)", () => {
       scopeGroup.getByRole("button", { name: "Current Unpaid" })
     ).toBeVisible();
     await expect(page.getByText(/20 डिसेंबरपर्यंतची बाकी: ₹1,000/)).toBeVisible();
+  });
+
+  test("Billing Day Runner lists Regular dues, copies bill with cutoff push, and Undo restores prior cutoff", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+
+    const pull = buildE2EPull();
+    const priorCutoff = {
+      date: "2026-12-20",
+      createdAt: "2026-12-20T05:00:00.000Z",
+    };
+    if (pull.changes.settings) {
+      pull.changes.settings = {
+        ...pull.changes.settings,
+        udhariBillCutoffs: { "khedekar caterers": priorCutoff },
+      };
+    }
+
+    const { pushedOps } = await mountMockedApp(page, {
+      theme: "dark",
+      viewport: { width: 1280, height: 860 },
+      pull,
+    });
+    await navFor(page).getByRole("button", { name: /^Udhari/ }).click();
+    await expect(
+      page.getByRole("group", { name: "Month cohorts" })
+    ).toBeVisible();
+
+    // Count reflects only pending Regular accounts (Khedekar + Mai);
+    // Monthly Yojak Bhide and settled Patil Snacks are excluded.
+    const billingBtn = page.getByRole("button", { name: /^Billing Day \(2\)$/ });
+    await expect(billingBtn).toBeVisible();
+    await billingBtn.click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const rows = dialog
+      .getByRole("list", { name: "Billing Day customers" })
+      .getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    // Never-billed Mai sorts ahead of previously-billed Khedekar.
+    await expect(rows.nth(0)).toContainText("Mai");
+    await expect(rows.nth(1)).toContainText("Khedekar Caterers");
+    await expect(dialog.getByText("Yojak Bhide")).toHaveCount(0);
+    await expect(dialog.getByText("Patil Snacks")).toHaveCount(0);
+    await expect(dialog.getByText("0 of 2 billed")).toBeVisible();
+
+    const khedekarRow = rows.nth(1);
+    await khedekarRow.getByRole("button", { name: /Preview/i }).click();
+    const preview = khedekarRow.locator("pre");
+    await expect(preview).toContainText("नमस्कार Khedekar Caterers जी");
+    await expect(preview).toContainText(
+      /20 डिसेंबरपर्यंतची बाकी: ₹1,000/
+    );
+    await khedekarRow.getByRole("button", { name: /Hide preview/i }).click();
+
+    await khedekarRow.getByRole("button", { name: /Copy Bill/i }).click();
+    await expect(khedekarRow.getByText("Billed ✓")).toBeVisible();
+    await expect(dialog.getByText("1 of 2 billed")).toBeVisible();
+
+    const cutoffOps = () =>
+      pushedOps.filter(
+        (op) =>
+          op.kind === "update_settings" &&
+          op.udhariBillCutoffs !== undefined
+      );
+    await expect.poll(() => cutoffOps().length).toBe(1);
+    const markOp = cutoffOps()[0];
+    expect(
+      markOp.kind === "update_settings"
+        ? markOp.udhariBillCutoffs?.["khedekar caterers"]
+        : undefined
+    ).toEqual({
+      date: "2027-01-02",
+      createdAt: "2027-01-02T05:00:00.000Z",
+    });
+    expect(
+      markOp.kind === "update_settings"
+        ? markOp.udhariBillCutoffs?.mai
+        : undefined
+    ).toBeUndefined();
+
+    const clipboardText = await page.evaluate(() =>
+      navigator.clipboard.readText()
+    );
+    expect(clipboardText).toContain("नमस्कार Khedekar Caterers जी");
+
+    await khedekarRow.getByRole("button", { name: /^Undo$/ }).click();
+    await expect(khedekarRow.getByText("Billed ✓")).toHaveCount(0);
+    await expect(dialog.getByText("0 of 2 billed")).toBeVisible();
+    await expect.poll(() => cutoffOps().length).toBe(2);
+    const undoOp = cutoffOps()[1];
+    expect(
+      undoOp.kind === "update_settings"
+        ? undoOp.udhariBillCutoffs?.["khedekar caterers"]
+        : undefined
+    ).toEqual(priorCutoff);
+    expect(
+      undoOp.kind === "update_settings"
+        ? undoOp.udhariBillCutoffs
+        : undefined
+    ).toEqual({ "khedekar caterers": priorCutoff });
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
   });
 });
 
