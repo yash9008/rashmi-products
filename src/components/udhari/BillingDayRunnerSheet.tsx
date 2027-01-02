@@ -23,8 +23,10 @@ import {
 } from "@/components/ui/sheet";
 import {
   buildBillingDayQueue,
+  canRestoreCustomerBillCutoff,
   formatLastBilledAge,
   getCustomerBillCutoff,
+  orderBillingDayQueue,
   resolveBillingDayBillScope,
   type BillingDayCustomer,
 } from "@/lib/billing-runner";
@@ -88,27 +90,53 @@ export function BillingDayRunnerSheet({
   const [billedByKey, setBilledByKey] = React.useState<
     Record<string, BilledSessionEntry>
   >({});
+  // Snapshot of the sorted due keys taken when the sheet opens, so rows never
+  // jump mid-tap as their cutoffs advance.
+  const [sessionOrder, setSessionOrder] = React.useState<string[] | null>(() =>
+    open ? queue.map((row) => row.key) : null
+  );
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setBilledByKey({});
+    setPreviewOpenByKey({});
+    setSessionOrder(open ? queue.map((row) => row.key) : null);
+  }
+
+  const orderedQueue = React.useMemo(
+    () => orderBillingDayQueue(queue, sessionOrder),
+    [queue, sessionOrder]
+  );
 
   const billsByKey = React.useMemo(() => {
     const map: Record<string, string> = {};
-    for (const row of queue) {
-      const scope = resolveBillingDayBillScope(row.summary, row.cutoff);
+    for (const row of orderedQueue) {
+      // While a row is marked billed this session, keep previewing/copying the
+      // exact bill that was sent (previous cutoff), never the stripped
+      // "nothing new since today" bill created by the newly advanced cutoff.
+      const billedEntry = billedByKey[row.key];
+      const effectiveCutoff = billedEntry
+        ? billedEntry.previousCutoff
+        : row.cutoff;
+      const scope = resolveBillingDayBillScope(row.summary, effectiveCutoff);
       map[row.key] = buildCustomerWhatsAppBill(
         row.summary,
         scope,
-        row.cutoff
+        effectiveCutoff
       );
     }
     return map;
-  }, [queue]);
+  }, [orderedQueue, billedByKey]);
 
-  const billedCount = queue.reduce(
+  const billedCount = orderedQueue.reduce(
     (count, row) => count + (billedByKey[row.key] ? 1 : 0),
     0
   );
-  const totalPending = queue.reduce((sum, row) => sum + row.balance, 0);
+  const totalPending = orderedQueue.reduce((sum, row) => sum + row.balance, 0);
   const progressPercent =
-    queue.length > 0 ? Math.round((billedCount / queue.length) * 100) : 0;
+    orderedQueue.length > 0
+      ? Math.round((billedCount / orderedQueue.length) * 100)
+      : 0;
 
   const markBilled = (row: BillingDayCustomer) => {
     const latestCutoff = getLatestTimelineCutoff(row.summary);
@@ -154,16 +182,28 @@ export function BillingDayRunnerSheet({
   const handleUndo = (row: BillingDayCustomer) => {
     const entry = billedByKey[row.key];
     if (!entry) return;
-    onUpdateUdhariBillCutoff?.(row.customer, entry.previousCutoff);
+    const canRestore = canRestoreCustomerBillCutoff(
+      udhariBillCutoffs,
+      row.customer,
+      entry.cutoff
+    );
+    if (canRestore) {
+      onUpdateUdhariBillCutoff?.(row.customer, entry.previousCutoff);
+      toast.success(`Restored cutoff for ${row.customer}`, {
+        description: entry.previousCutoff
+          ? `Previous cutoff ${formatShortDate(entry.previousCutoff.date)} is back.`
+          : "Removed the cutoff set during this run.",
+      });
+    } else {
+      toast(`Kept newer cutoff for ${row.customer}`, {
+        description:
+          "The cutoff changed after Copy Bill, so Undo left it untouched.",
+      });
+    }
     setBilledByKey((prev) => {
       const next = { ...prev };
       delete next[row.key];
       return next;
-    });
-    toast.success(`Restored cutoff for ${row.customer}`, {
-      description: entry.previousCutoff
-        ? `Previous cutoff ${formatShortDate(entry.previousCutoff.date)} is back.`
-        : "Removed the cutoff set during this run.",
     });
   };
 
@@ -199,7 +239,7 @@ export function BillingDayRunnerSheet({
               className="text-sm font-medium text-foreground"
               aria-live="polite"
             >
-              {billedCount} of {queue.length} billed
+              {billedCount} of {orderedQueue.length} billed
             </p>
             <span className="num-tabular text-[11px] text-muted-foreground">
               {formatINR(totalPending)} pending
@@ -210,7 +250,7 @@ export function BillingDayRunnerSheet({
             role="progressbar"
             aria-label="Billing Day progress"
             aria-valuemin={0}
-            aria-valuemax={Math.max(queue.length, 1)}
+            aria-valuemax={Math.max(orderedQueue.length, 1)}
             aria-valuenow={billedCount}
           >
             <div
@@ -221,7 +261,7 @@ export function BillingDayRunnerSheet({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
-          {queue.length === 0 ? (
+          {orderedQueue.length === 0 ? (
             <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-surface-warm/60 px-5 py-10 text-center dark:bg-surface-warm/30">
               <div className="flex size-10 items-center justify-center rounded-full bg-income-soft text-income">
                 <Check className="size-5" strokeWidth={1.6} />
@@ -236,7 +276,7 @@ export function BillingDayRunnerSheet({
             </div>
           ) : (
             <ul aria-label="Billing Day customers" className="space-y-2.5">
-              {queue.map((row, index) => {
+              {orderedQueue.map((row, index) => {
                 const isBilled = Boolean(billedByKey[row.key]);
                 const isPreviewOpen = Boolean(previewOpenByKey[row.key]);
                 const previewId = previewElementId(row.key);

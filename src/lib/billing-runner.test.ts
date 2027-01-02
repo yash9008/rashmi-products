@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildBillingDayQueue,
+  canRestoreCustomerBillCutoff,
   formatLastBilledAge,
   getCustomerBillCutoff,
+  isSameBillCutoff,
+  orderBillingDayQueue,
   restoreCustomerBillCutoff,
   setCustomerBillCutoff,
 } from "@/lib/billing-runner";
@@ -303,9 +306,116 @@ test("adversarial: cutoff capture preserves same-day later orders and never muta
   assert.equal(orderItems[1].kind === "order" && orderItems[1].remaining, 60);
 });
 
+test("adversarial: undo guard refuses to overwrite a newer cutoff changed after Copy Bill", () => {
+  const copiedCutoff: UdhariBillCutoff = {
+    date: "2027-01-02",
+    createdAt: "2027-01-02T05:00:00.000Z",
+  };
+  const newerCutoff: UdhariBillCutoff = {
+    date: "2027-01-02",
+    createdAt: "2027-01-02T07:30:00.000Z",
+  };
+  const previousCutoff: UdhariBillCutoff = {
+    date: "2026-12-20",
+    createdAt: "2026-12-20T05:00:00.000Z",
+  };
+
+  assert.equal(isSameBillCutoff(copiedCutoff, { ...copiedCutoff }), true);
+  assert.equal(isSameBillCutoff(copiedCutoff, newerCutoff), false);
+  assert.equal(isSameBillCutoff(null, null), false);
+
+  // Unchanged cutoff → Undo is allowed and restores the exact previous cutoff.
+  const unchangedMap = { "khedekar caterers": copiedCutoff };
+  assert.equal(
+    canRestoreCustomerBillCutoff(
+      unchangedMap,
+      "Khedekar Caterers",
+      copiedCutoff
+    ),
+    true
+  );
+
+  // A newer cutoff synced or edited after Copy Bill → Undo must keep it.
+  const changedMap = { "khedekar caterers": newerCutoff };
+  assert.equal(
+    canRestoreCustomerBillCutoff(
+      changedMap,
+      "Khedekar Caterers",
+      copiedCutoff
+    ),
+    false
+  );
+  const nextMap = canRestoreCustomerBillCutoff(
+    changedMap,
+    "Khedekar Caterers",
+    copiedCutoff
+  )
+    ? restoreCustomerBillCutoff(changedMap, "Khedekar Caterers", previousCutoff)
+    : changedMap;
+  assert.deepEqual(nextMap["khedekar caterers"], newerCutoff);
+  assert.deepEqual(changedMap["khedekar caterers"], newerCutoff);
+});
+
+test("session order stays stable as rows advance cutoffs, appending newly due rows", () => {
+  const orders: UdhariOrder[] = [
+    makeOrder("o-khedekar", "2026-12-20", "Khedekar Caterers", 1080),
+    makeOrder("o-mai", "2027-01-02", "Mai", 270),
+  ];
+  const summaries = computeUdhariCustomerSummaries(orders, []);
+  const initialQueue = buildBillingDayQueue({
+    summaries,
+    udhariBillCutoffs: {
+      "khedekar caterers": CUTOFF_DEC20,
+    },
+  });
+  assert.deepEqual(
+    initialQueue.map((row) => row.key),
+    ["mai", "khedekar caterers"]
+  );
+  const sessionOrder = initialQueue.map((row) => row.key);
+
+  // Mai is copied: fresh sorting would now put Khedekar (older cutoff) first,
+  // but the open sheet keeps Mai first for the whole session.
+  const freshQueue = buildBillingDayQueue({
+    summaries,
+    udhariBillCutoffs: {
+      "khedekar caterers": CUTOFF_DEC20,
+      mai: {
+        date: "2027-01-02",
+        createdAt: "2027-01-02T04:40:00.000Z",
+      },
+    },
+  });
+  assert.deepEqual(
+    freshQueue.map((row) => row.key),
+    ["khedekar caterers", "mai"]
+  );
+  assert.deepEqual(
+    orderBillingDayQueue(freshQueue, sessionOrder).map((row) => row.key),
+    ["mai", "khedekar caterers"]
+  );
+
+  // A customer appearing mid-session appends after the stable rows.
+  const augmentedQueue = [
+    ...freshQueue,
+    {
+      ...freshQueue[0],
+      key: "new customer",
+      customer: "New Customer",
+    },
+  ];
+  assert.deepEqual(
+    orderBillingDayQueue(augmentedQueue, sessionOrder).map((row) => row.key),
+    ["mai", "khedekar caterers", "new customer"]
+  );
+});
+
 test("last-billed age formatting is calm and stable across today and old dates", () => {
   assert.equal(formatLastBilledAge(null, "2027-01-02"), "Never billed");
   assert.equal(formatLastBilledAge("2027-01-02", "2027-01-02"), "Billed today");
-  assert.equal(formatLastBilledAge("2027-01-01", "2027-01-02"), "Billed 1d ago");
+  assert.equal(
+    formatLastBilledAge("2027-01-01", "2027-01-02"),
+    "Billed yesterday"
+  );
   assert.equal(formatLastBilledAge("2026-12-20", "2027-01-02"), "Billed 13d ago");
 });

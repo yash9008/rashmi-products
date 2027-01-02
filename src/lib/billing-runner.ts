@@ -84,6 +84,53 @@ export function restoreCustomerBillCutoff(
   return setCustomerBillCutoff(cutoffs, customerOrKey, previousCutoff);
 }
 
+/** Exact `(date, createdAt)` equality for two real cutoff positions. */
+export function isSameBillCutoff(
+  a: UdhariBillCutoff | null | undefined,
+  b: UdhariBillCutoff | null | undefined
+): boolean {
+  if (!a || !b) return false;
+  return a.date === b.date && a.createdAt === b.createdAt;
+}
+
+/**
+ * Guard for session Undo: only restore when the customer's current normalized
+ * cutoff is still exactly the cutoff this session wrote. A newer cutoff from
+ * the Customer Statement or synced from Android must never be overwritten.
+ */
+export function canRestoreCustomerBillCutoff(
+  cutoffs: Record<string, UdhariBillCutoff> | null | undefined,
+  customerOrKey: string,
+  expectedCutoff: UdhariBillCutoff
+): boolean {
+  const current = getCustomerBillCutoff(cutoffs, customerOrKey);
+  return isSameBillCutoff(current, expectedCutoff);
+}
+
+/**
+ * Keep the displayed row order stable for the lifetime of one open sheet.
+ * Rows present when the sheet opened stay in that exact order; any brand-new
+ * due row that appears mid-session appends in fresh queue order.
+ */
+export function orderBillingDayQueue(
+  queue: BillingDayCustomer[],
+  sessionOrder: readonly string[] | null | undefined
+): BillingDayCustomer[] {
+  if (!sessionOrder || sessionOrder.length === 0) return queue;
+  const byKey = new Map(queue.map((row) => [row.key, row]));
+  const ordered: BillingDayCustomer[] = [];
+  for (const key of sessionOrder) {
+    const row = byKey.get(key);
+    if (!row) continue;
+    ordered.push(row);
+    byKey.delete(key);
+  }
+  for (const row of queue) {
+    if (byKey.has(row.key)) ordered.push(row);
+  }
+  return ordered;
+}
+
 function compareBillingDayCustomers(
   a: BillingDayCustomer,
   b: BillingDayCustomer
@@ -171,6 +218,6 @@ export function formatLastBilledAge(
     (today.getTime() - billed.getTime()) / (24 * 60 * 60 * 1000)
   );
   if (!Number.isFinite(diffDays) || diffDays <= 0) return "Billed today";
-  if (diffDays === 1) return "Billed 1d ago";
+  if (diffDays === 1) return "Billed yesterday";
   return `Billed ${diffDays}d ago`;
 }

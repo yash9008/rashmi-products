@@ -435,12 +435,40 @@ test.describe("Udhari flows (desktop)", () => {
       navigator.clipboard.readText()
     );
     expect(clipboardText).toContain("नमस्कार Khedekar Caterers जी");
+    expect(clipboardText).toContain("Theple");
+    expect(clipboardText).toContain("4 पाकीट (8 नग)");
+    expect(clipboardText).toContain("₹480");
 
+    // Copy advances the stored cutoff, but the row's Preview and a second Copy
+    // must still produce the full itemized bill (not a 0-item stripped bill).
+    await khedekarRow.getByRole("button", { name: /Preview/i }).click();
+    const postCopyPreview = khedekarRow.locator("pre");
+    await expect(postCopyPreview).toContainText("Theple");
+    await expect(postCopyPreview).toContainText("4 पाकीट (8 नग)");
+    await expect(postCopyPreview).toContainText("₹480");
+    await expect(postCopyPreview).toContainText(/बाकी रक्कम|एकूण बाकी/);
+    await expect(postCopyPreview).not.toContainText("नवीन बिल नाही");
+
+    const opsBeforeSecondCopy = cutoffOps().length;
+    await khedekarRow.getByRole("button", { name: /Copy Bill/i }).click();
+    await expect
+      .poll(() => cutoffOps().length)
+      .toBeGreaterThan(opsBeforeSecondCopy);
+    const secondClipboardText = await page.evaluate(() =>
+      navigator.clipboard.readText()
+    );
+    expect(secondClipboardText).toContain("Theple");
+    expect(secondClipboardText).toContain("4 पाकीट (8 नग)");
+    expect(secondClipboardText).toContain("₹480");
+
+    const opsBeforeUndo = cutoffOps().length;
     await khedekarRow.getByRole("button", { name: /^Undo$/ }).click();
     await expect(khedekarRow.getByText("Billed ✓")).toHaveCount(0);
     await expect(dialog.getByText("0 of 2 billed")).toBeVisible();
-    await expect.poll(() => cutoffOps().length).toBe(2);
-    const undoOp = cutoffOps()[1];
+    await expect
+      .poll(() => cutoffOps().length)
+      .toBeGreaterThan(opsBeforeUndo);
+    const undoOp = cutoffOps()[cutoffOps().length - 1];
     expect(
       undoOp.kind === "update_settings"
         ? undoOp.udhariBillCutoffs?.["khedekar caterers"]
@@ -451,6 +479,34 @@ test.describe("Udhari flows (desktop)", () => {
         ? undoOp.udhariBillCutoffs
         : undefined
     ).toEqual({ "khedekar caterers": priorCutoff });
+
+    // Stable row order: copying Mai (row 1) advances its cutoff to today, but
+    // it stays in row 1 instead of being yanked underneath Khedekar.
+    const maiRow = rows.nth(0);
+    await maiRow.getByRole("button", { name: /Copy Bill/i }).click();
+    await expect(maiRow.getByText("Billed ✓")).toBeVisible();
+    await expect(dialog.getByText("1 of 2 billed")).toBeVisible();
+    await expect(rows.nth(0)).toContainText("Mai");
+    await expect(rows.nth(0).getByText("Billed ✓")).toBeVisible();
+    await expect(rows.nth(1)).toContainText("Khedekar Caterers");
+
+    // Closing and reopening starts a fresh session: progress, Billed ✓, Undo
+    // and preview state all reset, and the fresh queue order is re-snapshotted.
+    await maiRow.getByRole("button", { name: /Preview/i }).click();
+    await expect(rows.nth(0).locator("pre")).toContainText("Mai");
+    await expect(rows.nth(0).locator("pre")).toContainText("Theple");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await billingBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("0 of 2 billed")).toBeVisible();
+    await expect(dialog.getByText("Billed ✓")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /^Undo$/ })).toHaveCount(0);
+    await expect(dialog.locator("pre")).toHaveCount(0);
+    // Khedekar's restored 20 Dec cutoff is now older than Mai's today cutoff.
+    await expect(rows.nth(0)).toContainText("Khedekar Caterers");
+    await expect(rows.nth(1)).toContainText("Mai");
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
