@@ -309,75 +309,81 @@ export function AssistantReceiptCard({
         </div>
       )}
 
-      {actions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          {actions.map((action) => {
-            const isThisBusy = busy && busyActionKind === action.kind;
-            const label = actionLabel(action);
-            return (
-              <button
-                key={`${action.kind}-${action.label}`}
-                type="button"
-                disabled={busy}
-                onClick={() => onAction(action)}
-                title={
-                  action.label && action.label !== label
-                    ? action.label
-                    : undefined
-                }
-                className={cn(ACTION_BASE_CLASS, actionClassName(action.kind))}
-              >
-                {isThisBusy && (
-                  <Loader2
-                    className="size-3.5 shrink-0 animate-spin"
+      {(actions.length > 0 || ((canViewCashbook || canViewUdhari) && !isUndone)) && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-2.5">
+          {actions.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {actions.map((action) => {
+                const isThisBusy = busy && busyActionKind === action.kind;
+                const label = actionLabel(action);
+                return (
+                  <button
+                    key={`${action.kind}-${action.label}`}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onAction(action)}
+                    title={
+                      action.label && action.label !== label
+                        ? action.label
+                        : undefined
+                    }
+                    className={cn(ACTION_BASE_CLASS, actionClassName(action.kind))}
+                  >
+                    {isThisBusy && (
+                      <Loader2
+                        className="size-3.5 shrink-0 animate-spin"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+              {busy && (
+                <span
+                  role="status"
+                  className="text-[11px] font-medium text-muted-foreground"
+                >
+                  Saving…
+                </span>
+              )}
+            </div>
+          ) : (
+            <span aria-hidden="true" />
+          )}
+
+          {(canViewCashbook || canViewUdhari) && !isUndone && (
+            <div className="flex flex-wrap items-center gap-x-3">
+              {canViewCashbook && onViewCashbook && (
+                <button
+                  type="button"
+                  onClick={onViewCashbook}
+                  className="inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:min-h-[30px]"
+                >
+                  <span>View in Cashbook</span>
+                  <ChevronRight
+                    className="size-3.5 shrink-0"
                     strokeWidth={1.6}
                     aria-hidden="true"
                   />
-                )}
-                <span>{label}</span>
-              </button>
-            );
-          })}
-          {busy && (
-            <span
-              role="status"
-              className="text-[11px] font-medium text-muted-foreground"
-            >
-              Saving…
-            </span>
-          )}
-        </div>
-      )}
-
-      {(canViewCashbook || canViewUdhari) && !isUndone && (
-        <div className="flex flex-wrap items-center gap-x-4 border-t border-border">
-          {canViewCashbook && onViewCashbook && (
-            <button
-              type="button"
-              onClick={onViewCashbook}
-              className="inline-flex min-h-[44px] items-center gap-1 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:min-h-[32px]"
-            >
-              <span>View in Cashbook</span>
-              <ChevronRight
-                className="size-3.5 shrink-0"
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-            </button>
-          )}
-          {canViewUdhari && onViewUdhari && (
-            <button
-              type="button"
-              onClick={onViewUdhari}
-              className="inline-flex min-h-[44px] items-center gap-1 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:min-h-[32px]"
-            >
-              <span>View in Udhari</span>
-              <ChevronRight
-                className="size-3.5 shrink-0"
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-            </button>
+                </button>
+              )}
+              {canViewUdhari && onViewUdhari && (
+                <button
+                  type="button"
+                  onClick={onViewUdhari}
+                  className="inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring sm:min-h-[30px]"
+                >
+                  <span>View in Udhari</span>
+                  <ChevronRight
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}

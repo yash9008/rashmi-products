@@ -151,22 +151,22 @@ function BreakdownRowItem({
     <CurrencyAmount
       value={row.total}
       className={cn(
-        "w-20 justify-end text-[13px] font-semibold",
+        "min-w-[4.75rem] shrink-0 justify-end whitespace-nowrap text-[13px] font-semibold",
         kind === "income" ? "text-income" : "text-expense"
       )}
     />
   );
 
   return (
-    <li className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <li className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-2.5 sm:px-5">
       {/* Mobile: name + amount share line 1 (bar/% go full-width below);
           sm+ contents makes the amount join the right-hand cluster. */}
       <div className="flex min-w-0 items-start justify-between gap-3 sm:contents">
-        <div className="flex min-w-0 flex-col gap-0.5 lg:w-[168px] lg:shrink-0">
+        <div className="flex min-w-0 flex-col gap-0.5 sm:w-[144px] sm:shrink-0 lg:w-[132px] xl:w-[152px] 2xl:w-[168px]">
         <span className="truncate text-[13px] font-medium text-body-ink" title={row.name}>
           {row.name}
         </span>
-        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
           <span className={cn(udhariOnly && "font-medium text-udhari")}>
             {channelLabel(row, scope)}
           </span>
@@ -182,7 +182,7 @@ function BreakdownRowItem({
           )}
           {channel && (
             <>
-              <span aria-hidden="true">·</span>
+              {!udhariCue && !row.accrualNote && <span aria-hidden="true">·</span>}
               {/* One tap flips this party everywhere. On paper the badge is a
                   plain read-only word — never a control. */}
               <ChannelBadge
@@ -210,7 +210,7 @@ function BreakdownRowItem({
       </div>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <div
-          className="flex h-1.5 min-w-[72px] flex-1 gap-[2px] overflow-hidden rounded-full bg-muted lg:min-w-[140px]"
+          className="flex h-1.5 min-w-[44px] flex-1 gap-[2px] overflow-hidden rounded-full bg-muted xl:min-w-[76px] 2xl:min-w-[120px]"
           role="img"
           aria-label={
             splitParts.length > 0
@@ -251,10 +251,10 @@ function BreakdownRowItem({
             )
           )}
         </div>
-        <span className="num-tabular w-10 text-right text-[11px] text-muted-foreground">
+        <span className="num-tabular w-10 shrink-0 text-right text-[11px] text-muted-foreground">
           {row.sharePercent.toFixed(1)}%
         </span>
-        <span className="max-sm:hidden">{amount}</span>
+        <span className="shrink-0 max-sm:hidden">{amount}</span>
       </div>
     </li>
   );
@@ -660,7 +660,7 @@ export function BreakdownCards({
         )}
 
         {incomeRows.length > BREAKDOWN_LIMIT && (
-          <div className="mt-auto border-t border-border/70 px-4 py-2.5 sm:px-5">
+          <div className="no-print mt-auto border-t border-border/70 px-4 py-2.5 sm:px-5">
             <button
               type="button"
               onClick={onToggleExpanded}
@@ -757,7 +757,7 @@ export function BreakdownCards({
         )}
 
         {expenseRows.length > BREAKDOWN_LIMIT && (
-          <div className="mt-auto border-t border-border/70 px-4 py-2.5 sm:px-5">
+          <div className="no-print mt-auto border-t border-border/70 px-4 py-2.5 sm:px-5">
             <button
               type="button"
               onClick={onToggleExpanded}

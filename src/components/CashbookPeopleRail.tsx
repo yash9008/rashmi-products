@@ -53,30 +53,35 @@ export function CashbookPeopleRail({
       aria-label="People & Pouch"
       className="hidden w-[252px] shrink-0 flex-col self-start overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.03)] lg:flex xl:w-[268px] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border bg-surface-warm px-3 py-2">
+      <div className="flex flex-col gap-1.5 border-b border-border bg-surface-warm px-3 py-2">
         <h2 className="min-w-0 truncate text-xs font-semibold text-foreground">
           People &amp; Pouch
         </h2>
         {hasPouchBadge && (
-          <span
-            data-testid="people-rail-pouch-total"
-            title={pouchBadgeTitle}
-            className={cn(
-              "num-tabular inline-flex min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-1 rounded-full border px-2 py-0.5 text-[10.5px] leading-tight font-medium",
-              pouchBadge.tone
-            )}
-          >
-            <span>{pouchBadge.label}</span>
-            <span>{pouchBadge.amount}</span>
-            {pouchBadge.total && (
-              <span className="opacity-70">/ {pouchBadge.total}</span>
-            )}
+          <div className="flex flex-wrap items-center gap-1">
+            <span
+              data-testid="people-rail-pouch-total"
+              title={pouchBadgeTitle}
+              className={cn(
+                "num-tabular inline-flex max-w-full items-center gap-x-1 rounded-full border px-2 py-0.5 text-[10.5px] leading-tight font-medium",
+                pouchBadge.tone
+              )}
+            >
+              <span>{pouchBadge.label}</span>
+              <span>{pouchBadge.amount}</span>
+              {pouchBadge.total && (
+                <span className="opacity-70">/ {pouchBadge.total}</span>
+              )}
+            </span>
             {totals.pendingPersonalUpi > 0 && (
-              <span className="opacity-80">
-                · GPay {formatINR(totals.pendingPersonalUpi)}
+              <span
+                title={pouchBadgeTitle}
+                className="num-tabular inline-flex items-center rounded-full border border-udhari/25 bg-udhari-soft px-2 py-0.5 text-[10.5px] leading-tight font-medium text-udhari"
+              >
+                GPay {formatINR(totals.pendingPersonalUpi)}
               </span>
             )}
-          </span>
+          </div>
         )}
       </div>
 
@@ -280,7 +285,7 @@ function pouchBadgeModel(totals: PouchHandoffTotals): {
       label: "Left",
       amount: formatINR(totals.pendingNet, { signed: true }),
       total: formatINR(totals.totalNet, { signed: true }),
-      tone: "border-border bg-muted/60 text-muted-foreground",
+      tone: "border-border bg-muted/80 text-body-ink",
     };
   }
   return {

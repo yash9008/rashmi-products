@@ -2867,7 +2867,7 @@ function QuickAddComposer({
             fit their chips and keep a clean edge. */}
         {(quickPickOptions.length > 0 || canUseUdhari) &&
           fixedMode !== "upi" && (
-            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:max-lg:[mask-image:none] xl:[mask-image:none]">
+            <div className="flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_88%,transparent)] sm:max-lg:[mask-image:none] 2xl:[mask-image:none] 2xl:pr-0">
               {quickPickChips}
             </div>
           )}
@@ -3601,12 +3601,12 @@ export function LedgerWorkspace({
         {change > 0 && (
           <span className="num-tabular inline-flex w-fit flex-wrap items-center gap-1 rounded-md border border-income/20 bg-income-soft/60 px-1.5 py-0.5 text-[11px] leading-4 text-income">
             <span>
-              Shop gave {formatINR(shopGave)} · Change {formatINR(change)} (
+              Gave {formatINR(shopGave)} · Change {formatINR(change)} (
               {changeModeLabel})
             </span>
             <span aria-hidden="true">·</span>
             <span className="font-medium">
-              {reimburseUpi ? "GPay back" : "Take from pouch"}
+              {reimburseUpi ? "GPay back" : "From pouch"}
             </span>
           </span>
         )}
@@ -4022,12 +4022,12 @@ export function LedgerWorkspace({
               : ""
           )}
         >
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
               <span
                 title={entry.party || undefined}
                 className={cn(
-                  "line-clamp-2 break-words sm:line-clamp-1 sm:truncate",
+                  "line-clamp-2 max-w-full break-words sm:line-clamp-1 sm:truncate",
                   entry.party
                     ? "font-normal text-foreground"
                     : "italic font-normal text-muted-foreground"
@@ -5385,8 +5385,8 @@ export function LedgerWorkspace({
                   Udhari
                 </Badge>
               )}
+              {renderAccrualBadge(entry)}
             </span>
-            {renderAccrualBadge(entry)}
             {renderEntrySettlementMeta(entry)}
             {renderEntryNoteLine(
               entry,

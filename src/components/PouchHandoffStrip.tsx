@@ -140,12 +140,12 @@ export function PouchHandoffStrip({
                     ? "border-income/30 bg-income-soft/70 text-income"
                     : "border-expense/30 bg-expense-soft/70 text-expense"
                   : totals.hasAnyCashHandedOver
-                    ? "border-border bg-muted/60 text-muted-foreground"
+                    ? "border-border bg-muted/80 text-body-ink"
                     : totals.totalNet > 0
                       ? "border-income/30 bg-income-soft/70 text-income"
                       : totals.totalNet < 0
                         ? "border-expense/30 bg-expense-soft/70 text-expense"
-                        : "border-border bg-muted/60 text-muted-foreground"
+                        : "border-border bg-muted/80 text-body-ink"
               )}
             >
               {totals.allCashSettled ? (

@@ -563,7 +563,23 @@ export function ShopRatesSheet({
               placeholder="Search shops, customers, or Counter..."
               className="h-11 bg-card text-base sm:h-9 sm:text-[13px]"
             />
-            <div className="flex max-h-36 flex-wrap items-center gap-1.5 overflow-y-auto rounded-lg bg-surface-warm p-1.5">
+            <div className="flex max-h-28 flex-wrap items-center gap-1.5 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-surface-warm px-2 pt-2 pb-4 [mask-image:linear-gradient(to_bottom,black_78%,transparent)] sm:max-h-36 sm:p-1.5 sm:[mask-image:none]">
+              <button
+                type="button"
+                aria-pressed={isCatalogMode}
+                onClick={() => handleSelectParty(CATALOG_DEFAULTS_KEY)}
+                className={cn(
+                  "inline-flex h-9 items-center gap-1 rounded-full border border-dashed px-3 text-xs font-medium transition-colors sm:h-7 sm:px-2.5",
+                  isCatalogMode
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-border bg-card text-muted-foreground hover:border-input hover:bg-muted hover:text-foreground"
+                )}
+              >
+                {isCatalogMode && (
+                  <Check className="size-3" strokeWidth={1.8} aria-hidden="true" />
+                )}
+                Catalog Defaults
+              </button>
               {filteredParties.map((party) => {
                 const active = !isCatalogMode && party === selected;
                 return (
@@ -573,7 +589,7 @@ export function ShopRatesSheet({
                     aria-pressed={active}
                     onClick={() => handleSelectParty(party)}
                     className={cn(
-                      "inline-flex h-11 items-center rounded-full border px-3 text-xs font-medium transition-colors sm:h-7 sm:px-2.5",
+                      "inline-flex h-9 items-center rounded-full border px-3 text-xs font-medium transition-colors sm:h-7 sm:px-2.5",
                       active
                         ? "border-primary bg-primary-soft text-primary"
                         : "border-border bg-card text-body-ink hover:border-input hover:bg-card hover:text-foreground"
@@ -583,22 +599,6 @@ export function ShopRatesSheet({
                   </button>
                 );
               })}
-              <button
-                type="button"
-                aria-pressed={isCatalogMode}
-                onClick={() => handleSelectParty(CATALOG_DEFAULTS_KEY)}
-                className={cn(
-                  "inline-flex h-11 items-center gap-1 rounded-full border border-dashed px-3 text-xs font-medium transition-colors sm:h-7 sm:px-2.5",
-                  isCatalogMode
-                    ? "border-primary bg-primary-soft text-primary"
-                    : "border-border bg-surface-warm text-muted-foreground hover:border-input hover:bg-muted hover:text-foreground"
-                )}
-              >
-                {isCatalogMode && (
-                  <Check className="size-3" strokeWidth={1.8} aria-hidden="true" />
-                )}
-                Catalog Defaults
-              </button>
             </div>
             {filteredParties.length === 0 && partyQuery.trim() && (
               <p className="text-[11px] text-muted-foreground">
@@ -874,24 +874,21 @@ export function ShopRatesSheet({
                       </div>
                     )}
 
-                    <div
-                      className={cn(
-                        "flex shrink-0 items-center justify-end sm:w-8",
-                        hasSavedOverride && !isCatalogMode ? "w-11" : "w-0"
-                      )}
-                    >
-                      {hasSavedOverride && !isCatalogMode && (
-                        <button
-                          type="button"
-                          onClick={() => handleClearOverride(product, unit)}
-                          aria-label={`Remove saved rate for ${product.name}`}
-                          title="Remove saved rate"
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-8 sm:w-8"
-                        >
-                          <X className="size-3.5" strokeWidth={1.6} />
-                        </button>
-                      )}
-                    </div>
+                    {!isCatalogMode && (
+                      <div className="flex w-9 shrink-0 items-center justify-end sm:w-8">
+                        {hasSavedOverride && (
+                          <button
+                            type="button"
+                            onClick={() => handleClearOverride(product, unit)}
+                            aria-label={`Remove saved rate for ${product.name}`}
+                            title="Remove saved rate"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-8 sm:w-8"
+                          >
+                            <X className="size-3.5" strokeWidth={1.6} />
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </li>
               );

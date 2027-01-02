@@ -197,7 +197,7 @@ export function DayAuditSheet({
           <div className="grid grid-cols-3 gap-2">
             <div
               className={cn(
-                "metric-card flex flex-col gap-0.5 border-t-[2px] p-2.5",
+                "metric-card flex min-w-0 flex-col gap-0.5 border-t-[2px] px-2 py-2.5 sm:p-2.5",
                 summary.dayNet > 0
                   ? "border-t-income"
                   : summary.dayNet < 0
@@ -205,7 +205,7 @@ export function DayAuditSheet({
                     : "border-t-border"
               )}
             >
-              <span className="metric-label whitespace-nowrap text-[10px] sm:text-[11px]">
+              <span className="truncate text-[10px] font-semibold tracking-[0.03em] text-muted-foreground uppercase sm:text-[11px] sm:tracking-[0.06em]">
                 Day Net
               </span>
               <CurrencyAmount
@@ -228,9 +228,9 @@ export function DayAuditSheet({
               </span>
             </div>
 
-            <div className="metric-card flex flex-col gap-0.5 border-t-[2px] border-t-primary p-2.5">
-              <span className="metric-label whitespace-nowrap text-[10px] sm:text-[11px]">
-                Cash close
+            <div className="metric-card flex min-w-0 flex-col gap-0.5 border-t-[2px] border-t-primary px-2 py-2.5 sm:p-2.5">
+              <span className="truncate text-[10px] font-semibold tracking-[0.03em] text-muted-foreground uppercase sm:text-[11px] sm:tracking-[0.06em]">
+                Cash Box
               </span>
               <CurrencyAmount
                 value={summary.closingCash}
@@ -244,8 +244,8 @@ export function DayAuditSheet({
               </span>
             </div>
 
-            <div className="metric-card flex flex-col gap-0.5 border-t-[2px] border-t-income p-2.5">
-              <span className="metric-label whitespace-nowrap text-[10px] sm:text-[11px]">
+            <div className="metric-card flex min-w-0 flex-col gap-0.5 border-t-[2px] border-t-income px-2 py-2.5 sm:p-2.5">
+              <span className="truncate text-[10px] font-semibold tracking-[0.03em] text-muted-foreground uppercase sm:text-[11px] sm:tracking-[0.06em]">
                 UPI Net
               </span>
               <CurrencyAmount
@@ -281,13 +281,13 @@ export function DayAuditSheet({
 
             {hasCashAdded && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-body-ink">
+                <span className="min-w-0 text-body-ink">
                   + Cash added
                   <span className="ml-1 text-[11px] text-muted-foreground">
                     ({addedSourceLabel(summary)})
                   </span>
                 </span>
-                <span className="num-tabular font-medium text-foreground">
+                <span className="num-tabular shrink-0 whitespace-nowrap font-medium text-foreground">
                   +{formatINR(summary.cashAdded)}
                 </span>
               </div>
@@ -295,13 +295,13 @@ export function DayAuditSheet({
 
             {hasCashDeposited && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-body-ink">
+                <span className="min-w-0 text-body-ink">
                   − Cash deposited
                   <span className="ml-1 text-[11px] text-muted-foreground">
                     ({depositTargetLabel(summary)})
                   </span>
                 </span>
-                <span className="num-tabular font-medium text-foreground">
+                <span className="num-tabular shrink-0 whitespace-nowrap font-medium text-foreground">
                   −{formatINR(summary.cashDeposited)}
                 </span>
               </div>
@@ -309,10 +309,10 @@ export function DayAuditSheet({
 
             {hasVariance && summary.countVariance !== null && (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">Nightly count variance</span>
+                <span className="min-w-0 text-muted-foreground">Nightly count variance</span>
                 <span
                   className={cn(
-                    "num-tabular font-medium",
+                    "num-tabular shrink-0 whitespace-nowrap font-medium",
                     summary.countVariance > 0 ? "text-income" : "text-expense"
                   )}
                 >

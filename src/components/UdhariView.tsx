@@ -1830,19 +1830,20 @@ export function UdhariView({
         <div
           aria-label="Quick Monthly Dispatch"
           className={cn(
-            "flex flex-wrap items-center gap-1.5 border-y border-border/60 bg-surface-warm/60 px-4 py-2 sm:px-6",
+            "flex flex-nowrap items-center gap-1.5 overflow-x-auto border-y border-border/60 bg-surface-warm/60 py-2 pr-6 pl-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_90%,transparent)] sm:flex-wrap sm:px-6 sm:[mask-image:none]",
             mobileDetailVisible && "max-sm:hidden"
           )}
         >
-          <span className="text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-            Quick Monthly Dispatch
+          <span className="shrink-0 text-[10px] font-semibold tracking-[0.06em] whitespace-nowrap text-muted-foreground uppercase">
+            Quick Monthly
+            <span className="hidden sm:inline"> Dispatch</span>
           </span>
           {pinnedMonthlyCustomers.map((name) => (
             <button
               key={normalizeCustomerKey(name)}
               type="button"
               onClick={() => onOpenAddOrder(name)}
-              className="inline-flex min-h-10 items-center rounded-full border border-primary/30 bg-primary-soft/70 px-3 text-[11px] font-medium text-primary transition-[scale,background-color] duration-150 ease-[var(--ease-out)] hover:bg-primary-soft active:scale-[0.97] motion-reduce:transition-none sm:min-h-7 sm:px-2.5"
+              className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-primary/30 bg-primary-soft/70 px-2.5 text-[11px] font-medium whitespace-nowrap text-primary transition-[scale,background-color] duration-150 ease-[var(--ease-out)] hover:bg-primary-soft active:scale-[0.97] motion-reduce:transition-none sm:min-h-7"
             >
               {name} · Monthly +
             </button>
@@ -1952,7 +1953,7 @@ export function UdhariView({
                             ) : (
                               <p className="num-tabular mt-1 text-[11px] leading-4 font-medium text-income">
                                 {activeMonthShort} cleared ✓ ·{" "}
-                                {formatINR(monthEntry.cleared)} paid
+                                {formatINR(monthEntry.cleared)}
                               </p>
                             )
                           ) : (
@@ -2194,7 +2195,7 @@ export function UdhariView({
                             ) : (
                               <span className="num-tabular text-[10px] leading-4 font-medium text-income">
                                 {activeMonthShort} cleared ✓ ·{" "}
-                                {formatINR(monthEntry.cleared)} paid
+                                {formatINR(monthEntry.cleared)}
                               </span>
                             )
                           ) : (
@@ -2409,9 +2410,9 @@ export function UdhariView({
                                     )}
                                   </span>
                                 ) : (
-                                  <span className="num-tabular mt-1 block text-[10px] leading-4 font-medium text-income">
+                                  <span className="num-tabular mt-1 block whitespace-nowrap text-[10px] leading-4 font-medium text-income">
                                     {activeMonthShort} cleared ✓ ·{" "}
-                                    {formatINR(monthEntry.cleared)} paid
+                                    {formatINR(monthEntry.cleared)}
                                   </span>
                                 )
                               ) : (
@@ -2627,9 +2628,10 @@ export function UdhariView({
                         />
                         <PopoverContent
                           align="end"
-                          className="w-[min(22rem,calc(100vw-2rem))] space-y-3 p-3.5 sm:w-96"
+                          collisionPadding={16}
+                          className="max-h-[min(36rem,var(--available-height,calc(100dvh-2rem)))] w-[min(23rem,calc(100vw-1.5rem))] space-y-2.5 overflow-y-auto overscroll-contain p-3.5 sm:w-[25rem] sm:space-y-3"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-col gap-2">
                             <span className="text-xs font-semibold text-foreground">
                               WhatsApp Bill
                             </span>
@@ -2653,14 +2655,14 @@ export function UdhariView({
                                   }
                                 }}
                                 spacing={0}
-                                className="rounded-lg bg-muted p-0.5 dark:bg-background"
+                                className="grid w-full grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5 sm:flex dark:bg-background"
                                 aria-label="WhatsApp bill scope"
                               >
                                 {cutoffBoundary.isActive &&
                                   cutoffBoundary.cutoffDate && (
                                     <ToggleGroupItem
                                       value="since-cutoff"
-                                      className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                      className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                     >
                                       Since{" "}
                                       {formatShortDate(cutoffBoundary.cutoffDate)}
@@ -2669,7 +2671,7 @@ export function UdhariView({
                                 {showCycleScope && (
                                   <ToggleGroupItem
                                     value="cycle"
-                                    className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                    className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                   >
                                     Current Unpaid
                                   </ToggleGroupItem>
@@ -2677,14 +2679,14 @@ export function UdhariView({
                                 {showMonthScope && (
                                   <ToggleGroupItem
                                     value="month"
-                                    className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                    className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                   >
                                     Month
                                   </ToggleGroupItem>
                                 )}
                                 <ToggleGroupItem
                                   value="all"
-                                  className="h-11 rounded-md border-0 px-2 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-6.5"
+                                  className="h-9 flex-1 rounded-md border-0 px-1.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-card aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.06)] aria-pressed:text-foreground sm:h-7 sm:px-2"
                                 >
                                   Full History
                                 </ToggleGroupItem>
@@ -2755,7 +2757,7 @@ export function UdhariView({
                             </div>
                           </div>
 
-                          <pre className="max-h-56 overflow-y-auto rounded-lg border border-border bg-muted/50 p-3 font-sans text-xs whitespace-pre-wrap text-body-ink">
+                          <pre className="max-h-36 overflow-y-auto overscroll-contain rounded-lg border border-border bg-muted/50 p-3 font-sans text-xs whitespace-pre-wrap text-body-ink sm:max-h-56">
                             {whatsappText}
                           </pre>
 
@@ -2765,7 +2767,7 @@ export function UdhariView({
                               size="sm"
                               variant="outline"
                               onClick={handleCopyWhatsApp}
-                              className="h-8 text-xs font-medium"
+                              className="h-10 flex-1 text-xs font-medium sm:h-8 sm:flex-none"
                             >
                               <Copy data-icon="inline-start" />
                               <span>Copy Bill</span>
@@ -2774,7 +2776,7 @@ export function UdhariView({
                               type="button"
                               size="sm"
                               onClick={handleOpenWhatsApp}
-                              className="h-8 text-xs font-medium"
+                              className="h-10 flex-1 text-xs font-medium sm:h-8 sm:flex-none"
                             >
                               <ExternalLink data-icon="inline-start" />
                               <span>Open WhatsApp</span>

@@ -1025,12 +1025,14 @@ function MobileEntryForm({
                   aria-label={`Edit ${product.name} rate per ${unit}${
                     rateValue ? `, currently ₹${rateValue}` : ""
                   }`}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-transparent px-2 text-[12px] font-medium text-body-ink transition-colors hover:border-border hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+                  className="inline-flex min-h-[40px] items-center gap-0.5 rounded-lg border border-transparent px-2 text-[12px] font-medium text-body-ink transition-colors hover:border-border hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
                 >
                   <span className="text-muted-foreground" aria-hidden="true">
-                    @₹
+                    @
                   </span>
-                  <span className="num-tabular">{rateValue || "Set rate"}</span>
+                  <span className="num-tabular">
+                    {rateValue ? `₹${rateValue}` : "Set rate"}
+                  </span>
                   <span className="text-[11px] text-muted-foreground">
                     /{unitShortLabel(unit)}
                   </span>
@@ -1487,6 +1489,126 @@ function MobileEntryForm({
           </p>
         )}
 
+        {isIncome && (
+          <div className="mt-4 flex flex-col gap-2 border-t border-border/70 pt-3.5">
+            <div className="flex items-center gap-2">
+              <SheetSegmented
+                value={mode}
+                onChange={selectIncomeMode}
+                ariaLabel="Income payment mode"
+                className="min-w-0 flex-1"
+                options={[
+                  { value: "cash", label: "Cash" },
+                  { value: "upi", label: "UPI" },
+                  ...(canNativeUdhari
+                    ? [{ value: "udhari" as const, label: "Udhari" }]
+                    : []),
+                ]}
+              />
+              {!isUdhariMode && (
+                <SheetSegmented
+                  value={effectiveChannel}
+                  onChange={setChannelOverride}
+                  ariaLabel="Income channel"
+                  className="min-w-0 flex-1"
+                  options={[
+                    { value: "wholesale", label: "Shop" },
+                    { value: "direct", label: "Direct" },
+                  ]}
+                />
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {!canNativeUdhari && onOpenUdhariDrawer && (
+                <button
+                  type="button"
+                  onClick={openUdhari}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent bg-udhari-soft/85 px-3 text-[13px] font-medium text-udhari transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-udhari-soft active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none"
+                >
+                  <Plus
+                    className="size-3.5"
+                    strokeWidth={1.9}
+                    aria-hidden="true"
+                  />
+                  Udhari
+                </button>
+              )}
+              <button
+                type="button"
+                aria-pressed={showNote}
+                onClick={() => setShowNote((prev) => !prev)}
+                className={cn(
+                  "inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none",
+                  showNote
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                )}
+              >
+                <StickyNote
+                  className="size-3.5"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                {showNote ? "Hide note" : "Note"}
+              </button>
+              {isCashIncome && !changeOpen && (
+                <button
+                  type="button"
+                  onClick={openChangeGiven}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-input bg-card px-3 text-[13px] font-medium text-body-ink transition-colors hover:border-primary/40 hover:bg-surface-warm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+                >
+                  <ArrowLeftRight
+                    className="size-3.5 shrink-0"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">Change</span>
+                </button>
+              )}
+            </div>
+            {showNote && (
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commit();
+                  }
+                }}
+                placeholder="Add an optional note..."
+                aria-label="Income entry note"
+                className="h-11 rounded-xl bg-card text-base"
+              />
+            )}
+            {isCashIncome && changeOpen && (
+              <ChangeGivenCard
+                billAmount={billAmount}
+                customerGaveRaw={customerGaveRaw}
+                onChangeCustomerGaveRaw={setCustomerGaveRaw}
+                changeValue={changeValue}
+                changeGivenMode={changeGivenMode}
+                onChangeGivenMode={setChangeGivenMode}
+                changeReimburseMode={changeReimburseMode}
+                onChangeReimburseMode={setChangeReimburseMode}
+                handledBy={effectiveHandledBy}
+                onClose={closeChangeGiven}
+                maxChips={2}
+              />
+            )}
+            {!isUdhariMode && (
+              <ByProfilePill
+                valueId={effectiveHandledBy}
+                onChange={setHandledByOverride}
+                allowUnassigned
+                touch
+                mode={mode === "upi" ? "upi" : "cash"}
+                entryType="income"
+              />
+            )}
+          </div>
+        )}
+
         {!isIncome && (
           <>
             <div className="mt-4">
@@ -1514,37 +1636,28 @@ function MobileEntryForm({
               <span className="mb-1.5 block text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
                 For month (P&amp;L)
               </span>
-              <div
-                className={cn(
-                  "rounded-xl border p-2 transition-colors",
-                  expenseForPriorMonth
-                    ? "border-udhari/40 bg-udhari-soft/40"
-                    : "border-border bg-card"
-                )}
-              >
-                <SheetSegmented
-                  value={expenseForPriorMonth ? "prev" : "current"}
-                  onChange={(next) => setExpenseForPriorMonth(next === "prev")}
-                  ariaLabel="Expense P&L month"
-                  className="w-full"
-                  options={[
-                    {
-                      value: "current",
-                      label: `This month (${formatMonthNameShort(expenseDateYM)})`,
-                    },
-                    {
-                      value: "prev",
-                      label: `Last month (${formatMonthNameShort(expensePrevYM)})`,
-                    },
-                  ]}
-                />
-                {expenseForPriorMonth && (
-                  <p className="mt-2 px-1 text-[12px] leading-snug text-udhari">
-                    Cash leaves {formatShortDate(selectedDate)} pouch · Deducts
-                    from {formatMonthYear(expensePrevYM)} profit
-                  </p>
-                )}
-              </div>
+              <SheetSegmented
+                value={expenseForPriorMonth ? "prev" : "current"}
+                onChange={(next) => setExpenseForPriorMonth(next === "prev")}
+                ariaLabel="Expense P&L month"
+                className="w-full"
+                options={[
+                  {
+                    value: "current",
+                    label: `This month (${formatMonthNameShort(expenseDateYM)})`,
+                  },
+                  {
+                    value: "prev",
+                    label: `Last month (${formatMonthNameShort(expensePrevYM)})`,
+                  },
+                ]}
+              />
+              {expenseForPriorMonth && (
+                <p className="mt-1.5 rounded-lg border border-udhari/30 bg-udhari-soft/50 px-2.5 py-1.5 text-[12px] leading-snug text-udhari">
+                  Cash leaves {formatShortDate(selectedDate)} pouch · Deducts
+                  from {formatMonthYear(expensePrevYM)} profit
+                </p>
+              )}
             </div>
             <div className="mt-3">
               <label
@@ -1608,138 +1721,16 @@ function MobileEntryForm({
       <div className="shrink-0 border-t border-border bg-card/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] backdrop-blur-md">
         {isIncome ? (
           <>
-            <div className="flex items-center gap-2">
-              <SheetSegmented
-                value={mode}
-                onChange={selectIncomeMode}
-                ariaLabel="Income payment mode"
-                className="min-w-0 flex-1"
-                options={[
-                  { value: "cash", label: "Cash" },
-                  { value: "upi", label: "UPI" },
-                  ...(canNativeUdhari
-                    ? [{ value: "udhari" as const, label: "Udhari" }]
-                    : []),
-                ]}
-              />
-              {!isUdhariMode && (
-                <SheetSegmented
-                  value={effectiveChannel}
-                  onChange={setChannelOverride}
-                  ariaLabel="Income channel"
-                  className="min-w-0 flex-1"
-                  options={[
-                    { value: "wholesale", label: "Shop" },
-                    { value: "direct", label: "Direct" },
-                  ]}
-                />
-              )}
-            </div>
-            <div className="mt-2 flex items-center gap-2">
-              {!canNativeUdhari && onOpenUdhariDrawer && (
-                <button
-                  type="button"
-                  onClick={openUdhari}
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent bg-udhari-soft/85 px-3 text-[13px] font-medium text-udhari transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-udhari-soft active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-udhari/30 motion-reduce:transition-none"
-                >
-                  <Plus
-                    className="size-3.5"
-                    strokeWidth={1.9}
-                    aria-hidden="true"
-                  />
-                  Udhari
-                </button>
-              )}
-              <button
-                type="button"
-                aria-pressed={showNote}
-                onClick={() => setShowNote((prev) => !prev)}
-                className={cn(
-                  "inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium transition-[scale,background-color,border-color,color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 motion-reduce:transition-none",
-                  showNote
-                    ? "border-primary bg-primary-soft text-primary"
-                    : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
-                )}
-              >
-                <StickyNote
-                  className="size-3.5"
-                  strokeWidth={1.6}
-                  aria-hidden="true"
-                />
-                {showNote ? "Hide note" : "Note"}
-              </button>
-            </div>
-            {showNote && (
-              <Input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    commit();
-                  }
-                }}
-                placeholder="Add an optional note..."
-                aria-label="Income entry note"
-                className="mt-2 h-11 rounded-xl bg-card text-base"
-              />
-            )}
-            {isCashIncome && (
-              <div className="mt-2">
-                {changeOpen ? (
-                  <ChangeGivenCard
-                    billAmount={billAmount}
-                    customerGaveRaw={customerGaveRaw}
-                    onChangeCustomerGaveRaw={setCustomerGaveRaw}
-                    changeValue={changeValue}
-                    changeGivenMode={changeGivenMode}
-                    onChangeGivenMode={setChangeGivenMode}
-                    changeReimburseMode={changeReimburseMode}
-                    onChangeReimburseMode={setChangeReimburseMode}
-                    handledBy={effectiveHandledBy}
-                    onClose={closeChangeGiven}
-                    maxChips={2}
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={openChangeGiven}
-                    className="inline-flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-input bg-card px-3 text-[13px] font-medium text-body-ink transition-colors hover:border-primary/40 hover:bg-surface-warm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <ArrowLeftRight
-                        className="size-3.5 shrink-0"
-                        strokeWidth={1.6}
-                        aria-hidden="true"
-                      />
-                      <span>+ Change given</span>
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-            {!isUdhariMode && (
-              <div className="mt-2">
-                <ByProfilePill
-                  valueId={effectiveHandledBy}
-                  onChange={setHandledByOverride}
-                  allowUnassigned
-                  touch
-                  mode={mode === "upi" ? "upi" : "cash"}
-                  entryType="income"
-                />
-              </div>
-            )}
             {isUdhariMode && udhariErrorMessage && (
               <p
                 role="alert"
-                className="mt-2 rounded-xl border border-expense/30 bg-expense-soft/70 px-3 py-2 text-[12px] leading-snug font-medium text-expense"
+                className="mb-2 rounded-xl border border-expense/30 bg-expense-soft/70 px-3 py-2 text-[12px] leading-snug font-medium text-expense"
               >
                 {udhariErrorMessage}
               </p>
             )}
             {isUdhariMode ? (
-              <div className="mt-2.5 flex items-stretch gap-2">
+              <div className="flex items-stretch gap-2">
                 {customerBranches.length > 0 && (
                   <button
                     type="button"
@@ -1780,7 +1771,7 @@ function MobileEntryForm({
                 </button>
               </div>
             ) : (
-              <div className="mt-2.5 flex items-end gap-2">
+              <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1">
                   <span className="block text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
                     Total

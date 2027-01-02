@@ -489,28 +489,31 @@ function KitchenPrepTile({
   marathiName?: string;
 }) {
   return (
-    <div className="rounded-2xl border border-border/70 bg-surface-warm/75 px-3 py-2.5 transition-colors hover:bg-surface-warm sm:rounded-lg dark:bg-surface-warm/40 dark:hover:bg-surface-warm/60">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-foreground">
-            {item.productName}
+    <div className="flex flex-col justify-between rounded-2xl border border-border/70 bg-surface-warm/75 px-3 py-2.5 transition-colors hover:bg-surface-warm sm:rounded-lg dark:bg-surface-warm/40 dark:hover:bg-surface-warm/60">
+      <div className="min-w-0">
+        <p
+          className="truncate text-xs font-medium text-foreground"
+          title={item.productName}
+        >
+          {item.productName}
+        </p>
+        {marathiName && (
+          <p className="marathi-cue mt-0.5 truncate text-[11px] text-muted-foreground">
+            {marathiName}
           </p>
-          {marathiName && (
-            <p className="marathi-cue mt-0.5 truncate text-[11px] text-muted-foreground">
-              {marathiName}
-            </p>
-          )}
-        </div>
-        <span className="num-tabular shrink-0 rounded-full bg-card/80 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          {item.orderCount} ord
-        </span>
+        )}
       </div>
-      <div className="num-tabular mt-2 flex items-baseline gap-1">
-        <span className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground">
-          {item.totalQty}
-        </span>
-        <span className="text-[11px] font-medium text-muted-foreground">
-          {formatUnitLabel(item.unit)}
+      <div className="num-tabular mt-2 flex items-baseline justify-between gap-1.5">
+        <div className="flex items-baseline gap-1">
+          <span className="text-[22px] leading-none font-semibold tracking-[-0.02em] text-foreground">
+            {item.totalQty}
+          </span>
+          <span className="text-[11px] font-medium text-muted-foreground">
+            {formatUnitLabel(item.unit)}
+          </span>
+        </div>
+        <span className="shrink-0 rounded-full bg-card/85 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+          {item.orderCount} ord
         </span>
       </div>
     </div>
@@ -1511,7 +1514,7 @@ export function PreOrdersView({
                   No active prep items for this date and campaign.
                 </p>
               ) : (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 2xl:grid-cols-6">
                   {prepItems.map((item) => (
                     <KitchenPrepTile
                       key={`${item.productKey}::${item.unit}`}
