@@ -419,6 +419,80 @@ export function buildProfitBridge(
   };
 }
 
+/* -------------------- Received-profit gap cues ------------------------- */
+
+export type ReceivedProfitGapCueKey = "udhari" | "expense-timing";
+export type ReceivedProfitGapCueTone = "udhari" | "income" | "muted";
+
+export interface ReceivedProfitGapCue {
+  key: ReceivedProfitGapCueKey;
+  text: string;
+  tone: ReceivedProfitGapCueTone;
+}
+
+/**
+ * Plain-language lines explaining the gap between Earned Profit (accrual) and
+ * Received Profit (cash). Uses the entry-walked `linkedUdhariCollectedThisMonth`
+ * — never the payments-based `udhariCollectedThisMonth` — because only linked
+ * entries are what `earnedProfit` reverses. Both cue deltas sum exactly to
+ * `earnedProfit − netProfit`.
+ */
+export function buildReceivedProfitGapCues(
+  statement: Pick<
+    MonthlyStatement,
+    | "yearMonth"
+    | "startDate"
+    | "endDate"
+    | "udhariBilledThisMonth"
+    | "linkedUdhariCollectedThisMonth"
+    | "accrualExpensesExcluded"
+    | "accrualExpensesIncluded"
+  >
+): ReceivedProfitGapCue[] {
+  const cues: ReceivedProfitGapCue[] = [];
+  const monthLabel =
+    statement.yearMonth !== null
+      ? formatMonthNameShort(statement.yearMonth)
+      : formatCompactRangeLabel(statement.startDate, statement.endDate);
+
+  const udhariDelta = roundMoney(
+    statement.udhariBilledThisMonth -
+      statement.linkedUdhariCollectedThisMonth
+  );
+  if (udhariDelta > 0) {
+    cues.push({
+      key: "udhari",
+      text: `${formatINR(udhariDelta)} net ${monthLabel} Udhari yet to come in`,
+      tone: "udhari",
+    });
+  } else if (udhariDelta < 0) {
+    cues.push({
+      key: "udhari",
+      text: `Includes ${formatINR(Math.abs(udhariDelta))} more collected than billed (older dues / advances)`,
+      tone: "income",
+    });
+  }
+
+  const expenseTimingDelta = roundMoney(
+    statement.accrualExpensesExcluded - statement.accrualExpensesIncluded
+  );
+  if (expenseTimingDelta > 0) {
+    cues.push({
+      key: "expense-timing",
+      text: `${formatINR(expenseTimingDelta)} other-month expenses paid this month`,
+      tone: "muted",
+    });
+  } else if (expenseTimingDelta < 0) {
+    cues.push({
+      key: "expense-timing",
+      text: `${formatINR(Math.abs(expenseTimingDelta))} this month's expenses paid in another month`,
+      tone: "muted",
+    });
+  }
+
+  return cues;
+}
+
 /* ------------------------- Cumulative chart series ---------------------- */
 
 export interface CumulativePoint {

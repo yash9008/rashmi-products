@@ -966,3 +966,86 @@ test("Accrual 2: same-month, income and invalid accrual values are stripped; cus
   assert.equal(custom.earnedExpenses, custom.operatingExpenses);
   assert.equal(custom.earnedProfit, custom.earnedIncome - custom.operatingExpenses);
 });
+
+/* ------------------- Udhari net roll-forward & realization ---------------- */
+
+test("Udhari roll-forward 1: advance → pending crossing keeps openingNet + billed − collected === closingNet", () => {
+  const store = makeStore(
+    [],
+    [
+      makeOrder("ord-a-dec", "2026-12-10", 10000, "A"),
+      makeOrder("ord-b-jan", "2027-01-12", 5000, "B"),
+    ],
+    [makePayment("pay-b-adv", "2026-12-05", 2000, "entry-b-adv", "B")]
+  );
+
+  const jan = computeMonthlyStatement("2027-01", store, TODAY);
+  assert.equal(jan.udhariOpeningPending, 10000);
+  assert.equal(jan.udhariOpeningAdvance, 2000);
+  assert.equal(jan.udhariOpeningNet, 8000);
+  assert.equal(jan.totalOutstandingUdhari, 13000);
+  assert.equal(jan.udhariClosingAdvance, 0);
+  assert.equal(jan.udhariClosingNet, 13000);
+  assert.equal(
+    round2(jan.udhariOpeningNet + jan.udhariBilledThisMonth - jan.udhariCollectedThisMonth),
+    jan.udhariClosingNet
+  );
+});
+
+test("Udhari roll-forward 2: overpayment creating a new advance keeps the net identity exact", () => {
+  const store = makeStore(
+    [],
+    [
+      makeOrder("ord-a-dec", "2026-12-10", 4000, "A"),
+      makeOrder("ord-a-jan", "2027-01-08", 2000, "A"),
+    ],
+    [makePayment("pay-a-jan", "2027-01-20", 9000, "entry-a-jan", "A")]
+  );
+
+  const jan = computeMonthlyStatement("2027-01", store, TODAY);
+  assert.equal(jan.udhariOpeningNet, 4000);
+  assert.equal(jan.udhariBilledThisMonth, 2000);
+  assert.equal(jan.udhariCollectedThisMonth, 9000);
+  assert.equal(jan.totalOutstandingUdhari, 0);
+  assert.equal(jan.udhariClosingAdvance, 3000);
+  assert.equal(jan.udhariClosingNet, -3000);
+  assert.equal(
+    round2(jan.udhariOpeningNet + jan.udhariBilledThisMonth - jan.udhariCollectedThisMonth),
+    jan.udhariClosingNet
+  );
+});
+
+test("Udhari roll-forward 3: multi-month FIFO + subsequent realization on closed December", () => {
+  const decOrder = makeOrder("ord-dec", "2026-12-10", 10000);
+  const janOrder = makeOrder("ord-jan", "2027-01-10", 10000);
+  const febOrder = makeOrder("ord-feb", "2027-02-10", 10000);
+  const lump = makePayment("pay-feb-lump", "2027-02-12", 12000, "entry-lump");
+  const linked: UdhariPayment = {
+    ...makePayment("pay-feb-linked", "2027-02-15", 3000, "entry-linked"),
+    orderId: febOrder.id,
+  };
+  const store = makeStore(
+    [],
+    [decOrder, janOrder, febOrder],
+    [lump, linked]
+  );
+
+  const dec = computeMonthlyStatement("2026-12", store, TODAY);
+  assert.equal(dec.status, "closed");
+  // Historical period-end pending stays frozen at ₹10,000.
+  assert.equal(dec.totalOutstandingUdhari, 10000);
+  assert.equal(dec.udhariStillUnpaidInPeriod, 10000);
+  assert.equal(dec.udhariOpeningNet, 0);
+  assert.equal(dec.udhariClosingNet, 10000);
+  assert.equal(
+    round2(dec.udhariOpeningNet + dec.udhariBilledThisMonth - dec.udhariCollectedThisMonth),
+    dec.udhariClosingNet
+  );
+
+  assert.ok(dec.udhariCohortLive, "closed December has live cohort snapshot");
+  assert.equal(dec.udhariCohortLive.billed, 10000);
+  assert.equal(dec.udhariCohortLive.stillUnpaidToday, 0);
+  assert.equal(dec.udhariCohortLive.clearedAfterPeriod, 10000);
+  assert.equal(dec.udhariCohortLive.clearedCustomersToday, 1);
+  assert.equal(dec.udhariCohortLive.pendingCustomersToday, 0);
+});

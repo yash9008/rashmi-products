@@ -354,6 +354,14 @@ export interface AccrualExpenseAdjustment {
   accrualMonth: string;
 }
 
+export interface UdhariCohortLive {
+  billed: number;
+  stillUnpaidToday: number;
+  clearedAfterPeriod: number;
+  pendingCustomersToday: number;
+  clearedCustomersToday: number;
+}
+
 export interface MonthlyStatement {
   mode: "monthly" | "custom";
   cashBoxMode: CashBoxMode;
@@ -427,7 +435,26 @@ export interface MonthlyStatement {
    */
   linkedUdhariCollectedThisMonth: number;
   udhariPaymentCount: number;
+  /** Pending (positive customer balances) as of the period end date. */
   totalOutstandingUdhari: number;
+  /** Pending receivable as of the day before the period starts. */
+  udhariOpeningPending: number;
+  /** Advances held (negative customer balances) as of the day before the period starts. */
+  udhariOpeningAdvance: number;
+  /** `roundMoney(udhariOpeningPending - udhariOpeningAdvance)`. */
+  udhariOpeningNet: number;
+  /** Advances held as of the period end date. */
+  udhariClosingAdvance: number;
+  /** `roundMoney(totalOutstandingUdhari - udhariClosingAdvance)`. */
+  udhariClosingNet: number;
+  /** Remaining on orders dated before the period, as of the period end date. */
+  udhariStillUnpaidPriorMonths: number;
+  /** Remaining on orders dated inside the period, as of the period end date. */
+  udhariStillUnpaidInPeriod: number;
+  /** Distinct `YYYY-MM` keys of pre-period orders still unpaid at period end, oldest-first. */
+  udhariPriorUnpaidMonthKeys: string[];
+  /** Live subsequent-realization snapshot for a closed month with Udhari billing. */
+  udhariCohortLive: UdhariCohortLive | null;
   incomeByParty: GroupedTotal[];
   expensesByLabel: GroupedTotal[];
   momComparison: StatementMoMComparison | null;

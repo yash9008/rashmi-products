@@ -58,7 +58,7 @@ interface MonthlyStatementViewProps {
   /** Desktop Periods rail Quick Handoff presets (`Last 7 days` / `Last 30 days`). */
   onSelectCustomRange?: (startDate: string, endDate: string) => void;
   onInspectDate: (date: string) => void;
-  onOpenUdhari: () => void;
+  onOpenUdhari: (monthKey?: string) => void;
   daysByDate: Record<string, DayRecord>;
   udhariOrders: UdhariOrder[];
   /** Mirrors the day-audit sheet's open state, so the page can guard its modals. */
@@ -739,7 +739,13 @@ export function MonthlyStatementView({
               statement={statement}
               scope={scope}
               onScopeChange={setScope}
-              onOpenUdhari={onOpenUdhari}
+              onOpenUdhari={() =>
+                onOpenUdhari(
+                  statement.mode === "monthly"
+                    ? (statement.yearMonth ?? undefined)
+                    : undefined
+                )
+              }
               earnedSplit={earnedSplit}
               periodLabel={periodLabel}
             />

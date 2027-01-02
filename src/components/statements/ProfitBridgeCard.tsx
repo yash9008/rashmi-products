@@ -141,6 +141,24 @@ export function ProfitBridgeCard({
       tone: "udhari",
     });
   }
+  if (!isScoped && statement.accrualExpensesExcluded > 0) {
+    waterfallSteps.push({
+      key: "accrual-excluded",
+      label: "Other-month expenses paid here",
+      value: statement.accrualExpensesExcluded,
+      connector: "+",
+      tone: "neutral",
+    });
+  }
+  if (!isScoped && statement.accrualExpensesIncluded > 0) {
+    waterfallSteps.push({
+      key: "accrual-included",
+      label: "This month's expenses paid elsewhere",
+      value: statement.accrualExpensesIncluded,
+      connector: "−",
+      tone: "expense",
+    });
+  }
 
   const donutShares = buildDonutShares(earnedSplit);
   const earnedSegments = [

@@ -45,7 +45,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { formatINR, formatShortDate } from "@/lib/format";
+import {
+  formatINR,
+  formatMonthNameShort,
+  formatShortDate,
+  getYearMonth,
+} from "@/lib/format";
 import {
   CHANNEL_LABELS,
   collectUdhariPartyKeys,
@@ -55,9 +60,11 @@ import {
   buildCustomerWhatsAppBill,
   buildWhatsAppShareUrl,
   computeUdhariCustomerSummaries,
+  computeUdhariMonthCohorts,
   computeUdhariTotals,
   createManualDateCutoff,
   extractOrderBranch,
+  filterUdhariCustomersForView,
   formatOrderQtyLabel,
   formatUdhariMonthLabel,
   getLatestTimelineCutoff,
@@ -70,12 +77,15 @@ import {
   resolveCustomerBranches,
   resolveUdhariBillingCycle,
   type UdhariBillScope,
+  type UdhariCustomerCohort,
   type UdhariGroupedTimelineEntry,
+  type UdhariMonthCohort,
+  type UdhariMonthCohortSummary,
   type UdhariMonthGroup,
   type UdhariOrderGroup,
   type UdhariTimelineOrderItem,
 } from "@/lib/udhari";
-import { computeUdhariTickerMeta } from "@/lib/udhari-ticker";
+import { buildUdhariTickerModel } from "@/lib/udhari-ticker";
 import {
   type CustomerChannel,
   type LedgerStore,
@@ -87,7 +97,7 @@ import {
   type UdhariPayment,
 } from "@/types/ledger";
 
-type CustomerFilter = "pending" | "all" | "paid";
+type CustomerFilter = "pending" | "cleared";
 type BillScope = UdhariBillScope;
 
 interface UdhariViewProps {
@@ -97,6 +107,8 @@ interface UdhariViewProps {
   search: string;
   selectedCustomer: string | null;
   onSelectCustomer: (customer: string | null) => void;
+  selectedMonthKey: string | null;
+  onSelectMonthKey: (monthKey: string | null) => void;
   onOpenAddOrder: (prefillCustomer?: string) => void;
   onDeleteOrder: (id: string) => void;
   onEditOrder: (order: UdhariOrder) => void;
@@ -289,6 +301,135 @@ function TickerStatusPill({
   );
 }
 
+function trimCompact(value: number): string {
+  return value.toFixed(1).replace(/\.0$/, "");
+}
+
+/** Compact rupee label for month pills: `₹40k`, `₹5.8k`, `₹1.2L`. */
+function formatCompactRupees(amount: number): string {
+  const abs = Math.abs(amount);
+  if (abs >= 1_00_00_000) return `₹${trimCompact(abs / 1_00_00_000)}Cr`;
+  if (abs >= 1_00_000) return `₹${trimCompact(abs / 1_00_000)}L`;
+  if (abs >= 1_000) return `₹${trimCompact(abs / 1_000)}k`;
+  return formatINR(abs);
+}
+
+/** Compact month chips for a customer's still-unpaid cohort months. */
+function UdhariUnpaidMonthChips({
+  cohort,
+  currentYearMonth,
+  className,
+}: {
+  cohort: UdhariCustomerCohort | undefined;
+  currentYearMonth: string;
+  className?: string;
+}) {
+  if (!cohort) return null;
+  const unpaidMonths = cohort.months.filter((month) => month.unpaid > 0);
+  if (unpaidMonths.length === 0) return null;
+  return (
+    <span className={cn("flex flex-wrap items-center gap-1", className)}>
+      {unpaidMonths.map((month) => (
+        <span
+          key={month.yearMonth}
+          className={cn(
+            "num-tabular inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap",
+            month.yearMonth < currentYearMonth
+              ? "bg-udhari-soft text-udhari"
+              : "bg-muted text-muted-foreground"
+          )}
+        >
+          {formatMonthNameShort(month.yearMonth)} {formatINR(month.unpaid)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Month cohort pill bar: All Unpaid + every unpaid/current/selected month. */
+function UdhariMonthPillBar({
+  cohorts,
+  selectedMonthKey,
+  onSelectMonth,
+}: {
+  cohorts: UdhariMonthCohortSummary;
+  selectedMonthKey: string | null;
+  onSelectMonth: (monthKey: string | null) => void;
+}) {
+  if (cohorts.visiblePillMonths.length === 0) return null;
+  const pillClass =
+    "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] leading-none font-medium whitespace-nowrap transition-[scale,background-color,color,border-color] duration-150 ease-[var(--ease-out)] active:scale-[0.97] motion-reduce:transition-none sm:min-h-8 sm:text-[11px]";
+  return (
+    <div
+      role="group"
+      aria-label="Month cohorts"
+      className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      <button
+        type="button"
+        aria-pressed={selectedMonthKey === null}
+        onClick={() => onSelectMonth(null)}
+        className={cn(
+          pillClass,
+          selectedMonthKey === null
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-border bg-card text-body-ink hover:bg-surface-warm"
+        )}
+      >
+        All Unpaid
+      </button>
+      {cohorts.visiblePillMonths.map((month) => {
+        const active = selectedMonthKey === month.yearMonth;
+        const priorUnpaid = month.isPrior && month.unpaid > 0;
+        return (
+          <button
+            key={month.yearMonth}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onSelectMonth(active ? null : month.yearMonth)}
+            className={cn(
+              pillClass,
+              "num-tabular",
+              active
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-card text-body-ink hover:bg-surface-warm"
+            )}
+          >
+            {priorUnpaid && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "inline-block size-1.5 shrink-0 rounded-full",
+                  active
+                    ? "bg-amber-400 dark:bg-amber-600"
+                    : "bg-udhari"
+                )}
+              />
+            )}
+            <span>
+              {month.label} · {formatCompactRupees(month.unpaid)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Quiet caption explaining that search also surfaced matches from the other tab. */
+function CrossTabSearchCue({ className }: { className?: string }) {
+  return (
+    <p
+      className={cn(
+        "text-[11px] leading-4 text-muted-foreground",
+        className
+      )}
+    >
+      Showing matches across Pending &amp; Cleared
+    </p>
+  );
+}
+
 /** Roster filter — one component so the mobile rail and desktop pane never drift. */
 function CustomerFilterToggle({
   filter,
@@ -297,7 +438,7 @@ function CustomerFilterToggle({
 }: {
   filter: CustomerFilter;
   onChange: (next: CustomerFilter) => void;
-  counts: { all: number; pending: number; paid: number };
+  counts: { pending: number; cleared: number };
 }) {
   const itemClass =
     "h-10 flex-1 rounded-[6px] border-0 px-2 text-xs font-medium text-muted-foreground transition-[scale,color,background-color,box-shadow] duration-150 ease-[var(--ease-out)] aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-[0_1px_2px_rgba(22,22,20,0.08)] active:scale-[0.98] sm:h-7";
@@ -306,7 +447,7 @@ function CustomerFilterToggle({
       value={[filter]}
       onValueChange={(vals) => {
         const next = vals[vals.length - 1];
-        if (next === "pending" || next === "all" || next === "paid") {
+        if (next === "pending" || next === "cleared") {
           onChange(next);
         }
       }}
@@ -314,14 +455,11 @@ function CustomerFilterToggle({
       className="w-full rounded-lg bg-muted p-0.5 dark:bg-background"
       aria-label="Filter customers"
     >
-      <ToggleGroupItem value="all" className={itemClass}>
-        All ({counts.all})
-      </ToggleGroupItem>
       <ToggleGroupItem value="pending" className={itemClass}>
         Pending ({counts.pending})
       </ToggleGroupItem>
-      <ToggleGroupItem value="paid" className={itemClass}>
-        Paid ({counts.paid})
+      <ToggleGroupItem value="cleared" className={itemClass}>
+        Cleared ({counts.cleared})
       </ToggleGroupItem>
     </ToggleGroup>
   );
@@ -334,6 +472,8 @@ export function UdhariView({
   search,
   selectedCustomer,
   onSelectCustomer,
+  selectedMonthKey,
+  onSelectMonthKey,
   onOpenAddOrder,
   onDeleteOrder,
   onEditOrder,
@@ -392,19 +532,46 @@ export function UdhariView({
 
   const totals = React.useMemo(() => computeUdhariTotals(summaries), [summaries]);
 
-  const tickerMeta = React.useMemo(
+  const currentYearMonth = getYearMonth(todayISO || selectedDate);
+  const cohorts = React.useMemo(
     () =>
-      computeUdhariTickerMeta({
-        totalBilled: totals.totalBilled,
-        totalPaid: totals.totalPaid,
+      computeUdhariMonthCohorts(
+        summaries,
+        currentYearMonth,
+        selectedMonthKey
+      ),
+    [summaries, currentYearMonth, selectedMonthKey]
+  );
+  const effectiveMonthKey =
+    selectedMonthKey &&
+    cohorts.months.some((month) => month.yearMonth === selectedMonthKey)
+      ? selectedMonthKey
+      : null;
+  const activeMonthCohort: UdhariMonthCohort | null = effectiveMonthKey
+    ? (cohorts.months.find(
+        (month) => month.yearMonth === effectiveMonthKey
+      ) ?? null)
+    : null;
+
+  const tickerModel = React.useMemo(
+    () =>
+      buildUdhariTickerModel({
+        cohorts,
+        selectedMonthKey: effectiveMonthKey,
+        currentYearMonth,
+        totalPending: totals.totalPending,
         totalAdvance: totals.totalAdvance,
         pendingCustomerCount: totals.pendingCustomerCount,
-        settledCustomerCount: totals.settledCustomerCount,
         advanceCustomerCount: totals.advanceCustomerCount,
         orderCount: store.udhariOrders.length,
-        paymentCount: store.udhariPayments.length,
       }),
-    [totals, store.udhariOrders.length, store.udhariPayments.length]
+    [
+      cohorts,
+      effectiveMonthKey,
+      currentYearMonth,
+      totals,
+      store.udhariOrders.length,
+    ]
   );
 
   // Roster rows are stretched overlay buttons; carry the financial summary in
@@ -422,7 +589,7 @@ export function UdhariView({
     }, ${statusText}`;
   };
 
-  const [filter, setFilter] = React.useState<CustomerFilter>("all");
+  const [filter, setFilter] = React.useState<CustomerFilter>("pending");
   const [productsOpen, setProductsOpen] = React.useState(false);
   // Phone (< sm) master-detail navigation: false lands on the vertical customer
   // list, true shows the selected customer's statement.
@@ -487,20 +654,23 @@ export function UdhariView({
   const [newProdPcRate, setNewProdPcRate] = React.useState("");
   const [newProdKgRate, setNewProdKgRate] = React.useState("");
 
-  const filteredSummaries = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return summaries.filter((s) => {
-      if (filter === "pending" && s.balance <= 0) return false;
-      if (filter === "paid" && s.balance > 0) return false;
-      if (!q) return true;
-      if (s.customer.toLowerCase().includes(q)) return true;
-      return s.timeline.some(
-        (item) =>
-          item.kind === "order" &&
-          item.order.productName.toLowerCase().includes(q)
-      );
-    });
-  }, [summaries, filter, search]);
+  const customerView = React.useMemo(
+    () =>
+      filterUdhariCustomersForView(summaries, cohorts, {
+        monthKey: effectiveMonthKey,
+        tab: filter,
+        search,
+      }),
+    [summaries, cohorts, effectiveMonthKey, filter, search]
+  );
+  const filteredSummaries = customerView.items;
+  const filterCounts = React.useMemo(
+    () => ({
+      pending: customerView.pendingCount,
+      cleared: customerView.clearedCount,
+    }),
+    [customerView.pendingCount, customerView.clearedCount]
+  );
 
   // Pinned Quick Monthly Dispatch chips: every customer explicitly marked
   // monthly, plus Yojak Bhide even before their first monthly order is logged.
@@ -563,13 +733,58 @@ export function UdhariView({
     : "";
   const activeSummary = React.useMemo(() => {
     if (selectedKey) {
-      const exact =
-        filteredSummaries.find((s) => s.key === selectedKey) ??
-        summaries.find((s) => s.key === selectedKey);
+      const exact = filteredSummaries.find((s) => s.key === selectedKey);
       if (exact) return exact;
     }
     return filteredSummaries[0] ?? null;
-  }, [summaries, filteredSummaries, selectedKey]);
+  }, [filteredSummaries, selectedKey]);
+
+  // If the active filter/month hides the selected customer, re-sync cleanly to
+  // the first visible row instead of rendering a hidden Khata.
+  React.useEffect(() => {
+    if (!selectedCustomer) return;
+    if (filteredSummaries.some((s) => s.key === selectedKey)) return;
+    onSelectCustomer(filteredSummaries[0]?.customer ?? null);
+  }, [selectedCustomer, selectedKey, filteredSummaries, onSelectCustomer]);
+
+  const getSmartMonthUnpaid = React.useCallback(
+    (cust: (typeof summaries)[number] | null): number => {
+      if (!effectiveMonthKey || !cust) return 0;
+      const custCohort = cohorts.byCustomer[cust.key];
+      const monthEntry = custCohort?.byMonth[effectiveMonthKey] ?? null;
+      if (
+        !monthEntry ||
+        monthEntry.unpaid <= 0 ||
+        monthEntry.unpaid >= cust.balance
+      ) {
+        return 0;
+      }
+      // On-account FIFO pays strictly older months first — only offer
+      // "Clear {Month}" when no earlier month still has unpaid dues.
+      const hasEarlierUnpaid = custCohort.months.some(
+        (m) => m.yearMonth < effectiveMonthKey && m.unpaid > 0
+      );
+      return hasEarlierUnpaid ? 0 : monthEntry.unpaid;
+    },
+    [effectiveMonthKey, cohorts]
+  );
+
+  // When deep-linking to or picking a month where every customer is already
+  // cleared, land on the Cleared tab instead of an empty Pending (0) list.
+  const prevMonthKeyRef = React.useRef<string | null | undefined>(undefined);
+  React.useEffect(() => {
+    if (prevMonthKeyRef.current === effectiveMonthKey) return;
+    prevMonthKeyRef.current = effectiveMonthKey;
+    if (
+      activeMonthCohort &&
+      activeMonthCohort.pendingCustomerCount === 0 &&
+      activeMonthCohort.clearedCustomerCount > 0
+    ) {
+      setFilter("cleared");
+    }
+  }, [effectiveMonthKey, activeMonthCohort]);
+
+  const smartMonthUnpaid = getSmartMonthUnpaid(activeSummary);
 
   // Collapse consecutive same-day orders into visual day groups without
   // crossing a payment (so running balance and Settled dividers stay exact).
@@ -625,7 +840,7 @@ export function UdhariView({
     mobileDetailOpen &&
     summaries.length > 0 &&
     Boolean(activeSummary) &&
-    (!selectedKey || summaries.some((s) => s.key === selectedKey));
+    (!selectedKey || filteredSummaries.some((s) => s.key === selectedKey));
 
   // A detail screen starts at its own top, never at the list's scroll offset.
   React.useEffect(() => {
@@ -641,8 +856,9 @@ export function UdhariView({
     setPaymentScope(null);
     onSelectCustomer(cust.customer);
     if (openPayment && cust.balance > 0) {
+      const smartAmt = getSmartMonthUnpaid(cust);
       setPaymentOpenForKey(cust.key);
-      setPaymentAmount(String(cust.balance));
+      setPaymentAmount(String(smartAmt > 0 ? smartAmt : cust.balance));
       setPaymentMode("cash");
       setPaymentDate(todayISO || selectedDate);
       setPaymentNote("");
@@ -780,9 +996,13 @@ export function UdhariView({
     }
     setPaymentScope(null);
     setPaymentOpenForKey(activeSummary.key);
-    setPaymentAmount(
-      activeSummary.balance > 0 ? String(activeSummary.balance) : ""
-    );
+    const defaultAmt =
+      smartMonthUnpaid > 0
+        ? smartMonthUnpaid
+        : activeSummary.balance > 0
+          ? activeSummary.balance
+          : 0;
+    setPaymentAmount(defaultAmt > 0 ? String(defaultAmt) : "");
     setPaymentMode("cash");
     setPaymentDate(todayISO || selectedDate);
     setPaymentNote("");
@@ -1285,6 +1505,91 @@ export function UdhariView({
     </TableRow>
   );
 
+  const advancesChip =
+    totals.totalAdvance > 0 ? (
+      <span className="num-tabular inline-flex items-center rounded-full border border-income/25 bg-income-soft px-2.5 py-1 text-[11px] leading-none font-medium text-income whitespace-nowrap">
+        Advances held {formatINR(totals.totalAdvance)} (
+        {totals.advanceCustomerCount})
+      </span>
+    ) : null;
+
+  const agingSplitLine = (() => {
+    const currentShort = formatMonthNameShort(currentYearMonth);
+    const parts: string[] = [];
+    if (cohorts.priorMonthsUnpaid > 0) {
+      const priorLabel =
+        cohorts.priorMonthLabels.length === 1
+          ? formatMonthNameShort(cohorts.priorMonthLabels[0])
+          : "Prior months";
+      parts.push(`${priorLabel} ${formatINR(cohorts.priorMonthsUnpaid)}`);
+    }
+    parts.push(`${currentShort} ${formatINR(cohorts.currentMonthUnpaid)}`);
+    return parts.join(" · ");
+  })();
+
+  const countsLine =
+    totals.advanceCustomerCount > 0
+      ? `${totals.pendingCustomerCount} pending · ${totals.settledCustomerCount} settled · ${totals.advanceCustomerCount} advance`
+      : `${totals.pendingCustomerCount} pending · ${totals.settledCustomerCount} cleared`;
+
+  const activeMonthShort = activeMonthCohort
+    ? formatMonthNameShort(activeMonthCohort.yearMonth)
+    : "";
+
+  const tickerHeroColor =
+    tickerModel.heroAmount > 0
+      ? "text-udhari"
+      : tickerModel.mode === "month"
+        ? "text-income"
+        : store.udhariOrders.length === 0 && totals.totalPending === 0
+          ? "text-muted-foreground"
+          : "text-income";
+
+  const renderTickerCells = (compact = false) =>
+    tickerModel.cells.map((cell) => (
+      <div
+        key={cell.label}
+        className={cn(
+          compact
+            ? "px-2.5 text-right first:pl-0 last:pr-0"
+            : "flex min-w-0 flex-col justify-center gap-1 px-4 py-3"
+        )}
+      >
+        <span
+          className={cn(
+            "metric-label",
+            compact &&
+              "block text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase"
+          )}
+        >
+          {cell.label}
+        </span>
+        <CurrencyAmount
+          value={cell.amount}
+          className={cn(
+            compact
+              ? "mt-0.5 text-sm font-semibold"
+              : "text-[19px] leading-none font-semibold tracking-[-0.02em]",
+            cell.tone === "udhari"
+              ? "text-udhari"
+              : cell.tone === "income"
+                ? "text-income"
+                : compact
+                  ? "text-foreground"
+                  : "text-foreground"
+          )}
+        />
+        <span
+          className={cn(
+            "num-tabular leading-tight text-muted-foreground",
+            compact ? "mt-0.5 block text-[10px] leading-3" : "text-[10.5px]"
+          )}
+        >
+          {cell.sublabel}
+        </span>
+      </div>
+    ));
+
   return (
     <div
       className={cn(
@@ -1335,77 +1640,95 @@ export function UdhariView({
           </div>
         </div>
 
-        {/* Calm Slice-style mobile hero (< sm): centered pending balance + two stat cards */}
+        {/* Month cohort pill bar — directly above the mobile hero so 3–4
+            customer cards stay above the fold. */}
+        <div className="mt-3">
+          <UdhariMonthPillBar
+            cohorts={cohorts}
+            selectedMonthKey={effectiveMonthKey}
+            onSelectMonth={(next) => onSelectMonthKey(next)}
+          />
+        </div>
+
+        {/* Calm Slice-style mobile hero (< sm): month cohort or live aging */}
         <div className="mt-3 sm:hidden">
           <div className="rounded-2xl border border-border bg-card px-4 py-4 text-center shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-            <span className="metric-label">Pending Udhari</span>
-            <div className="mt-1.5 flex justify-center">
-              <CurrencyAmount
-                value={totals.totalPending}
-                variant="hero"
-                className={cn(
-                  "text-[34px] leading-none font-semibold tracking-[-0.03em] tabular-nums",
-                  totals.totalPending > 0
-                    ? "text-udhari"
-                    : store.udhariOrders.length === 0 &&
-                        totals.totalPending === 0
-                      ? "text-muted-foreground"
-                      : "text-income"
-                )}
-              />
-            </div>
-            <span className="marathi-cue mt-1 block text-[12px] text-muted-foreground">
-              बाकी उधारी
-            </span>
-            <p className="num-tabular mt-2 text-[11px] leading-4 text-muted-foreground">
-              {totals.pendingCustomerCount} pending ·{" "}
-              {totals.settledCustomerCount} settled
-              {totals.advanceCustomerCount > 0
-                ? ` · ${totals.advanceCustomerCount} advance`
-                : ""}
-            </p>
-          </div>
-
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-              <span className="metric-label">Total Billed</span>
-              <div className="mt-1.5">
-                <CurrencyAmount
-                  value={totals.totalBilled}
-                  className="text-[18px] leading-none font-semibold tracking-[-0.02em] text-foreground"
-                />
-              </div>
-              <span className="num-tabular mt-1.5 block text-[11px] leading-4 text-muted-foreground">
-                {store.udhariOrders.length}{" "}
-                {store.udhariOrders.length === 1 ? "order" : "orders"}
-              </span>
-            </div>
-            <div className="min-w-0 rounded-2xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
-              <span className="metric-label">Collected</span>
-              <div className="mt-1.5">
-                <CurrencyAmount
-                  value={totals.totalPaid}
-                  className={cn(
-                    "text-[18px] leading-none font-semibold tracking-[-0.02em]",
-                    totals.totalPaid > 0
-                      ? "text-income"
-                      : "text-muted-foreground"
+            {activeMonthCohort ? (
+              <>
+                <span className="metric-label">
+                  {activeMonthCohort.label.toUpperCase()} STILL UNPAID TODAY
+                </span>
+                <div className="mt-1.5 flex items-center justify-center">
+                  {activeMonthCohort.unpaid > 0 ? (
+                    <CurrencyAmount
+                      value={activeMonthCohort.unpaid}
+                      variant="hero"
+                      className="text-[34px] leading-none font-semibold tracking-[-0.03em] tabular-nums text-udhari"
+                    />
+                  ) : (
+                    <span className="flex items-baseline gap-1.5 text-income">
+                      <CurrencyAmount
+                        value={0}
+                        variant="hero"
+                        className="text-[34px] leading-none font-semibold tracking-[-0.03em] tabular-nums text-income"
+                      />
+                      <span className="text-[14px] font-medium">
+                        · All cleared ✓
+                      </span>
+                    </span>
                   )}
-                />
-              </div>
-              <span
-                className={cn(
-                  "num-tabular mt-1.5 block text-[11px] leading-4",
-                  totals.totalAdvance > 0
-                    ? "text-income"
-                    : "text-muted-foreground"
+                </div>
+                <div
+                  className="mx-auto mt-2.5 h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted"
+                  role="img"
+                  aria-label={`${activeMonthCohort.clearedPercent}% cleared`}
+                >
+                  <div
+                    className="h-full rounded-full bg-income transition-[width] duration-300"
+                    style={{ width: `${activeMonthCohort.clearedPercent}%` }}
+                  />
+                </div>
+                <p className="num-tabular mt-2 text-[11px] leading-4 text-muted-foreground">
+                  Billed {formatINR(activeMonthCohort.billed)} · Cleared{" "}
+                  {formatINR(activeMonthCohort.cleared)} (
+                  {activeMonthCohort.clearedPercent}%)
+                </p>
+                {advancesChip && (
+                  <div className="mt-2 flex justify-center">{advancesChip}</div>
                 )}
-              >
-                {totals.totalAdvance > 0
-                  ? `Advance held: ${formatINR(totals.totalAdvance)}`
-                  : `${store.udhariPayments.length} ${store.udhariPayments.length === 1 ? "payment" : "payments"}`}
-              </span>
-            </div>
+              </>
+            ) : (
+              <>
+                <span className="metric-label">Pending Udhari</span>
+                <div className="mt-1.5 flex justify-center">
+                  <CurrencyAmount
+                    value={totals.totalPending}
+                    variant="hero"
+                    className={cn(
+                      "text-[34px] leading-none font-semibold tracking-[-0.03em] tabular-nums",
+                      totals.totalPending > 0
+                        ? "text-udhari"
+                        : store.udhariOrders.length === 0 &&
+                            totals.totalPending === 0
+                          ? "text-muted-foreground"
+                          : "text-income"
+                    )}
+                  />
+                </div>
+                <span className="marathi-cue mt-1 block text-[12px] text-muted-foreground">
+                  बाकी उधारी
+                </span>
+                <p className="num-tabular mt-2 text-[11px] leading-4 text-body-ink">
+                  {agingSplitLine}
+                </p>
+                <p className="num-tabular mt-1 text-[11px] leading-4 text-muted-foreground">
+                  {countsLine}
+                </p>
+                {advancesChip && (
+                  <div className="mt-2 flex justify-center">{advancesChip}</div>
+                )}
+              </>
+            )}
           </div>
         </div>
 
@@ -1413,51 +1736,37 @@ export function UdhariView({
         <div className="mt-3 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:block lg:hidden dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3 px-4 py-3.5">
             <div className="min-w-0">
-              <span className="metric-label">Pending Receivables</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="metric-label">{tickerModel.heroLabel}</span>
+                {tickerModel.statusPill && (
+                  <TickerStatusPill pill={tickerModel.statusPill} />
+                )}
+              </div>
               <div className="mt-1.5">
                 <CurrencyAmount
-                  value={totals.totalPending}
+                  value={tickerModel.heroAmount}
                   variant="hero"
                   className={cn(
                     "text-[26px] leading-none font-semibold tracking-[-0.025em]",
-                    totals.totalPending > 0 ? "text-udhari" : "text-income"
+                    tickerHeroColor
                   )}
                 />
               </div>
+              {tickerModel.advancesLabel && (
+                <span className="num-tabular mt-1.5 inline-flex items-center rounded-full border border-income/25 bg-income-soft px-2 py-0.5 text-[10px] leading-none font-medium text-income whitespace-nowrap">
+                  {tickerModel.advancesLabel}
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-2 divide-x divide-border/70 text-right sm:shrink-0">
-              <div className="pr-2.5">
-                <span className="block text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                  Billed
-                </span>
-                <CurrencyAmount
-                  value={totals.totalBilled}
-                  className="mt-0.5 text-sm font-semibold text-foreground"
-                />
-              </div>
-              <div className="pl-2.5">
-                <span className="block text-[10px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
-                  Collected
-                </span>
-                <CurrencyAmount
-                  value={totals.totalPaid}
-                  className={cn(
-                    "mt-0.5 text-sm font-semibold",
-                    totals.totalPaid > 0
-                      ? "text-income"
-                      : "text-muted-foreground"
-                  )}
-                />
-              </div>
+              {renderTickerCells(true)}
             </div>
           </div>
           <div className="num-tabular flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-t border-border/70 bg-surface-warm/50 px-4 py-2 text-[11px] text-muted-foreground dark:bg-surface-warm/30">
             <span>
-              {totals.pendingCustomerCount} pending ·{" "}
-              {totals.settledCustomerCount} settled
-              {totals.advanceCustomerCount > 0
-                ? ` · ${totals.advanceCustomerCount} advance`
-                : ""}
+              {activeMonthCohort
+                ? `${activeMonthCohort.pendingCustomerCount} pending · ${activeMonthCohort.clearedCustomerCount} cleared`
+                : countsLine}
             </span>
             <span>
               {store.udhariOrders.length}{" "}
@@ -1468,77 +1777,39 @@ export function UdhariView({
           </div>
         </div>
 
-        {/* Desktop Receivables Ticker — one slim hairline bar at lg+: warm
-            pending hero cell, inline billed/collected cells, and the primary
-            order CTA. Mobile hero and tablet summary above stay untouched. */}
+        {/* Desktop Receivables Ticker — one slim hairline bar at lg+: live
+            aging or selected-month cohort, advances chip, and order CTA. */}
         <div className="mt-4 hidden overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:divide-x lg:divide-border/70">
           <div className="flex min-w-0 flex-col justify-center gap-1 bg-surface-warm/65 px-4 py-3 dark:bg-surface-warm/40">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="metric-label shrink-0 whitespace-nowrap">
-                Pending Udhari
+                {tickerModel.heroLabel}
               </span>
-              {tickerMeta.statusPill && (
-                <TickerStatusPill pill={tickerMeta.statusPill} />
+              {tickerModel.statusPill && (
+                <TickerStatusPill pill={tickerModel.statusPill} />
+              )}
+              {tickerModel.advancesLabel && (
+                <span className="num-tabular inline-flex items-center rounded-full border border-income/25 bg-income-soft px-2 py-0.5 text-[10px] leading-none font-medium text-income whitespace-nowrap">
+                  {tickerModel.advancesLabel}
+                </span>
               )}
             </div>
             <CurrencyAmount
-              value={totals.totalPending}
+              value={tickerModel.heroAmount}
               variant="hero"
               className={cn(
                 "text-[26px] leading-none font-semibold tracking-[-0.025em]",
-                totals.totalPending > 0
-                  ? "text-udhari"
-                  : store.udhariOrders.length === 0
-                    ? "text-muted-foreground"
-                    : "text-income"
+                tickerHeroColor
               )}
             />
             <span className="num-tabular text-[10.5px] leading-tight text-muted-foreground">
-              {totals.pendingCustomerCount} pending ·{" "}
-              {totals.settledCustomerCount} settled
-              {totals.advanceCustomerCount > 0
-                ? ` · ${totals.advanceCustomerCount} advance`
-                : ""}
+              {activeMonthCohort
+                ? `${activeMonthCohort.pendingCustomerCount} pending · ${activeMonthCohort.clearedCustomerCount} cleared`
+                : countsLine}
             </span>
           </div>
 
-          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
-            <span className="metric-label">Total Billed</span>
-            <CurrencyAmount
-              value={totals.totalBilled}
-              className="text-[19px] leading-none font-semibold tracking-[-0.02em] text-foreground"
-            />
-            <span className="num-tabular text-[10.5px] leading-tight text-muted-foreground">
-              {store.udhariOrders.length}{" "}
-              {store.udhariOrders.length === 1 ? "order" : "orders"}
-            </span>
-          </div>
-
-          <div className="flex min-w-0 flex-col justify-center gap-1 px-4 py-3">
-            <span className="metric-label">Collected</span>
-            <CurrencyAmount
-              value={totals.totalPaid}
-              className={cn(
-                "text-[19px] leading-none font-semibold tracking-[-0.02em]",
-                totals.totalPaid > 0 ? "text-income" : "text-muted-foreground"
-              )}
-            />
-            <span
-              className={cn(
-                "num-tabular text-[10.5px] leading-tight",
-                totals.totalAdvance > 0
-                  ? "text-income"
-                  : "text-muted-foreground"
-              )}
-            >
-              {tickerMeta.recoveryLabel
-                ? `${tickerMeta.recoveryLabel} · `
-                : ""}
-              {totals.totalAdvance > 0
-                ? `Advance held: ${formatINR(totals.totalAdvance)}`
-                : `${store.udhariPayments.length} ${store.udhariPayments.length === 1 ? "payment" : "payments"}`}
-            </span>
-          </div>
+          {renderTickerCells(false)}
 
           <div className="flex items-center gap-2 px-4 py-3">
             <Button
@@ -1586,13 +1857,11 @@ export function UdhariView({
             <CustomerFilterToggle
               filter={filter}
               onChange={setFilter}
-              counts={{
-                all: summaries.length,
-                pending: totals.pendingCustomerCount,
-                paid: totals.paidCustomerCount,
-              }}
+              counts={filterCounts}
             />
           </div>
+
+          {customerView.isCrossTabSearch && <CrossTabSearchCue />}
 
           {filteredSummaries.length === 0 ? (
             <div className="rounded-2xl border border-border/70 bg-card px-4 py-8 text-center">
@@ -1600,7 +1869,7 @@ export function UdhariView({
                 No matching customers
               </p>
               <p className="mx-auto mt-1 max-w-xs text-[11px] leading-4 text-muted-foreground">
-                Try switching the filter to All or clearing the search bar.
+                Try switching tabs or clearing the search bar.
               </p>
             </div>
           ) : (
@@ -1619,6 +1888,20 @@ export function UdhariView({
                     cust.customer,
                     udhariBillingCycles
                   ) === "monthly";
+                const monthEntry = effectiveMonthKey
+                  ? (cohorts.byCustomer[cust.key]?.byMonth[effectiveMonthKey] ??
+                    null)
+                  : null;
+                const inMonthView = Boolean(effectiveMonthKey && monthEntry);
+                const monthPending =
+                  inMonthView && monthEntry !== null && monthEntry.unpaid > 0;
+                const otherMonthsUnpaid =
+                  inMonthView && monthEntry
+                    ? Math.max(0, cust.balance - monthEntry.unpaid)
+                    : 0;
+                const showPay = effectiveMonthKey
+                  ? monthPending
+                  : cust.status === "pending";
                 return (
                   <li key={cust.key}>
                     <div className="relative rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(22,22,20,0.025)] transition-colors hover:border-border active:bg-surface-warm dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.03)]">
@@ -1653,10 +1936,50 @@ export function UdhariView({
                             <span>{channelLabel}</span>
                             {isMonthly && <MonthlyBillingBadge />}
                           </p>
+                          {inMonthView && monthEntry ? (
+                            monthPending ? (
+                              <p className="num-tabular mt-1 text-[11px] leading-4 font-medium text-udhari">
+                                {activeMonthShort} left{" "}
+                                {formatINR(monthEntry.unpaid)}
+                                {otherMonthsUnpaid > 0 && (
+                                  <span className="font-normal text-muted-foreground">
+                                    {" "}
+                                    (+ {formatINR(otherMonthsUnpaid)} other
+                                    months)
+                                  </span>
+                                )}
+                              </p>
+                            ) : (
+                              <p className="num-tabular mt-1 text-[11px] leading-4 font-medium text-income">
+                                {activeMonthShort} cleared ✓ ·{" "}
+                                {formatINR(monthEntry.cleared)} paid
+                              </p>
+                            )
+                          ) : (
+                            cust.status === "pending" && (
+                              <UdhariUnpaidMonthChips
+                                cohort={cohorts.byCustomer[cust.key]}
+                                currentYearMonth={currentYearMonth}
+                                className="mt-1"
+                              />
+                            )
+                          )}
                         </div>
                         <div className="flex shrink-0 flex-col items-end gap-1.5">
                           <div className="flex items-center gap-1">
-                            {cust.status === "pending" ? (
+                            {inMonthView && monthEntry ? (
+                              monthPending ? (
+                                <CurrencyAmount
+                                  value={monthEntry.unpaid}
+                                  className="text-[15px] leading-none font-semibold text-udhari"
+                                />
+                              ) : (
+                                <CurrencyAmount
+                                  value={0}
+                                  className="text-[15px] leading-none font-semibold text-income"
+                                />
+                              )
+                            ) : cust.status === "pending" ? (
                               <CurrencyAmount
                                 value={cust.balance}
                                 className="text-[15px] leading-none font-semibold text-udhari"
@@ -1682,11 +2005,15 @@ export function UdhariView({
                               aria-hidden="true"
                             />
                           </div>
-                          {cust.status === "pending" && (
+                          {showPay && (
                             <button
                               type="button"
                               onClick={() => openCustomerDetail(cust, true)}
-                              aria-label={`Pay ${formatINR(cust.balance)} for ${cust.customer}`}
+                              aria-label={`Pay ${
+                                inMonthView && monthEntry
+                                  ? formatINR(monthEntry.unpaid)
+                                  : formatINR(cust.balance)
+                              } for ${cust.customer}`}
                               className="pointer-events-auto relative z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-primary px-3.5 text-[12px] font-semibold text-primary-foreground transition-[scale,background-color,color] duration-150 ease-[var(--ease-out)] hover:bg-primary-hover active:scale-[0.97] motion-reduce:transition-none"
                             >
                               Pay
@@ -1743,13 +2070,13 @@ export function UdhariView({
               <CustomerFilterToggle
                 filter={filter}
                 onChange={setFilter}
-                counts={{
-                  all: summaries.length,
-                  pending: totals.pendingCustomerCount,
-                  paid: totals.paidCustomerCount,
-                }}
+                counts={filterCounts}
               />
             </div>
+
+            {customerView.isCrossTabSearch && (
+              <CrossTabSearchCue className="px-4 pt-2" />
+            )}
 
             {filteredSummaries.length === 0 ? (
               <div className="px-4 py-6 text-center">
@@ -1757,7 +2084,7 @@ export function UdhariView({
                   No matching customers
                 </p>
                 <p className="mx-auto mt-1 max-w-xs text-[11px] leading-4 text-muted-foreground">
-                  Try switching the filter to All or clearing the search bar.
+                  Try switching tabs or clearing the search bar.
                 </p>
               </div>
             ) : (
@@ -1777,6 +2104,21 @@ export function UdhariView({
                       cust.customer,
                       udhariBillingCycles
                     ) === "monthly";
+                  const monthEntry = effectiveMonthKey
+                    ? (cohorts.byCustomer[cust.key]?.byMonth[
+                        effectiveMonthKey
+                      ] ?? null)
+                    : null;
+                  const inMonthView = Boolean(effectiveMonthKey && monthEntry);
+                  const monthPending =
+                    inMonthView && monthEntry !== null && monthEntry.unpaid > 0;
+                  const otherMonthsUnpaid =
+                    inMonthView && monthEntry
+                      ? Math.max(0, cust.balance - monthEntry.unpaid)
+                      : 0;
+                  const showPay = effectiveMonthKey
+                    ? monthPending
+                    : cust.status === "pending";
                   return (
                     <li key={cust.key} className="snap-start">
                       <div
@@ -1836,16 +2178,48 @@ export function UdhariView({
                               {renderCustomerChannel(cust.customer)}
                             </span>
                           </div>
+                          {inMonthView && monthEntry ? (
+                            monthPending ? (
+                              <span className="num-tabular text-[10px] leading-4 font-medium text-udhari">
+                                {activeMonthShort} left{" "}
+                                {formatINR(monthEntry.unpaid)}
+                                {otherMonthsUnpaid > 0 && (
+                                  <span className="font-normal text-muted-foreground">
+                                    {" "}
+                                    (+ {formatINR(otherMonthsUnpaid)} other
+                                    months)
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="num-tabular text-[10px] leading-4 font-medium text-income">
+                                {activeMonthShort} cleared ✓ ·{" "}
+                                {formatINR(monthEntry.cleared)} paid
+                              </span>
+                            )
+                          ) : (
+                            cust.status === "pending" && (
+                              <UdhariUnpaidMonthChips
+                                cohort={cohorts.byCustomer[cust.key]}
+                                currentYearMonth={currentYearMonth}
+                              />
+                            )
+                          )}
                           <span className="mt-auto flex items-center justify-between gap-2 pt-0.5">
-                            {cust.status === "pending" ? (
+                            {showPay ? (
                               <button
                                 type="button"
                                 onClick={() => {
                                   setOverpaymentConfirm(null);
                                   setPaymentScope(null);
                                   onSelectCustomer(cust.customer);
+                                  const smartAmt = getSmartMonthUnpaid(cust);
                                   setPaymentOpenForKey(cust.key);
-                                  setPaymentAmount(String(cust.balance));
+                                  setPaymentAmount(
+                                    String(
+                                      smartAmt > 0 ? smartAmt : cust.balance
+                                    )
+                                  );
                                   setPaymentMode("cash");
                                   setPaymentDate(todayISO || selectedDate);
                                   setPaymentNote("");
@@ -1862,10 +2236,29 @@ export function UdhariView({
                               >
                                 Pay
                               </button>
+                            ) : inMonthView ? (
+                              <Badge
+                                variant="secondary"
+                                className="h-4.5 border-transparent bg-income-soft px-1.5 text-[10px] font-medium text-income"
+                              >
+                                Cleared
+                              </Badge>
                             ) : (
                               <CustomerStatusBadge status={cust.status} />
                             )}
-                            {cust.status === "pending" ? (
+                            {inMonthView && monthEntry ? (
+                              monthPending ? (
+                                <CurrencyAmount
+                                  value={monthEntry.unpaid}
+                                  className="text-right text-[13px] font-semibold text-udhari"
+                                />
+                              ) : (
+                                <CurrencyAmount
+                                  value={0}
+                                  className="text-right text-[13px] font-semibold text-income"
+                                />
+                              )
+                            ) : cust.status === "pending" ? (
                               <CurrencyAmount
                                 value={cust.balance}
                                 className="text-right text-[13px] font-semibold text-udhari"
@@ -1899,13 +2292,13 @@ export function UdhariView({
               <CustomerFilterToggle
                 filter={filter}
                 onChange={setFilter}
-                counts={{
-                  all: summaries.length,
-                  pending: totals.pendingCustomerCount,
-                  paid: totals.paidCustomerCount,
-                }}
+                counts={filterCounts}
               />
             </div>
+
+            {customerView.isCrossTabSearch && (
+              <CrossTabSearchCue className="px-4 pt-2 pb-1" />
+            )}
 
             <div className="flex-1 overflow-y-auto">
               {filteredSummaries.length === 0 ? (
@@ -1914,7 +2307,7 @@ export function UdhariView({
                     No matching customers
                   </p>
                   <p className="max-w-xs text-xs leading-5 text-muted-foreground">
-                    Try switching the filter to All or clearing the search bar.
+                    Try switching tabs or clearing the search bar.
                   </p>
                 </div>
               ) : (
@@ -1926,6 +2319,22 @@ export function UdhariView({
                         cust.customer,
                         udhariBillingCycles
                       ) === "monthly";
+                    const monthEntry = effectiveMonthKey
+                      ? (cohorts.byCustomer[cust.key]?.byMonth[
+                          effectiveMonthKey
+                        ] ?? null)
+                      : null;
+                    const inMonthView = Boolean(
+                      effectiveMonthKey && monthEntry
+                    );
+                    const monthPending =
+                      inMonthView &&
+                      monthEntry !== null &&
+                      monthEntry.unpaid > 0;
+                    const otherMonthsUnpaid =
+                      inMonthView && monthEntry
+                        ? Math.max(0, cust.balance - monthEntry.unpaid)
+                        : 0;
                     return (
                       <li key={cust.key} className="relative">
                         <div
@@ -1986,10 +2395,50 @@ export function UdhariView({
                                   {renderCustomerChannel(cust.customer)}
                                 </span>
                               </span>
+                              {inMonthView && monthEntry ? (
+                                monthPending ? (
+                                  <span className="num-tabular mt-1 block text-[10px] leading-4 font-medium text-udhari">
+                                    {activeMonthShort} left{" "}
+                                    {formatINR(monthEntry.unpaid)}
+                                    {otherMonthsUnpaid > 0 && (
+                                      <span className="font-normal text-muted-foreground">
+                                        {" "}
+                                        (+ {formatINR(otherMonthsUnpaid)}{" "}
+                                        other months)
+                                      </span>
+                                    )}
+                                  </span>
+                                ) : (
+                                  <span className="num-tabular mt-1 block text-[10px] leading-4 font-medium text-income">
+                                    {activeMonthShort} cleared ✓ ·{" "}
+                                    {formatINR(monthEntry.cleared)} paid
+                                  </span>
+                                )
+                              ) : (
+                                cust.status === "pending" && (
+                                  <UdhariUnpaidMonthChips
+                                    cohort={cohorts.byCustomer[cust.key]}
+                                    currentYearMonth={currentYearMonth}
+                                    className="mt-1"
+                                  />
+                                )
+                              )}
                             </span>
 
                             <span className="min-w-[64px] shrink-0 text-right">
-                              {cust.status === "pending" ? (
+                              {inMonthView && monthEntry ? (
+                                monthPending ? (
+                                  <CurrencyAmount
+                                    value={monthEntry.unpaid}
+                                    className="text-[13px] font-semibold text-udhari"
+                                  />
+                                ) : (
+                                  <CurrencyAmount
+                                    value={0}
+                                    className="text-[13px] font-semibold text-income"
+                                  />
+                                )
+                              ) : cust.status === "pending" ? (
                                 <CurrencyAmount
                                   value={cust.balance}
                                   className="text-[13px] font-semibold text-udhari"
@@ -2049,7 +2498,7 @@ export function UdhariView({
                 </p>
                 <p className="max-w-xs text-xs leading-5 text-muted-foreground">
                   {filteredSummaries.length === 0
-                    ? "Clear the search or switch the filter to All to see every Khata."
+                    ? "Clear the search or switch tabs to see every Khata."
                     : "Choose a customer to view orders, record payments, or send a WhatsApp bill."}
                 </p>
               </div>
@@ -2101,6 +2550,11 @@ export function UdhariView({
                           {formatINR(activeSummary.totalPaid)}
                         </p>
                       </div>
+                      <UdhariUnpaidMonthChips
+                        cohort={cohorts.byCustomer[activeSummary.key]}
+                        currentYearMonth={currentYearMonth}
+                        className="mt-1.5"
+                      />
                     </div>
 
                     <div className="ml-auto shrink-0 text-right">
@@ -2371,28 +2825,68 @@ export function UdhariView({
                         )}
                       </div>
 
-                      <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:grid-cols-[176px_auto_146px_minmax(0,1fr)] lg:items-end">
-                        <div className="col-span-2 space-y-1 lg:col-span-1">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <label
-                              htmlFor="udhari-pay-amount"
-                              className="text-[11px] font-medium text-muted-foreground"
+                      {(smartMonthUnpaid > 0 && !scopedOrderItem) ||
+                      fullPaymentTarget > 0 ? (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                          {smartMonthUnpaid > 0 && !scopedOrderItem && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentAmount(String(smartMonthUnpaid));
+                                setOverpaymentConfirm(null);
+                              }}
+                              className={cn(
+                                "inline-flex min-h-[44px] items-center rounded-full border px-3 text-[11px] font-semibold whitespace-nowrap transition-colors sm:min-h-7",
+                                Number(paymentAmount) === smartMonthUnpaid
+                                  ? "border-udhari bg-udhari-soft text-udhari"
+                                  : "border-udhari/35 bg-udhari-soft/70 text-udhari hover:bg-udhari-soft"
+                              )}
                             >
-                              Amount
-                            </label>
-                            {fullPaymentTarget > 0 &&
+                              Clear {activeMonthShort} (
+                              {formatINR(smartMonthUnpaid)})
+                            </button>
+                          )}
+                          {fullPaymentTarget > 0 &&
+                            (smartMonthUnpaid > 0 && !scopedOrderItem ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPaymentAmount(String(fullPaymentTarget));
+                                  setOverpaymentConfirm(null);
+                                }}
+                                className={cn(
+                                  "inline-flex min-h-[44px] items-center rounded-full border px-3 text-[11px] font-medium whitespace-nowrap transition-colors sm:min-h-7",
+                                  Number(paymentAmount) === fullPaymentTarget
+                                    ? "border-primary/30 bg-primary-soft text-primary"
+                                    : "border-border bg-card text-primary hover:bg-primary-soft"
+                                )}
+                              >
+                                Full ({formatINR(fullPaymentTarget)})
+                              </button>
+                            ) : (
                               Number(paymentAmount) !== fullPaymentTarget && (
                                 <button
                                   type="button"
                                   onClick={() =>
                                     setPaymentAmount(String(fullPaymentTarget))
                                   }
-                                  className="inline-flex min-h-[44px] items-center px-2 text-[11px] font-medium whitespace-nowrap text-primary hover:underline hover:underline-offset-2 sm:min-h-0"
+                                  className="inline-flex min-h-[44px] items-center px-2 text-[11px] font-medium whitespace-nowrap text-primary hover:underline hover:underline-offset-2 sm:min-h-7"
                                 >
                                   Full ({formatINR(fullPaymentTarget)})
                                 </button>
-                              )}
-                          </div>
+                              )
+                            ))}
+                        </div>
+                      ) : null}
+
+                      <div className="mt-2.5 grid grid-cols-2 gap-2.5 lg:grid-cols-[176px_auto_146px_minmax(0,1fr)] lg:items-end">
+                        <div className="col-span-2 space-y-1 lg:col-span-1">
+                          <label
+                            htmlFor="udhari-pay-amount"
+                            className="block text-[11px] font-medium text-muted-foreground"
+                          >
+                            Amount
+                          </label>
                           <div className="relative">
                             <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground">
                               ₹
