@@ -84,6 +84,7 @@ export function LedgerWorkspace({
   onAddUdhariOrders,
   onOpenShopRates,
   onAddEntry,
+  onAddSplitExpense,
   onUpdateEntry,
   onDeleteEntry,
   onOpenUdhariDrawer,
@@ -679,6 +680,7 @@ export function LedgerWorkspace({
                     onAddUdhariOrders={onAddUdhariOrders}
                     onOpenShopRates={onOpenShopRates}
                     onAddEntry={onAddEntry}
+                    onAddSplitExpense={onAddSplitExpense}
                     onOpenUdhariDrawer={onOpenUdhariDrawer}
                     onOpenCustomerUdhari={onOpenCustomerUdhari}
                     editor={editor}
@@ -716,6 +718,7 @@ export function LedgerWorkspace({
                     onAddUdhariOrders={onAddUdhariOrders}
                     onOpenShopRates={onOpenShopRates}
                     onAddEntry={onAddEntry}
+                    onAddSplitExpense={onAddSplitExpense}
                     onOpenUdhariDrawer={onOpenUdhariDrawer}
                     onOpenCustomerUdhari={onOpenCustomerUdhari}
                     editor={editor}
@@ -865,6 +868,7 @@ export function LedgerWorkspace({
                 onAddUdhariOrders={onAddUdhariOrders}
                 onOpenShopRates={onOpenShopRates}
                 onAddEntry={onAddEntry}
+                onAddSplitExpense={onAddSplitExpense}
                 onOpenUdhariDrawer={onOpenUdhariDrawer}
                 onOpenCustomerUdhari={onOpenCustomerUdhari}
                 editor={editor}
@@ -900,6 +904,7 @@ export function LedgerWorkspace({
                 onAddUdhariOrders={onAddUdhariOrders}
                 onOpenShopRates={onOpenShopRates}
                 onAddEntry={onAddEntry}
+                onAddSplitExpense={onAddSplitExpense}
                 onOpenUdhariDrawer={onOpenUdhariDrawer}
                 onOpenCustomerUdhari={onOpenCustomerUdhari}
                 editor={editor}
@@ -954,6 +959,7 @@ export function LedgerWorkspace({
             onAddUdhariOrders={onAddUdhariOrders}
             onOpenShopRates={onOpenShopRates}
             onAddEntry={onAddEntry}
+            onAddSplitExpense={onAddSplitExpense}
             onOpenUdhariDrawer={onOpenUdhariDrawer}
             onOpenCustomerUdhari={onOpenCustomerUdhari}
             editor={editor}

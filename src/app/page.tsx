@@ -674,6 +674,7 @@ export default function DailyCashTallyPage() {
 
   const {
     handleAddEntry,
+    addSplitExpense,
     handleAddOnlineEntry,
     findEntryDate,
     openOnlineEntry,
@@ -1062,6 +1063,7 @@ export default function DailyCashTallyPage() {
               onAddUdhariOrders={handleAddUdhariOrders}
               onOpenShopRates={openShopRates}
               onAddEntry={handleAddEntry}
+              onAddSplitExpense={addSplitExpense}
               onUpdateEntry={handleUpdateEntry}
               onDeleteEntry={handleDeleteEntry}
               onOpenUdhariDrawer={(cust) => openUdhariDrawer(cust, selectedDate)}

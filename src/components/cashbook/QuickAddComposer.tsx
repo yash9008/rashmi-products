@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Package,
   Plus,
+  Split,
   StickyNote,
   Wallet,
   X,
@@ -45,6 +46,13 @@ import {
 import { resolvePartyChannel } from "@/lib/party-channels";
 import { sumSaleLineItems } from "@/lib/party-rates";
 import {
+  MAX_SPLIT_EXPENSE_LEGS,
+  buildSplitExpenseEntries,
+  computeSplitRemainder,
+  validateSplitExpense,
+  type SplitExpenseEntryPayload,
+} from "@/lib/split-expense";
+import {
   canonicalizeBranchCustomerName,
   composeOrderNoteWithBranch,
   getLoggedBranchTotalsForDate,
@@ -65,6 +73,18 @@ import type {
   UdhariBillingCycle,
   UdhariOrder,
 } from "@/types/ledger";
+
+interface SplitLegDraft {
+  mode: PaymentMode;
+  amountRaw: string;
+}
+
+function createDefaultSplitLegs(): SplitLegDraft[] {
+  return [
+    { mode: "cash", amountRaw: "" },
+    { mode: "upi", amountRaw: "" },
+  ];
+}
 
 interface ComposerProps {
   type: EntryType;
@@ -105,6 +125,8 @@ interface ComposerProps {
     /** Income only: product line items entered in the inline strip. */
     items?: SaleLineItem[];
   }) => void;
+  /** Expense-only split helper: standard expense rows written as one batch. */
+  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => void;
   onOpenUdhariDrawer?: (prefillCustomer?: string) => void;
   pendingUdhariByCustomer?: Record<string, { customer: string; balance: number }>;
   onOpenCustomerUdhari?: (customer: string) => void;
@@ -125,6 +147,7 @@ export function QuickAddComposer({
   onAddUdhariOrders,
   onOpenShopRates,
   onAddEntry,
+  onAddSplitExpense,
   onOpenUdhariDrawer,
   pendingUdhariByCustomer,
   onOpenCustomerUdhari,
@@ -166,6 +189,36 @@ export function QuickAddComposer({
   const composerPrevYM = shiftYearMonth(composerDayYM, -1);
   const composerAccrualMonth =
     !isIncome && expenseForPriorMonth ? composerPrevYM : undefined;
+
+  // Expense-only split payment helper. UI-only: submits ordinary expense rows
+  // (one per leg), so Income/Udhari/settlement modes can never reach it.
+  const [splitOpen, setSplitOpen] = React.useState(false);
+  const [splitLegs, setSplitLegs] = React.useState<SplitLegDraft[]>(
+    createDefaultSplitLegs
+  );
+  const splitAvailable =
+    !isIncome && !fixedMode && Boolean(onAddSplitExpense);
+  const splitActive = splitAvailable && splitOpen;
+
+  const autoFillSplitLastLeg = React.useCallback(
+    (legs: SplitLegDraft[], totalRaw: string): SplitLegDraft[] => {
+      if (legs.length < 2) return legs;
+      const enteredLegs = legs.slice(0, -1);
+      const remainder = computeSplitRemainder(
+        parseNumericInput(totalRaw),
+        enteredLegs.map((leg) => parseNumericInput(leg.amountRaw))
+      );
+      const hasEntered = enteredLegs.some(
+        (leg) => leg.amountRaw.trim() !== ""
+      );
+      const nextRaw =
+        hasEntered && remainder.canAutoFill ? remainder.autoFillInput : "";
+      const last = legs[legs.length - 1];
+      if (last.amountRaw === nextRaw) return legs;
+      return [...legs.slice(0, -1), { ...last, amountRaw: nextRaw }];
+    },
+    []
+  );
 
   const showItemsControl = isIncome && products.length > 0;
   const composerItemsTotal = React.useMemo(
@@ -210,6 +263,9 @@ export function QuickAddComposer({
   const handleAmountInputChange = (value: string) => {
     setAmountRaw(value);
     if (amountError) setAmountError(false);
+    if (splitActive) {
+      setSplitLegs((prev) => autoFillSplitLastLeg(prev, value));
+    }
     if (!showItemsControl || composerItems.length === 0) return;
     const parsed = parseNumericInput(value);
     if (
@@ -316,6 +372,87 @@ export function QuickAddComposer({
       return !prev;
     });
   };
+
+  const toggleSplit = () => {
+    if (!splitAvailable) return;
+    if (splitOpen) {
+      setSplitOpen(false);
+      return;
+    }
+    setSplitOpen(true);
+    setSplitLegs((prev) => autoFillSplitLastLeg(prev, amountRaw));
+  };
+
+  const handleSplitLegModeChange = (index: number, mode: PaymentMode) => {
+    setSplitLegs((prev) =>
+      prev.map((leg, i) => (i === index ? { ...leg, mode } : leg))
+    );
+  };
+
+  const handleSplitLegAmountChange = (index: number, raw: string) => {
+    setSplitLegs((prev) => {
+      const isLast = index === prev.length - 1;
+      const next = prev.map((leg, i) =>
+        i === index ? { ...leg, amountRaw: raw } : leg
+      );
+      // Editing any earlier leg auto-fills the exact remainder into the last
+      // leg; editing the last leg manually leaves the user's figure alone so
+      // the live mismatch warning can report it.
+      return isLast ? next : autoFillSplitLastLeg(next, amountRaw);
+    });
+  };
+
+  const addSplitLeg = () => {
+    if (!splitAvailable) return;
+    setSplitLegs((prev) => {
+      if (prev.length >= MAX_SPLIT_EXPENSE_LEGS) return prev;
+      const lastMode = prev[prev.length - 1]?.mode ?? "upi";
+      const next: SplitLegDraft[] = [
+        ...prev,
+        { mode: lastMode === "cash" ? "upi" : "cash", amountRaw: "" },
+      ];
+      return autoFillSplitLastLeg(next, amountRaw);
+    });
+  };
+
+  const removeSplitLeg = (index: number) => {
+    if (index < 2) return;
+    setSplitLegs((prev) => {
+      if (prev.length <= 2 || index >= prev.length) return prev;
+      const next = prev.filter((_, i) => i !== index);
+      return autoFillSplitLastLeg(next, amountRaw);
+    });
+  };
+
+  const splitRemainder = React.useMemo(() => {
+    if (!splitActive) return null;
+    return computeSplitRemainder(
+      parseNumericInput(amountRaw),
+      splitLegs.map((leg) => parseNumericInput(leg.amountRaw))
+    );
+  }, [amountRaw, splitActive, splitLegs]);
+
+  const splitValidation = React.useMemo(() => {
+    if (!splitActive) return null;
+    const total = parseNumericInput(amountRaw);
+    return validateSplitExpense(
+      total ?? Number.NaN,
+      splitLegs.map((leg) => ({
+        mode: leg.mode,
+        amount: parseNumericInput(leg.amountRaw),
+      }))
+    );
+  }, [amountRaw, splitActive, splitLegs]);
+
+  const splitInvalidLegIndexes = React.useMemo(() => {
+    const indexes = new Set<number>();
+    if (splitValidation && !splitValidation.ok) {
+      for (const error of splitValidation.errors) {
+        if (typeof error.legIndex === "number") indexes.add(error.legIndex);
+      }
+    }
+    return indexes;
+  }, [splitValidation]);
 
   const resolvedChannel: CustomerChannel = isIncome
     ? resolvePartyChannel(party, partyChannels, udhariPartyKeys)
@@ -573,29 +710,59 @@ export function QuickAddComposer({
     }
     const entryItems =
       showItemsControl && currentItems.length > 0 ? currentItems : undefined;
-    const changeOut = composerChangeValue;
-    onAddEntry({
-      type,
-      party: trimmedParty,
-      note: note.trim() || undefined,
-      amount: rounded,
-      mode: paymentMode,
-      ...(isIncome ? { channel: effectiveChannel } : {}),
-      handledBy: effectiveHandledBy,
-      ...(changeOut !== undefined
-        ? {
-            changeGiven: changeOut,
-            changeGivenMode,
-            changeReimburseMode:
-              effectiveHandledBy !== null ? changeReimburseMode : "pouch",
-          }
-        : {}),
-      ...(!isIncome && canComposerPersonalUpiExpense && personalUpiExpense
-        ? { personalUpi: true }
-        : {}),
-      ...(composerAccrualMonth ? { accrualMonth: composerAccrualMonth } : {}),
-      ...(entryItems ? { items: entryItems } : {}),
-    });
+    if (splitActive) {
+      const built = buildSplitExpenseEntries(
+        rounded,
+        splitLegs.map((leg) => ({
+          mode: leg.mode,
+          amount: parseNumericInput(leg.amountRaw),
+        })),
+        {
+          party: trimmedParty,
+          note: note.trim() || undefined,
+          handledBy: effectiveHandledBy,
+          ...(canComposerPersonalUpiExpense && personalUpiExpense
+            ? { personalUpi: true }
+            : {}),
+          ...(composerAccrualMonth
+            ? { accrualMonth: composerAccrualMonth }
+            : {}),
+        }
+      );
+      if (!built.ok) {
+        toast.error("Check split amounts", {
+          description:
+            built.errors[0]?.message ??
+            "Legs must add up to the total bill.",
+        });
+        return;
+      }
+      onAddSplitExpense?.(built.entries);
+    } else {
+      const changeOut = composerChangeValue;
+      onAddEntry({
+        type,
+        party: trimmedParty,
+        note: note.trim() || undefined,
+        amount: rounded,
+        mode: paymentMode,
+        ...(isIncome ? { channel: effectiveChannel } : {}),
+        handledBy: effectiveHandledBy,
+        ...(changeOut !== undefined
+          ? {
+              changeGiven: changeOut,
+              changeGivenMode,
+              changeReimburseMode:
+                effectiveHandledBy !== null ? changeReimburseMode : "pouch",
+            }
+          : {}),
+        ...(!isIncome && canComposerPersonalUpiExpense && personalUpiExpense
+          ? { personalUpi: true }
+          : {}),
+        ...(composerAccrualMonth ? { accrualMonth: composerAccrualMonth } : {}),
+        ...(entryItems ? { items: entryItems } : {}),
+      });
+    }
     setParty("");
     setNote("");
     setShowNote(false);
@@ -615,6 +782,8 @@ export function QuickAddComposer({
     setComposerItems([]);
     setAutoSumPaused(false);
     setDropdownOpen(false);
+    setSplitOpen(false);
+    setSplitLegs(createDefaultSplitLegs());
     partyInputRef.current?.focus();
   };
 
@@ -636,6 +805,157 @@ export function QuickAddComposer({
     : canShowLongPlaceholder
       ? "Expense label"
       : "Label";
+
+  const splitStatusTone =
+    !splitRemainder || splitRemainder.status === "invalid-total"
+      ? "text-muted-foreground"
+      : splitRemainder.status === "over"
+        ? "text-expense"
+        : splitRemainder.status === "remaining"
+          ? "text-udhari"
+          : "text-muted-foreground";
+  const splitStatusText =
+    !splitRemainder || splitRemainder.status === "invalid-total"
+      ? "Enter total bill"
+      : splitRemainder.status === "exact"
+        ? "Remaining: ₹0"
+        : splitRemainder.status === "over"
+          ? `Over by ${formatINR(splitRemainder.overAllocatedAmount)}`
+          : `Remaining: ${formatINR(splitRemainder.remainingAmount)}`;
+  const splitWarning =
+    splitValidation && !splitValidation.ok
+      ? splitValidation.errors[0]?.message ?? null
+      : null;
+  const showSplitWarning =
+    Boolean(splitWarning) &&
+    !(splitRemainder?.status === "invalid-total" && amountRaw.trim() === "");
+
+  const splitExpensePanel = splitActive ? (
+    <div
+      data-testid="split-expense-panel"
+      className="rounded-lg border border-border bg-card/85 p-2.5 shadow-[0_1px_2px_rgba(22,22,20,0.03)]"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
+          <span>Total bill</span>
+          <span className="flex h-8 w-32 items-center gap-1 rounded-md border border-input bg-card px-2 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
+              ₹
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="any"
+              value={amountRaw}
+              onChange={(e) => handleAmountInputChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commit();
+                }
+              }}
+              aria-label="Split total bill"
+              aria-invalid={
+                splitRemainder?.status === "over" || undefined
+              }
+              placeholder="0"
+              className="num-tabular h-full w-full min-w-0 bg-transparent text-right text-xs font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+            />
+          </span>
+        </label>
+        <span
+          aria-live="polite"
+          className={cn(
+            "num-tabular text-[11px] font-medium whitespace-nowrap",
+            splitStatusTone
+          )}
+        >
+          {splitStatusText}
+        </span>
+      </div>
+
+      <div className="mt-2 flex flex-col gap-1.5">
+        {splitLegs.map((leg, index) => (
+          <div
+            key={index}
+            className="flex items-center gap-2"
+            data-testid={`split-leg-${index + 1}`}
+          >
+            <span className="w-9 shrink-0 text-[10px] font-medium tracking-[0.04em] text-muted-foreground uppercase">
+              Leg {index + 1}
+            </span>
+            <PaymentModeToggle
+              mode={leg.mode}
+              onChange={(next) => handleSplitLegModeChange(index, next)}
+              ariaLabel={`Leg ${index + 1} payment mode`}
+              className="rounded-md p-0.5"
+              itemClassName="h-7 rounded-[6px] px-2 text-[11px]"
+            />
+            <label className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-md border border-input bg-card px-2 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/25">
+              <span aria-hidden="true" className="text-xs text-muted-foreground">
+                ₹
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="any"
+                value={leg.amountRaw}
+                onChange={(e) =>
+                  handleSplitLegAmountChange(index, e.target.value)
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commit();
+                  }
+                }}
+                aria-label={`Leg ${index + 1} amount`}
+                aria-invalid={splitInvalidLegIndexes.has(index) || undefined}
+                placeholder={index === splitLegs.length - 1 ? "Auto" : "0"}
+                className="num-tabular h-full w-full min-w-0 bg-transparent text-right text-xs font-medium text-foreground outline-none placeholder:font-normal placeholder:text-muted-foreground"
+              />
+            </label>
+            {index >= 2 && splitLegs.length > 2 && (
+              <button
+                type="button"
+                onClick={() => removeSplitLeg(index)}
+                aria-label={`Remove leg ${index + 1}`}
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" strokeWidth={1.6} />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        {splitLegs.length < MAX_SPLIT_EXPENSE_LEGS ? (
+          <button
+            type="button"
+            onClick={addSplitLeg}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-input bg-card px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap text-body-ink transition-colors hover:border-primary hover:bg-primary-soft hover:text-primary"
+          >
+            <Plus className="size-3" strokeWidth={1.6} />
+            <span>Add 3rd leg</span>
+          </button>
+        ) : (
+          <span className="text-[10px] text-muted-foreground">Max 3 legs</span>
+        )}
+        {showSplitWarning && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="text-[11px] leading-snug text-expense"
+          >
+            {splitWarning}
+          </p>
+        )}
+      </div>
+    </div>
+  ) : null;
 
   // The + Note / Udhari pills: parked at the right edge of the composer's meta
   // row (beside the mode / channel toggles), so they have exactly one home in
@@ -1039,9 +1359,21 @@ export function QuickAddComposer({
                       }
                     }}
                     placeholder={
-                      activeIsUdhari ? "Auto" : fixedMode ? "Amount" : "0"
+                      activeIsUdhari
+                        ? "Auto"
+                        : splitActive
+                          ? "Total"
+                          : fixedMode
+                            ? "Amount"
+                            : "0"
                     }
-                    aria-label={isIncome ? "Income amount" : "Expense amount"}
+                    aria-label={
+                      splitActive
+                        ? "Total bill amount"
+                        : isIncome
+                          ? "Income amount"
+                          : "Expense amount"
+                    }
                     style={{
                       width: `${displayedAmountRaw.length || (fixedMode ? 6 : 1)}ch`,
                     }}
@@ -1091,6 +1423,23 @@ export function QuickAddComposer({
                       itemClassName="h-10 min-w-0 flex-1 rounded-[9px] px-3 text-[13px] font-medium"
                     />
                   ))}
+                {splitAvailable && (
+                  <button
+                    type="button"
+                    aria-pressed={splitOpen}
+                    onClick={toggleSplit}
+                    title="Split this expense across Cash and UPI"
+                    className={cn(
+                      "inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border px-3 text-[13px] font-medium transition-colors",
+                      splitOpen
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-input bg-card text-body-ink hover:border-primary/40 hover:bg-surface-warm"
+                    )}
+                  >
+                    <Split className="size-4" strokeWidth={1.6} />
+                    <span>Split</span>
+                  </button>
+                )}
                 {isIncome && !activeIsUdhari && (
                   <ChannelToggle
                     channel={effectiveChannel}
@@ -1102,6 +1451,8 @@ export function QuickAddComposer({
                 )}
               </div>
             )}
+
+            {splitExpensePanel}
 
             {activeIsUdhari && customerBranches.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1491,8 +1842,22 @@ export function QuickAddComposer({
                   commit();
                 }
               }}
-              placeholder={activeIsUdhari ? "Auto" : fixedMode ? "Amount" : "0"}
-              aria-label={isIncome ? "Income amount" : "Expense amount"}
+              placeholder={
+                activeIsUdhari
+                  ? "Auto"
+                  : splitActive
+                    ? "Total"
+                    : fixedMode
+                      ? "Amount"
+                      : "0"
+              }
+              aria-label={
+                splitActive
+                  ? "Total bill amount"
+                  : isIncome
+                    ? "Income amount"
+                    : "Expense amount"
+              }
               style={{
                 width: `${displayedAmountRaw.length || (fixedMode ? 6 : 1)}ch`,
               }}
@@ -1547,10 +1912,29 @@ export function QuickAddComposer({
                   onChange={handleModeChange}
                 />
               ) : (
-                <PaymentModeToggle
-                  mode={paymentMode}
-                  onChange={setModeOverride}
-                />
+                <>
+                  <PaymentModeToggle
+                    mode={paymentMode}
+                    onChange={setModeOverride}
+                  />
+                  {splitAvailable && (
+                    <button
+                      type="button"
+                      aria-pressed={splitOpen}
+                      onClick={toggleSplit}
+                      title="Split this expense across Cash and UPI"
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-normal whitespace-nowrap transition-colors",
+                        splitOpen
+                          ? "border-primary bg-primary-soft font-medium text-primary"
+                          : "border-input bg-card text-body-ink hover:border-primary hover:bg-primary-soft hover:text-primary"
+                      )}
+                    >
+                      <Split className="size-3" strokeWidth={1.6} />
+                      <span>Split</span>
+                    </button>
+                  )}
+                </>
               ))}
             {!fixedMode && isIncome && !activeIsUdhari && (
               <span aria-hidden="true" className="h-4 w-px bg-border" />
@@ -1582,6 +1966,8 @@ export function QuickAddComposer({
           </div>
           {noteAndUdhariPills}
         </div>
+
+        {splitExpensePanel}
 
         {!isIncome && expenseForPriorMonth && (
           <p className="text-[11px] leading-snug text-udhari">

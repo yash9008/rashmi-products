@@ -21,6 +21,7 @@ import { UpiBadge, usePartyChannelControls } from "@/components/cashbook/control
 import type { LedgerRowEditor } from "@/components/cashbook/EntryRowParts";
 import type { EntryAddPayload, ModeFilter } from "@/components/cashbook/types";
 import type { UdhariOrderPayload } from "@/components/UdhariOrderSheet";
+import type { SplitExpenseEntryPayload } from "@/lib/split-expense";
 import { formatINR, getDefaultEntryLabel } from "@/lib/format";
 import { groupLedgerEntries, normalizeLedgerPartyAndMode } from "@/lib/ledger-groups";
 import { resolvePartyChannel, toPaise } from "@/lib/party-channels";
@@ -68,6 +69,7 @@ export interface SplitLedgerColumnProps {
   onAddUdhariOrders?: (payloads: UdhariOrderPayload[]) => void;
   onOpenShopRates?: (party?: string) => void;
   onAddEntry: (payload: EntryAddPayload) => void;
+  onAddSplitExpense?: (entries: SplitExpenseEntryPayload[]) => void;
   onOpenUdhariDrawer: (prefillCustomer?: string) => void;
   onOpenCustomerUdhari: (customer: string) => void;
   editor: LedgerRowEditor;
@@ -104,6 +106,7 @@ export function SplitLedgerColumn({
   onAddUdhariOrders,
   onOpenShopRates,
   onAddEntry,
+  onAddSplitExpense,
   onOpenUdhariDrawer,
   onOpenCustomerUdhari,
   editor,
@@ -547,6 +550,7 @@ export function SplitLedgerColumn({
           onAddUdhariOrders={isIncome ? onAddUdhariOrders : undefined}
           onOpenShopRates={onOpenShopRates}
           onAddEntry={onAddEntry}
+          onAddSplitExpense={onAddSplitExpense}
           onOpenUdhariDrawer={isIncome ? onOpenUdhariDrawer : undefined}
           pendingUdhariByCustomer={isIncome ? pendingUdhariByCustomer : undefined}
           onOpenCustomerUdhari={isIncome ? onOpenCustomerUdhari : undefined}
