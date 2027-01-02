@@ -3,8 +3,10 @@ import { ArrowDown, ArrowRight, ArrowUp } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import {
+  formatCompactRangeLabel,
   formatINR,
   formatMonthNameShort,
+  formatShortDate,
   getYearMonth,
   shiftYearMonth,
 } from "@/lib/format";
@@ -13,6 +15,7 @@ import {
   buildAccrualAdjustmentLines,
   buildCashBoxWalkParts,
   buildEarnedSplitParts,
+  buildReceivedProfitGapCues,
   formatStatementPeriodCue,
   hasUdhariActivity,
   scopedTotals,
@@ -24,7 +27,7 @@ interface StatementKpiStripProps {
   statement: MonthlyStatement;
   scope: ChannelScope;
   carriedClosingCash: number | null;
-  onOpenUdhari: () => void;
+  onOpenUdhari: (monthKey?: string) => void;
   earnedSplit: EarnedIncomeSplit;
 }
 
@@ -213,6 +216,48 @@ export function StatementKpiStrip({
   const walkParts = buildCashBoxWalkParts(statement);
   const showCarriedBox = isEmptyPeriod && carriedClosingCash !== null;
 
+  const gapCues = isAllScope ? buildReceivedProfitGapCues(statement) : [];
+
+  const prevMonthShort = formatMonthNameShort(
+    shiftYearMonth(getYearMonth(statement.startDate), -1)
+  );
+  const isCustomRange = statement.mode === "custom";
+  const hasAdvanceMovement =
+    statement.udhariOpeningAdvance > 0 || statement.udhariClosingAdvance > 0;
+  const hasUdhariWalkData =
+    statement.udhariOpeningPending > 0 ||
+    statement.udhariOpeningAdvance > 0 ||
+    statement.udhariBilledThisMonth > 0 ||
+    statement.udhariCollectedThisMonth > 0 ||
+    statement.totalOutstandingUdhari > 0 ||
+    statement.udhariClosingAdvance > 0;
+  const pendingTitle =
+    statement.status === "closed"
+      ? `Pending on ${formatShortDate(statement.endDate)}`
+      : "Pending Udhari";
+  const openingWalkLabel = isCustomRange
+    ? "Opening"
+    : `From ${prevMonthShort}`;
+  const netOpeningWalkLabel = isCustomRange
+    ? "Net opening"
+    : `Net from ${prevMonthShort}`;
+  const priorMonthLabel =
+    statement.udhariPriorUnpaidMonthKeys.length === 1
+      ? formatMonthNameShort(statement.udhariPriorUnpaidMonthKeys[0])
+      : "Prior months";
+  const agingPeriodLabel =
+    statement.mode === "monthly"
+      ? formatMonthNameShort(
+          statement.yearMonth ?? getYearMonth(statement.startDate)
+        )
+      : formatCompactRangeLabel(statement.startDate, statement.endDate);
+  const cohortLive =
+    statement.status === "closed" ? statement.udhariCohortLive : null;
+  const cohortMonthShort =
+    statement.yearMonth !== null
+      ? formatMonthNameShort(statement.yearMonth)
+      : "";
+
   return (
     <section
       aria-label="Statement highlights"
@@ -318,9 +363,29 @@ export function StatementKpiStrip({
                           रोख + UPI नफा
                         </span>
                       </span>
-                      <span className="text-xs leading-4 text-muted-foreground">
-                        Received after expenses
-                      </span>
+                      {gapCues.length > 0 ? (
+                        <span className="flex flex-col gap-0.5 text-xs leading-4">
+                          {gapCues.map((cue) => (
+                            <span
+                              key={cue.key}
+                              className={cn(
+                                "num-tabular",
+                                cue.tone === "udhari"
+                                  ? "text-udhari"
+                                  : cue.tone === "income"
+                                    ? "text-income"
+                                    : "text-muted-foreground"
+                              )}
+                            >
+                              {cue.text}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="text-xs leading-4 text-muted-foreground">
+                          Received after expenses
+                        </span>
+                      )}
                     </div>
                     <CurrencyAmount
                       value={statement.netProfit}
@@ -471,45 +536,125 @@ export function StatementKpiStrip({
             )}
           </div>
 
-          <div className="mt-auto border-t border-border/70 print:border-border">
-            {statement.totalOutstandingUdhari > 0 ? (
-              <button
-                type="button"
-                onClick={onOpenUdhari}
-                className="group flex min-h-[52px] w-full items-center justify-between gap-3 px-5 py-3 text-left transition-colors hover:bg-surface-warm focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring sm:px-6 print:px-5 print:py-2"
-              >
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="flex flex-wrap items-baseline gap-x-1.5 text-[14px] font-medium text-foreground">
-                    <span>Pending Udhari</span>
-                    <span className="marathi-cue text-[13px] font-normal text-muted-foreground">
-                      बाकी उधारी
-                    </span>
-                  </span>
-                  <span className="no-print inline-flex items-center gap-1 text-xs font-medium text-primary">
-                    <span>View customers</span>
-                    <ArrowRight
-                      className="size-3.5 shrink-0"
-                      strokeWidth={1.6}
-                      aria-hidden="true"
-                    />
-                  </span>
-                </span>
-                <span className="num-tabular shrink-0 text-lg font-semibold text-udhari">
-                  {formatINR(statement.totalOutstandingUdhari)}
-                </span>
-              </button>
-            ) : (
-              <div className="flex min-h-[52px] w-full items-center justify-between gap-3 px-5 py-3 sm:px-6 print:px-5 print:py-2">
-                <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[14px] font-medium text-foreground">
-                  <span>Pending Udhari</span>
+          <div className="mt-auto border-t border-border/70 px-5 py-3 sm:px-6 print:border-border print:px-5 print:py-2">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-1.5 text-[14px] font-medium text-foreground">
+                  <span>{pendingTitle}</span>
                   <span className="marathi-cue text-[13px] font-normal text-muted-foreground">
                     बाकी उधारी
                   </span>
-                </span>
-                <span className="num-tabular shrink-0 text-[13px] font-medium text-income">
-                  All settled · ₹0
-                </span>
+                </div>
+                {hasUdhariWalkData && (
+                  <p className="num-tabular mt-2.5 text-[11px] leading-4 text-muted-foreground">
+                    {hasAdvanceMovement
+                      ? `${netOpeningWalkLabel} ${formatINR(statement.udhariOpeningNet)} + Billed ${formatINR(statement.udhariBilledThisMonth)} − Recd ${formatINR(statement.udhariCollectedThisMonth)} = ${formatINR(statement.udhariClosingNet)}`
+                      : `${openingWalkLabel} ${formatINR(statement.udhariOpeningPending)} + Billed ${formatINR(statement.udhariBilledThisMonth)} − Recd ${formatINR(statement.udhariCollectedThisMonth)}`}
+                  </p>
+                )}
+                {hasAdvanceMovement && (
+                  <p className="num-tabular mt-1 text-[11px] leading-4 font-medium text-income">
+                    Pending {formatINR(statement.totalOutstandingUdhari)} −
+                    Advances held {formatINR(statement.udhariClosingAdvance)} =
+                    Net {formatINR(statement.udhariClosingNet)}
+                  </p>
+                )}
+                {statement.status !== "closed" &&
+                  statement.totalOutstandingUdhari > 0 &&
+                  statement.udhariStillUnpaidPriorMonths > 0 && (
+                    <p className="num-tabular mt-1 text-[11px] leading-4 text-udhari">
+                      Still unpaid: {priorMonthLabel}{" "}
+                      {formatINR(statement.udhariStillUnpaidPriorMonths)} ·{" "}
+                      {agingPeriodLabel}{" "}
+                      {formatINR(statement.udhariStillUnpaidInPeriod)}
+                    </p>
+                  )}
               </div>
+              <div className="shrink-0 text-right">
+                {statement.totalOutstandingUdhari > 0 ? (
+                  <span className="num-tabular text-lg font-semibold text-udhari">
+                    {formatINR(statement.totalOutstandingUdhari)}
+                  </span>
+                ) : (
+                  <span className="num-tabular text-[13px] font-medium text-income">
+                    All settled · ₹0
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {cohortLive && statement.yearMonth !== null && (
+              <button
+                type="button"
+                onClick={() => onOpenUdhari(statement.yearMonth ?? undefined)}
+                className={cn(
+                  "mt-2.5 flex w-full flex-col gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  cohortLive.stillUnpaidToday > 0
+                    ? "border-udhari/30 bg-udhari-soft/70 hover:bg-udhari-soft"
+                    : "border-income/30 bg-income-soft/70 hover:bg-income-soft"
+                )}
+              >
+                <span className="flex items-baseline justify-between gap-2">
+                  <span
+                    className={cn(
+                      "text-[12.5px] font-semibold",
+                      cohortLive.stillUnpaidToday > 0
+                        ? "text-udhari"
+                        : "text-income"
+                    )}
+                  >
+                    {cohortLive.stillUnpaidToday > 0
+                      ? `${cohortMonthShort} still unpaid today`
+                      : `All ${cohortMonthShort} Udhari cleared ✓ · ₹0`}
+                  </span>
+                  {cohortLive.stillUnpaidToday > 0 && (
+                    <span className="num-tabular shrink-0 text-[13px] font-semibold text-udhari">
+                      {formatINR(cohortLive.stillUnpaidToday)}
+                    </span>
+                  )}
+                </span>
+                <span className="num-tabular text-[11px] leading-4 text-muted-foreground">
+                  {cohortLive.clearedAfterPeriod > 0
+                    ? `${formatINR(cohortLive.clearedAfterPeriod)} collected since · `
+                    : ""}
+                  {cohortLive.pendingCustomersToday} pending ·{" "}
+                  {cohortLive.clearedCustomersToday} cleared
+                </span>
+                <span
+                  className={cn(
+                    "no-print inline-flex items-center gap-1 text-[11px] font-medium",
+                    cohortLive.stillUnpaidToday > 0
+                      ? "text-udhari"
+                      : "text-income"
+                  )}
+                >
+                  <span>
+                    {cohortLive.stillUnpaidToday > 0
+                      ? `See who's left from ${cohortMonthShort}`
+                      : `View ${cohortMonthShort} customers`}
+                  </span>
+                  <ArrowRight
+                    className="size-3 shrink-0"
+                    strokeWidth={1.6}
+                    aria-hidden="true"
+                  />
+                </span>
+              </button>
+            )}
+
+            {statement.status !== "closed" && (
+              <button
+                type="button"
+                onClick={() => onOpenUdhari()}
+                className="no-print mt-2 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline hover:underline-offset-2"
+              >
+                <span>View customers</span>
+                <ArrowRight
+                  className="size-3.5 shrink-0"
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+              </button>
             )}
           </div>
         </div>

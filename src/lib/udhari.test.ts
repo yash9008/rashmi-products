@@ -6,10 +6,12 @@ import {
   canEditOrderToAmount,
   canonicalizeBranchCustomerName,
   computeUdhariCustomerSummaries,
+  computeUdhariMonthCohorts,
   composeOrderNoteWithBranch,
   computeUdhariOrderAmount,
   createManualDateCutoff,
   extractOrderBranch,
+  filterUdhariCustomersForView,
   formatCompactOrderItemLabel,
   formatOrderQtyLabel,
   getCustomerLastDayOrders,
@@ -1884,4 +1886,200 @@ test("getRecurringUdhariQuickPicks: case-insensitive Cash exclusion, Yojak varia
   const capped = getRecurringUdhariQuickPicks({ udhariOrders: many });
   assert.equal(capped.length, 5);
   assert.equal(capped[0], "Shop 6");
+});
+
+/* ------------------- Month cohorts & view filtering ---------------------- */
+
+test("Cohort 1: multi-month hybrid allocation keeps billed − cleared === unpaid and hides cleared months unless selected", () => {
+  const orders = [
+    makeOrder("a-dec", "2026-12-05", 1000, "A"),
+    makeOrder("a-jan", "2027-01-06", 2000, "A"),
+    makeOrder("a-feb", "2027-02-07", 3000, "A"),
+    makeOrder("b-dec", "2026-12-08", 500, "B"),
+  ];
+  const payments: UdhariPayment[] = [
+    // FIFO lump sum: clears A's Dec order (₹1,000) and ₹200 of Jan.
+    makePayment("pay-a-jan", "2027-01-10", 1200, "A"),
+    makePayment("pay-b-dec", "2026-12-20", 500, "B"),
+    // Order-linked payment on A's Feb order.
+    {
+      ...makePayment("pay-a-feb", "2027-02-15", 1500, "A"),
+      orderId: "a-feb",
+    },
+  ];
+
+  const summaries = computeUdhariCustomerSummaries(orders, payments);
+  const cohorts = computeUdhariMonthCohorts(summaries, "2027-02");
+
+  // Per-customer / per-month invariant.
+  const round = (value: number) => Math.round(value * 100) / 100;
+  for (const summary of summaries) {
+    const customerCohort = cohorts.byCustomer[summary.key];
+    assert.ok(customerCohort, `cohort for ${summary.customer}`);
+    for (const entry of customerCohort.months) {
+      assert.equal(
+        round(entry.billed - entry.cleared),
+        entry.unpaid,
+        `${summary.customer} ${entry.yearMonth}`
+      );
+    }
+  }
+
+  const byMonth = Object.fromEntries(
+    cohorts.months.map((month) => [month.yearMonth, month])
+  );
+  assert.deepEqual(Object.keys(byMonth), ["2026-12", "2027-01", "2027-02"]);
+
+  const dec = byMonth["2026-12"];
+  assert.equal(dec.billed, 1500);
+  assert.equal(dec.cleared, 1500);
+  assert.equal(dec.unpaid, 0);
+  assert.equal(dec.clearedPercent, 100);
+  assert.equal(dec.pendingCustomerCount, 0);
+  assert.equal(dec.clearedCustomerCount, 2);
+  assert.equal(dec.orderCount, 2);
+  assert.equal(dec.isPrior, true);
+  assert.equal(dec.isCurrent, false);
+  assert.equal(dec.label, "Dec 2026");
+  assert.equal(dec.shortMonth, "Dec");
+
+  const jan = byMonth["2027-01"];
+  assert.equal(jan.billed, 2000);
+  assert.equal(jan.cleared, 200);
+  assert.equal(jan.unpaid, 1800);
+  assert.equal(jan.clearedPercent, 10);
+  assert.equal(jan.pendingCustomerCount, 1);
+  assert.equal(jan.clearedCustomerCount, 0);
+
+  const feb = byMonth["2027-02"];
+  assert.equal(feb.billed, 3000);
+  assert.equal(feb.cleared, 1500);
+  assert.equal(feb.unpaid, 1500);
+  assert.equal(feb.clearedPercent, 50);
+  assert.equal(feb.isCurrent, true);
+  assert.equal(feb.orderCount, 1);
+
+  for (const month of cohorts.months) {
+    assert.equal(round(month.billed - month.cleared), month.unpaid);
+  }
+
+  // Live aging totals ignore the fully cleared Dec month.
+  assert.deepEqual(cohorts.priorMonthLabels, ["2027-01"]);
+  assert.equal(cohorts.priorMonthsUnpaid, 1800);
+  assert.equal(cohorts.priorMonthsCustomerCount, 1);
+  assert.equal(cohorts.currentMonthUnpaid, 1500);
+  assert.equal(cohorts.currentMonthBilled, 3000);
+  assert.equal(cohorts.currentMonthCustomerCount, 1);
+
+  const cohortA = cohorts.byCustomer[normalizeCustomerKey("A")];
+  assert.equal(cohortA.priorUnpaid, 1800);
+  assert.equal(cohortA.currentMonthUnpaid, 1500);
+
+  // Fully cleared Dec is auto-hidden unless explicitly selected via deep-link.
+  assert.deepEqual(
+    cohorts.visiblePillMonths.map((m) => m.yearMonth),
+    ["2027-01", "2027-02"]
+  );
+  const deepLinked = computeUdhariMonthCohorts(summaries, "2027-02", "2026-12");
+  assert.deepEqual(
+    deepLinked.visiblePillMonths.map((m) => m.yearMonth),
+    ["2026-12", "2027-01", "2027-02"]
+  );
+});
+
+test("Cohort 2: filters, cross-tab search and counts stay consistent", () => {
+  const settledOrder = {
+    ...makeOrder("s1", "2027-01-07", 500, "Settled Shop"),
+    productName: "Peshawari Kulfi",
+  };
+  const orders = [
+    makeOrder("p1", "2027-01-05", 1000, "Pending One"),
+    makeOrder("p2", "2027-01-06", 2000, "Pending Two"),
+    settledOrder,
+  ];
+  const payments: UdhariPayment[] = [
+    makePayment("settle-1", "2027-01-08", 500, "Settled Shop"),
+    makePayment("adv-1", "2027-01-09", 500, "Advance Shop"),
+  ];
+  const summaries = computeUdhariCustomerSummaries(orders, payments);
+  const cohorts = computeUdhariMonthCohorts(summaries, "2027-01");
+
+  // All Unpaid scope: 2 pending, 1 settled ₹0, 1 advance −₹500.
+  const pendingAll = filterUdhariCustomersForView(summaries, cohorts, {
+    monthKey: null,
+    tab: "pending",
+    search: "",
+  });
+  assert.equal(pendingAll.pendingCount, 2);
+  assert.equal(pendingAll.clearedCount, 2);
+  assert.equal(pendingAll.isCrossTabSearch, false);
+  assert.deepEqual(
+    pendingAll.items.map((s) => s.customer),
+    ["Pending Two", "Pending One"]
+  );
+
+  const clearedAll = filterUdhariCustomersForView(summaries, cohorts, {
+    monthKey: null,
+    tab: "cleared",
+    search: "",
+  });
+  assert.equal(clearedAll.items.length, 2);
+  assert.equal(clearedAll.pendingCount, 2);
+  assert.equal(clearedAll.clearedCount, 2);
+  assert.deepEqual(
+    clearedAll.items.map((s) => s.customer).sort(),
+    ["Advance Shop", "Settled Shop"]
+  );
+
+  // Typing a cleared customer while on Pending finds them across tabs.
+  const crossName = filterUdhariCustomersForView(summaries, cohorts, {
+    monthKey: null,
+    tab: "pending",
+    search: "settled",
+  });
+  assert.equal(crossName.isCrossTabSearch, true);
+  assert.deepEqual(
+    crossName.items.map((s) => s.customer),
+    ["Settled Shop"]
+  );
+  assert.equal(crossName.pendingCount, 2);
+  assert.equal(crossName.clearedCount, 2);
+
+  // Product-name search works cross-tab within the active month scope too.
+  const crossProduct = filterUdhariCustomersForView(summaries, cohorts, {
+    monthKey: "2027-01",
+    tab: "pending",
+    search: "peshawari",
+  });
+  assert.equal(crossProduct.isCrossTabSearch, true);
+  assert.deepEqual(
+    crossProduct.items.map((s) => s.customer),
+    ["Settled Shop"]
+  );
+
+  // Month scope only includes customers billed in that month (Advance Shop is
+  // not billed in Jan), and sorts pending by month unpaid desc.
+  const janPending = filterUdhariCustomersForView(summaries, cohorts, {
+    monthKey: "2027-01",
+    tab: "pending",
+    search: "",
+  });
+  assert.equal(janPending.pendingCount, 2);
+  assert.equal(janPending.clearedCount, 1);
+  assert.deepEqual(
+    janPending.items.map((s) => s.customer),
+    ["Pending Two", "Pending One"]
+  );
+
+  const janCleared = filterUdhariCustomersForView(summaries, cohorts, {
+    monthKey: "2027-01",
+    tab: "cleared",
+    search: "",
+  });
+  assert.equal(janCleared.pendingCount, 2);
+  assert.equal(janCleared.clearedCount, 1);
+  assert.deepEqual(
+    janCleared.items.map((s) => s.customer),
+    ["Settled Shop"]
+  );
 });

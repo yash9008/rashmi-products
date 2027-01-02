@@ -1,4 +1,4 @@
-import { formatINR, parseISODate } from "@/lib/format";
+import { formatINR, formatMonthNameShort, parseISODate } from "@/lib/format";
 import {
   type ProductItem,
   type ProductUnit,
@@ -1000,6 +1000,343 @@ export function computeUdhariTotals(summaries: UdhariCustomerSummary[]) {
     paidCustomerCount,
     advanceCustomerCount,
     settledCustomerCount,
+  };
+}
+
+function toPaise(value: number): number {
+  return Math.round((Number.isFinite(value) ? value : 0) * 100);
+}
+
+export interface UdhariCustomerMonthEntry {
+  yearMonth: string;
+  billed: number;
+  cleared: number;
+  unpaid: number;
+  orderCount: number;
+}
+
+export interface UdhariCustomerCohort {
+  customerKey: string;
+  months: UdhariCustomerMonthEntry[];
+  byMonth: Record<string, UdhariCustomerMonthEntry>;
+  priorUnpaid: number;
+  currentMonthUnpaid: number;
+}
+
+export interface UdhariMonthCohort {
+  yearMonth: string;
+  label: string;
+  shortMonth: string;
+  billed: number;
+  cleared: number;
+  unpaid: number;
+  clearedPercent: number;
+  pendingCustomerCount: number;
+  clearedCustomerCount: number;
+  orderCount: number;
+  isPrior: boolean;
+  isCurrent: boolean;
+}
+
+export interface UdhariMonthCohortSummary {
+  months: UdhariMonthCohort[];
+  byCustomer: Record<string, UdhariCustomerCohort>;
+  priorMonthsUnpaid: number;
+  priorMonthsCustomerCount: number;
+  /** Distinct `YYYY-MM` prior months that still have unpaid orders, oldest-first. */
+  priorMonthLabels: string[];
+  currentMonthUnpaid: number;
+  currentMonthBilled: number;
+  currentMonthCustomerCount: number;
+  visiblePillMonths: UdhariMonthCohort[];
+}
+
+/**
+ * Month-by-month Udhari cohorts derived from the existing per-customer
+ * summaries (each order item already carries hybrid order-linked + FIFO
+ * `paidToward` and `remaining`). Per customer, per month and globally,
+ * `billed − cleared === unpaid` holds exactly in paise.
+ */
+export function computeUdhariMonthCohorts(
+  summaries: UdhariCustomerSummary[],
+  currentYearMonth: string,
+  selectedMonthKey?: string | null
+): UdhariMonthCohortSummary {
+  type PaiseBucket = {
+    billedPaise: number;
+    clearedPaise: number;
+    orderCount: number;
+  };
+  type MonthAgg = {
+    yearMonth: string;
+    billedPaise: number;
+    clearedPaise: number;
+    unpaidPaise: number;
+    pendingCustomers: number;
+    clearedCustomers: number;
+    orderCount: number;
+  };
+
+  const byCustomer: Record<string, UdhariCustomerCohort> = {};
+  const monthAggs = new Map<string, MonthAgg>();
+
+  for (const summary of summaries) {
+    const customerMonths = new Map<string, PaiseBucket>();
+    for (const item of summary.timeline) {
+      if (item.kind !== "order") continue;
+      const yearMonth = item.order.date.slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(yearMonth)) continue;
+      let bucket = customerMonths.get(yearMonth);
+      if (!bucket) {
+        bucket = { billedPaise: 0, clearedPaise: 0, orderCount: 0 };
+        customerMonths.set(yearMonth, bucket);
+      }
+      bucket.billedPaise += toPaise(item.order.amount);
+      bucket.clearedPaise += toPaise(item.paidToward);
+      bucket.orderCount += 1;
+    }
+
+    const months: UdhariCustomerMonthEntry[] = [];
+    const byMonth: Record<string, UdhariCustomerMonthEntry> = {};
+    let priorUnpaidPaise = 0;
+    let currentUnpaidPaise = 0;
+
+    for (const [yearMonth, bucket] of Array.from(customerMonths.entries()).sort(
+      ([a], [b]) => a.localeCompare(b)
+    )) {
+      // Per-order allocation guarantees paidToward + remaining === amount, so
+      // deriving unpaid from the paise difference keeps the invariant exact.
+      const unpaidPaise = bucket.billedPaise - bucket.clearedPaise;
+      const entry: UdhariCustomerMonthEntry = {
+        yearMonth,
+        billed: bucket.billedPaise / 100,
+        cleared: bucket.clearedPaise / 100,
+        unpaid: unpaidPaise / 100,
+        orderCount: bucket.orderCount,
+      };
+      months.push(entry);
+      byMonth[yearMonth] = entry;
+
+      if (yearMonth < currentYearMonth) {
+        priorUnpaidPaise += unpaidPaise;
+      } else if (yearMonth === currentYearMonth) {
+        currentUnpaidPaise += unpaidPaise;
+      }
+
+      let agg = monthAggs.get(yearMonth);
+      if (!agg) {
+        agg = {
+          yearMonth,
+          billedPaise: 0,
+          clearedPaise: 0,
+          unpaidPaise: 0,
+          pendingCustomers: 0,
+          clearedCustomers: 0,
+          orderCount: 0,
+        };
+        monthAggs.set(yearMonth, agg);
+      }
+      agg.billedPaise += bucket.billedPaise;
+      agg.clearedPaise += bucket.clearedPaise;
+      agg.unpaidPaise += unpaidPaise;
+      agg.orderCount += bucket.orderCount;
+      if (unpaidPaise > 0) {
+        agg.pendingCustomers += 1;
+      } else if (bucket.billedPaise > 0) {
+        agg.clearedCustomers += 1;
+      }
+    }
+
+    byCustomer[summary.key] = {
+      customerKey: summary.key,
+      months,
+      byMonth,
+      priorUnpaid: priorUnpaidPaise / 100,
+      currentMonthUnpaid: currentUnpaidPaise / 100,
+    };
+  }
+
+  const months: UdhariMonthCohort[] = Array.from(monthAggs.values())
+    .sort((a, b) => a.yearMonth.localeCompare(b.yearMonth))
+    .map((agg) => {
+      const billed = agg.billedPaise / 100;
+      const cleared = agg.clearedPaise / 100;
+      const unpaid = agg.unpaidPaise / 100;
+      const clearedPercent =
+        billed > 0
+          ? Math.min(100, Math.max(0, Math.round((cleared / billed) * 100)))
+          : 0;
+      return {
+        yearMonth: agg.yearMonth,
+        label: formatUdhariMonthLabel(agg.yearMonth),
+        shortMonth: formatMonthNameShort(agg.yearMonth),
+        billed,
+        cleared,
+        unpaid,
+        clearedPercent,
+        pendingCustomerCount: agg.pendingCustomers,
+        clearedCustomerCount: agg.clearedCustomers,
+        orderCount: agg.orderCount,
+        isPrior: agg.yearMonth < currentYearMonth,
+        isCurrent: agg.yearMonth === currentYearMonth,
+      };
+    });
+
+  let priorMonthsUnpaid = 0;
+  const priorMonthLabels: string[] = [];
+  let currentMonthUnpaid = 0;
+  let currentMonthBilled = 0;
+  for (const month of months) {
+    if (month.isPrior) {
+      priorMonthsUnpaid = roundMoney(priorMonthsUnpaid + month.unpaid);
+      if (month.unpaid > 0) priorMonthLabels.push(month.yearMonth);
+    } else if (month.isCurrent) {
+      currentMonthUnpaid = month.unpaid;
+      currentMonthBilled = month.billed;
+    }
+  }
+
+  const priorMonthsCustomerCount = Object.values(byCustomer).filter(
+    (cohort) => cohort.priorUnpaid > 0
+  ).length;
+  // Live aging head-count for the current month: customers still owing any
+  // part of what was billed this month.
+  const currentMonthCustomerCount = Object.values(byCustomer).filter(
+    (cohort) => cohort.currentMonthUnpaid > 0
+  ).length;
+
+  const visibleKeys = new Set<string>();
+  for (const month of months) {
+    if (month.unpaid > 0) visibleKeys.add(month.yearMonth);
+  }
+  if (months.some((month) => month.yearMonth === currentYearMonth)) {
+    visibleKeys.add(currentYearMonth);
+  }
+  if (
+    selectedMonthKey &&
+    months.some((month) => month.yearMonth === selectedMonthKey)
+  ) {
+    visibleKeys.add(selectedMonthKey);
+  }
+  const visiblePillMonths = months.filter((month) =>
+    visibleKeys.has(month.yearMonth)
+  );
+
+  return {
+    months,
+    byCustomer,
+    priorMonthsUnpaid,
+    priorMonthsCustomerCount,
+    priorMonthLabels,
+    currentMonthUnpaid,
+    currentMonthBilled,
+    currentMonthCustomerCount,
+    visiblePillMonths,
+  };
+}
+
+export type UdhariCustomerViewTab = "pending" | "cleared";
+
+export interface UdhariCustomerViewOptions {
+  monthKey: string | null;
+  tab: UdhariCustomerViewTab;
+  search: string;
+}
+
+export interface UdhariCustomerViewResult {
+  items: UdhariCustomerSummary[];
+  pendingCount: number;
+  clearedCount: number;
+  isCrossTabSearch: boolean;
+}
+
+/**
+ * Filter + sort customers for the active month scope and `Pending | Cleared`
+ * tab. A non-empty search scans BOTH tabs within the active scope (by
+ * customer name or ordered product name), returning matches from the active
+ * tab first and setting `isCrossTabSearch` when the opposite tab also matched.
+ */
+export function filterUdhariCustomersForView(
+  summaries: UdhariCustomerSummary[],
+  cohorts: UdhariMonthCohortSummary,
+  { monthKey, tab, search }: UdhariCustomerViewOptions
+): UdhariCustomerViewResult {
+  type ScopedCustomer = {
+    summary: UdhariCustomerSummary;
+    monthUnpaid: number;
+    pending: boolean;
+  };
+
+  const scoped: ScopedCustomer[] = [];
+  if (monthKey) {
+    for (const summary of summaries) {
+      const entry = cohorts.byCustomer[summary.key]?.byMonth[monthKey];
+      if (!entry || entry.billed <= 0) continue;
+      scoped.push({
+        summary,
+        monthUnpaid: entry.unpaid,
+        pending: entry.unpaid > 0,
+      });
+    }
+  } else {
+    for (const summary of summaries) {
+      scoped.push({
+        summary,
+        monthUnpaid: summary.balance,
+        pending: summary.balance > 0,
+      });
+    }
+  }
+
+  const pendingCount = scoped.filter((entry) => entry.pending).length;
+  const clearedCount = scoped.length - pendingCount;
+
+  const sortByRecent = (a: ScopedCustomer, b: ScopedCustomer) =>
+    b.summary.lastActivityDate.localeCompare(a.summary.lastActivityDate) ||
+    a.summary.customer.localeCompare(b.summary.customer);
+
+  const sortPending = (a: ScopedCustomer, b: ScopedCustomer) =>
+    toPaise(b.monthUnpaid) - toPaise(a.monthUnpaid) || sortByRecent(a, b);
+
+  const sortCleared = (a: ScopedCustomer, b: ScopedCustomer) =>
+    sortByRecent(a, b);
+
+  const inTab = (entry: ScopedCustomer, targetTab: UdhariCustomerViewTab) =>
+    targetTab === "pending" ? entry.pending : !entry.pending;
+
+  const query = search.trim().toLowerCase();
+  if (!query) {
+    const items = scoped
+      .filter((entry) => inTab(entry, tab))
+      .sort(tab === "pending" ? sortPending : sortCleared)
+      .map((entry) => entry.summary);
+    return { items, pendingCount, clearedCount, isCrossTabSearch: false };
+  }
+
+  const matchesQuery = (entry: ScopedCustomer) => {
+    if (entry.summary.customer.toLowerCase().includes(query)) return true;
+    return entry.summary.timeline.some((item) => {
+      if (item.kind !== "order") return false;
+      if (monthKey && item.order.date.slice(0, 7) !== monthKey) return false;
+      return item.order.productName.toLowerCase().includes(query);
+    });
+  };
+
+  const matched = scoped.filter(matchesQuery);
+  const activeMatches = matched
+    .filter((entry) => inTab(entry, tab))
+    .sort(tab === "pending" ? sortPending : sortCleared);
+  const otherTab: UdhariCustomerViewTab =
+    tab === "pending" ? "cleared" : "pending";
+  const otherMatches = matched
+    .filter((entry) => inTab(entry, otherTab))
+    .sort(otherTab === "pending" ? sortPending : sortCleared);
+
+  return {
+    items: [...activeMatches, ...otherMatches].map((entry) => entry.summary),
+    pendingCount,
+    clearedCount,
+    isCrossTabSearch: otherMatches.length > 0,
   };
 }
 

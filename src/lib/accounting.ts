@@ -7,6 +7,7 @@ import {
   type LedgerStore,
   type MonthlyStatement,
   type StatementMoMComparison,
+  type UdhariCohortLive,
 } from "@/types/ledger";
 import {
   formatCompactRangeLabel,
@@ -19,6 +20,7 @@ import {
   getMonthDateBounds,
   getTodayISO,
   getYearMonth,
+  shiftDate,
   shiftYearMonth,
 } from "@/lib/format";
 import {
@@ -42,6 +44,10 @@ export function createBlankDayRecord(date: string): DayRecord {
 
 function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function toPaise(value: number): number {
+  return Math.round((Number.isFinite(value) ? value : 0) * 100);
 }
 
 function dayHasData(day: DayRecord | undefined): boolean {
@@ -344,15 +350,6 @@ function synthesizeEmptyDaySummary(
   };
 }
 
-function getTotalOutstandingUdhari(store: LedgerStore, asOfDate?: string): number {
-  const customerSummaries = computeUdhariCustomerSummaries(
-    store.udhariOrders ?? [],
-    store.udhariPayments ?? [],
-    asOfDate
-  );
-  return computeUdhariTotals(customerSummaries).totalPending;
-}
-
 interface BuildStatementRangeArgs {
   mode: "monthly" | "custom";
   yearMonth: string | null;
@@ -362,7 +359,6 @@ interface BuildStatementRangeArgs {
   asOfDate: string;
   store: LedgerStore;
   allSummaries: Record<string, DaySummary>;
-  totalOutstandingUdhari: number;
   prevPartyMap?: Map<string, number>;
   prevExpenseMap?: Map<string, number>;
 }
@@ -376,13 +372,59 @@ function buildStatementRange({
   asOfDate,
   store,
   allSummaries,
-  totalOutstandingUdhari,
   prevPartyMap,
   prevExpenseMap,
 }: BuildStatementRangeArgs): MonthlyStatement {
   const normalizedStart = startDate <= endDate ? startDate : endDate;
   const normalizedEnd = startDate <= endDate ? endDate : startDate;
   const datesInRange = getDateRange(normalizedStart, normalizedEnd);
+
+  // Udhari opening (day before start) and closing (exact period end) snapshots.
+  // Opening / closing net roll forward by payments made inside the period, so
+  // advance ↔ pending crossings still satisfy the exact net identity.
+  const udhariOrders = store.udhariOrders ?? [];
+  const udhariPayments = store.udhariPayments ?? [];
+  const prevDayISO = shiftDate(normalizedStart, -1);
+  const openingTotals = computeUdhariTotals(
+    computeUdhariCustomerSummaries(udhariOrders, udhariPayments, prevDayISO)
+  );
+  const udhariOpeningPending = openingTotals.totalPending;
+  const udhariOpeningAdvance = openingTotals.totalAdvance;
+  const udhariOpeningNet = roundMoney(
+    udhariOpeningPending - udhariOpeningAdvance
+  );
+
+  const closingSummaries = computeUdhariCustomerSummaries(
+    udhariOrders,
+    udhariPayments,
+    normalizedEnd
+  );
+  const closingTotals = computeUdhariTotals(closingSummaries);
+  const totalOutstandingUdhari = closingTotals.totalPending;
+  const udhariClosingAdvance = closingTotals.totalAdvance;
+  const udhariClosingNet = roundMoney(
+    totalOutstandingUdhari - udhariClosingAdvance
+  );
+
+  let stillUnpaidPriorPaise = 0;
+  let stillUnpaidInPeriodPaise = 0;
+  const priorUnpaidMonthKeys = new Set<string>();
+  for (const customer of closingSummaries) {
+    for (const item of customer.timeline) {
+      if (item.kind !== "order") continue;
+      const remainingPaise = toPaise(item.remaining);
+      if (remainingPaise <= 0) continue;
+      if (item.order.date < normalizedStart) {
+        stillUnpaidPriorPaise += remainingPaise;
+        priorUnpaidMonthKeys.add(item.order.date.slice(0, 7));
+      } else if (item.order.date <= normalizedEnd) {
+        stillUnpaidInPeriodPaise += remainingPaise;
+      }
+    }
+  }
+  const udhariStillUnpaidPriorMonths = stillUnpaidPriorPaise / 100;
+  const udhariStillUnpaidInPeriod = stillUnpaidInPeriodPaise / 100;
+  const udhariPriorUnpaidMonthKeys = Array.from(priorUnpaidMonthKeys).sort();
 
   const recordedDatesSorted = Object.keys(allSummaries).sort();
   let runningClosingCash: number | null = null;
@@ -636,7 +678,7 @@ function buildStatementRange({
 
   let udhariBilledThisMonth = 0;
   let udhariOrderCount = 0;
-  for (const order of store.udhariOrders ?? []) {
+  for (const order of udhariOrders) {
     if (order.date >= normalizedStart && order.date <= normalizedEnd) {
       udhariBilledThisMonth = roundMoney(udhariBilledThisMonth + order.amount);
       udhariOrderCount += 1;
@@ -645,11 +687,59 @@ function buildStatementRange({
 
   let udhariCollectedThisMonth = 0;
   let udhariPaymentCount = 0;
-  for (const payment of store.udhariPayments ?? []) {
+  for (const payment of udhariPayments) {
     if (payment.date >= normalizedStart && payment.date <= normalizedEnd) {
       udhariCollectedThisMonth = roundMoney(udhariCollectedThisMonth + payment.amount);
       udhariPaymentCount += 1;
     }
+  }
+
+  // Closed-month subsequent realization: how much of this month's still-unpaid
+  // cohort has been collected since period end, computed from live balances.
+  let udhariCohortLive: UdhariCohortLive | null = null;
+  if (
+    mode === "monthly" &&
+    status === "closed" &&
+    yearMonth !== null &&
+    udhariBilledThisMonth > 0
+  ) {
+    const liveSummaries = computeUdhariCustomerSummaries(
+      udhariOrders,
+      udhariPayments
+    );
+    let liveBilledPaise = 0;
+    let liveUnpaidPaise = 0;
+    let pendingCustomersToday = 0;
+    let clearedCustomersToday = 0;
+    for (const customer of liveSummaries) {
+      let customerBilledPaise = 0;
+      let customerUnpaidPaise = 0;
+      for (const item of customer.timeline) {
+        if (item.kind !== "order") continue;
+        if (item.order.date.slice(0, 7) !== yearMonth) continue;
+        customerBilledPaise += toPaise(item.order.amount);
+        customerUnpaidPaise += toPaise(item.remaining);
+      }
+      if (customerBilledPaise > 0) {
+        liveBilledPaise += customerBilledPaise;
+        liveUnpaidPaise += customerUnpaidPaise;
+        if (customerUnpaidPaise > 0) {
+          pendingCustomersToday += 1;
+        } else {
+          clearedCustomersToday += 1;
+        }
+      }
+    }
+    const stillUnpaidToday = liveUnpaidPaise / 100;
+    udhariCohortLive = {
+      billed: liveBilledPaise / 100,
+      stillUnpaidToday,
+      clearedAfterPeriod: roundMoney(
+        Math.max(0, udhariStillUnpaidInPeriod - stillUnpaidToday)
+      ),
+      pendingCustomersToday,
+      clearedCustomersToday,
+    };
   }
 
   // Accrual-basis earner: reverse exactly the Udhari collections netProfit
@@ -790,6 +880,15 @@ function buildStatementRange({
     linkedUdhariCollectedThisMonth: linkedUdhariCollectedInPeriod,
     udhariPaymentCount,
     totalOutstandingUdhari,
+    udhariOpeningPending,
+    udhariOpeningAdvance,
+    udhariOpeningNet,
+    udhariClosingAdvance,
+    udhariClosingNet,
+    udhariStillUnpaidPriorMonths,
+    udhariStillUnpaidInPeriod,
+    udhariPriorUnpaidMonthKeys,
+    udhariCohortLive,
     incomeByParty: buildGroupedTotals(incomeMap, totalIncome, prevPartyMap),
     expensesByLabel: buildGroupedTotals(expenseMap, totalExpenses, prevExpenseMap),
     momComparison: null,
@@ -810,7 +909,6 @@ export function computePeriodStatement(
       ? effectiveToday
       : normalizedEnd;
   const allSummaries = computeLedgerSummaries(store);
-  const totalOutstandingUdhari = getTotalOutstandingUdhari(store, asOfDate);
 
   return buildStatementRange({
     mode: "custom",
@@ -821,7 +919,6 @@ export function computePeriodStatement(
     asOfDate,
     store,
     allSummaries,
-    totalOutstandingUdhari,
   });
 }
 
@@ -846,7 +943,6 @@ export function computeMonthlyStatement(
       : endDate;
 
   const allSummaries = computeLedgerSummaries(store);
-  const totalOutstandingUdhari = getTotalOutstandingUdhari(store, asOfDate);
 
   const prevYM = shiftYearMonth(yearMonth, -1);
   const prevBounds = getMonthDateBounds(prevYM);
@@ -870,7 +966,6 @@ export function computeMonthlyStatement(
     asOfDate: prevCompareEndDate,
     store,
     allSummaries,
-    totalOutstandingUdhari: getTotalOutstandingUdhari(store, prevCompareEndDate),
   });
 
   let momComparison: StatementMoMComparison | null = null;
@@ -916,7 +1011,6 @@ export function computeMonthlyStatement(
     asOfDate,
     store,
     allSummaries,
-    totalOutstandingUdhari,
     prevPartyMap,
     prevExpenseMap,
   });
@@ -1000,7 +1094,6 @@ export function listAvailableMonths(store: LedgerStore): AvailableMonthSummary[]
       asOfDate: endDate,
       store,
       allSummaries,
-      totalOutstandingUdhari: getTotalOutstandingUdhari(store, endDate),
     });
     return {
       yearMonth,

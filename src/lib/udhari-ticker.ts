@@ -6,6 +6,12 @@
  * fractional paise) are unit-tested without a browser.
  */
 
+import { formatINR, formatMonthNameShort } from "@/lib/format";
+import type {
+  UdhariMonthCohort,
+  UdhariMonthCohortSummary,
+} from "@/lib/udhari";
+
 export interface UdhariTickerInput {
   totalBilled: number;
   totalPaid: number;
@@ -67,4 +73,138 @@ export function computeUdhariTickerMeta({
         : null;
 
   return { recoveryPercent, recoveryLabel, statusPill };
+}
+
+export interface UdhariTickerCellModel {
+  label: string;
+  amount: number;
+  sublabel: string;
+  tone: "udhari" | "income" | "muted" | "neutral";
+}
+
+export interface UdhariTickerModel {
+  mode: "all" | "month";
+  heroLabel: string;
+  heroAmount: number;
+  statusPill: UdhariTickerPill | null;
+  cells: [UdhariTickerCellModel, UdhariTickerCellModel];
+  advancesHeld: number;
+  advancesLabel: string | null;
+}
+
+export interface UdhariTickerModelInput {
+  cohorts: UdhariMonthCohortSummary;
+  selectedMonthKey: string | null;
+  currentYearMonth: string;
+  totalPending: number;
+  totalAdvance: number;
+  pendingCustomerCount: number;
+  advanceCustomerCount: number;
+  orderCount: number;
+}
+
+/**
+ * Live aging / month-cohort model for the tablet + desktop Receivables Ticker.
+ * Lifetime cumulative Billed/Collected are intentionally gone: in All Unpaid
+ * the bar shows `Prior months` + `New in {Month}` (never a misleading
+ * `Recd` subtraction), and with a month selected it shows that month's
+ * `Billed` + `Cleared (Z%)`.
+ */
+export function buildUdhariTickerModel({
+  cohorts,
+  selectedMonthKey,
+  currentYearMonth,
+  totalPending,
+  totalAdvance,
+  pendingCustomerCount,
+  advanceCustomerCount,
+  orderCount,
+}: UdhariTickerModelInput): UdhariTickerModel {
+  const safeAdvance =
+    Number.isFinite(totalAdvance) && totalAdvance > 0 ? totalAdvance : 0;
+  const advancesHeld = safeAdvance;
+  const advancesLabel =
+    safeAdvance > 0
+      ? `Advances held ${formatINR(safeAdvance)}${
+          advanceCustomerCount > 0 ? ` (${advanceCustomerCount})` : ""
+        }`
+      : null;
+
+  const selectedMonth: UdhariMonthCohort | undefined = selectedMonthKey
+    ? cohorts.months.find((month) => month.yearMonth === selectedMonthKey)
+    : undefined;
+
+  if (selectedMonth) {
+    const billedLabel = `${selectedMonth.orderCount} ${
+      selectedMonth.orderCount === 1 ? "order" : "orders"
+    }`;
+    return {
+      mode: "month",
+      heroLabel: `${selectedMonth.label} Unpaid`,
+      heroAmount: selectedMonth.unpaid,
+      statusPill:
+        selectedMonth.pendingCustomerCount > 0
+          ? {
+              label: `${selectedMonth.pendingCustomerCount} due`,
+              tone: "udhari",
+            }
+          : selectedMonth.billed > 0
+            ? { label: "All cleared", tone: "income" }
+            : null,
+      cells: [
+        {
+          label: "Billed",
+          amount: selectedMonth.billed,
+          sublabel: billedLabel,
+          tone: "muted",
+        },
+        {
+          label: `Cleared (${selectedMonth.clearedPercent}%)`,
+          amount: selectedMonth.cleared,
+          sublabel: `${selectedMonth.clearedCustomerCount} cleared · ${selectedMonth.pendingCustomerCount} pending`,
+          tone: "income",
+        },
+      ],
+      advancesHeld,
+      advancesLabel,
+    };
+  }
+
+  const currentShort = formatMonthNameShort(currentYearMonth);
+  const priorMonthCount = cohorts.priorMonthLabels.length;
+  const priorSublabel =
+    priorMonthCount === 0
+      ? "Nothing older"
+      : priorMonthCount === 1
+        ? `${formatMonthNameShort(cohorts.priorMonthLabels[0])} still unpaid`
+        : `${priorMonthCount} months still unpaid`;
+  return {
+    mode: "all",
+    heroLabel: "Pending Udhari",
+    heroAmount: totalPending,
+    statusPill:
+      pendingCustomerCount > 0
+        ? { label: `${pendingCustomerCount} due`, tone: "udhari" }
+        : orderCount > 0
+          ? { label: "All settled", tone: "income" }
+          : null,
+    cells: [
+      {
+        label: "Prior months",
+        amount: cohorts.priorMonthsUnpaid,
+        sublabel: priorSublabel,
+        tone: cohorts.priorMonthsUnpaid > 0 ? "udhari" : "muted",
+      },
+      {
+        label: `New in ${currentShort}`,
+        amount: cohorts.currentMonthUnpaid,
+        sublabel: `Billed ${formatINR(cohorts.currentMonthBilled)} in ${currentShort}`,
+        // Neutral on purpose: amber stays reserved for chase-first balances
+        // (Pending Udhari hero + Prior months), so fresh credit reads quieter.
+        tone: cohorts.currentMonthUnpaid > 0 ? "neutral" : "muted",
+      },
+    ],
+    advancesHeld,
+    advancesLabel,
+  };
 }

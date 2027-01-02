@@ -10,6 +10,7 @@ import {
   buildEarnedIncomeSplit,
   buildEarnedSplitParts,
   buildProfitBridge,
+  buildReceivedProfitGapCues,
   computeIncomeChannelSplit,
   deriveIncomeChannelRows,
   formatStatementHeaderCue,
@@ -687,4 +688,99 @@ test("H: period cues stay plain-language (never MTD) for MTD, closed, custom and
       `period cue must not emit MTD jargon: "${cue}"`
     );
   }
+});
+
+/* --------------------- Received-Profit gap cues -------------------------- */
+
+test("Received-profit cues: uses linked collection (never payments-based) and names both Udhari and expense timing", () => {
+  const paymentsBased = { udhariCollectedThisMonth: 9999 };
+  const statement = {
+    ...paymentsBased,
+    yearMonth: "2027-01",
+    startDate: "2027-01-01",
+    endDate: "2027-01-31",
+    udhariBilledThisMonth: 5775,
+    linkedUdhariCollectedThisMonth: 2500,
+    accrualExpensesExcluded: 1000,
+    accrualExpensesIncluded: 0,
+    netProfit: 10000,
+    earnedProfit: 14275,
+  };
+  const cues = buildReceivedProfitGapCues(statement);
+  assert.deepEqual(cues, [
+    {
+      key: "udhari",
+      text: "₹3,275 net Jan Udhari yet to come in",
+      tone: "udhari",
+    },
+    {
+      key: "expense-timing",
+      text: "₹1,000 other-month expenses paid this month",
+      tone: "muted",
+    },
+  ]);
+  // The payments-based total (₹9,999) is never used for the gap wording.
+  assert.ok(!cues.some((cue) => cue.text.includes("9,999")));
+  assert.ok(!cues.some((cue) => cue.text.includes("4,224")));
+
+  // Both cue deltas sum exactly to Earned Profit − Net Profit.
+  const udhariDelta = statement.udhariBilledThisMonth - statement.linkedUdhariCollectedThisMonth;
+  const expenseTimingDelta =
+    statement.accrualExpensesExcluded - statement.accrualExpensesIncluded;
+  assert.equal(
+    udhariDelta + expenseTimingDelta,
+    statement.earnedProfit - statement.netProfit
+  );
+});
+
+test("Received-profit cues: over-collected wording covers older dues / advances", () => {
+  const statement = {
+    yearMonth: "2027-01",
+    startDate: "2027-01-01",
+    endDate: "2027-01-31",
+    udhariBilledThisMonth: 1000,
+    linkedUdhariCollectedThisMonth: 2500,
+    accrualExpensesExcluded: 0,
+    accrualExpensesIncluded: 0,
+    netProfit: 5000,
+    earnedProfit: 3500,
+  };
+  const cues = buildReceivedProfitGapCues(statement);
+  assert.deepEqual(cues, [
+    {
+      key: "udhari",
+      text: "Includes ₹1,500 more collected than billed (older dues / advances)",
+      tone: "income",
+    },
+  ]);
+  assert.equal(
+    (statement.udhariBilledThisMonth -
+      statement.linkedUdhariCollectedThisMonth) +
+      (statement.accrualExpensesExcluded -
+        statement.accrualExpensesIncluded),
+    statement.earnedProfit - statement.netProfit
+  );
+});
+
+test("Received-profit cues: expenses paid in another month use timing wording and never blame Udhari", () => {
+  const statement = {
+    yearMonth: "2027-01",
+    startDate: "2027-01-01",
+    endDate: "2027-01-31",
+    udhariBilledThisMonth: 0,
+    linkedUdhariCollectedThisMonth: 0,
+    accrualExpensesExcluded: 0,
+    accrualExpensesIncluded: 700,
+    netProfit: 5000,
+    earnedProfit: 4300,
+  };
+  const cues = buildReceivedProfitGapCues(statement);
+  assert.deepEqual(cues, [
+    {
+      key: "expense-timing",
+      text: "₹700 this month's expenses paid in another month",
+      tone: "muted",
+    },
+  ]);
+  assert.equal(cues.some((cue) => cue.key === "udhari"), false);
 });

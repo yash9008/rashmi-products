@@ -284,6 +284,10 @@ export default function DailyCashTallyPage() {
   const [selectedUdhariCustomer, setSelectedUdhariCustomer] = React.useState<
     string | null
   >(null);
+  // Udhari month-cohort filter (`YYYY-MM` or null for All Unpaid / live aging).
+  const [udhariMonthFilter, setUdhariMonthFilter] = React.useState<
+    string | null
+  >(null);
   const [udhariDrawerOpen, setUdhariDrawerOpen] = React.useState(false);
   const [udhariDrawerSession, setUdhariDrawerSession] = React.useState(0);
   const [udhariDrawerCustomer, setUdhariDrawerCustomer] = React.useState<
@@ -1426,6 +1430,7 @@ export default function DailyCashTallyPage() {
   );
 
   const handleAssistantOpenUdhari = React.useCallback((customer?: string) => {
+    setUdhariMonthFilter(null);
     if (customer?.trim()) {
       setSelectedUdhariCustomer(customer.trim());
     }
@@ -2283,6 +2288,7 @@ export default function DailyCashTallyPage() {
   };
 
   const openCustomerUdhari = (customer: string) => {
+    setUdhariMonthFilter(null);
     setSelectedUdhariCustomer(customer);
     setSearch("");
     setActiveView("udhari");
@@ -4432,6 +4438,8 @@ export default function DailyCashTallyPage() {
               search={search}
               selectedCustomer={selectedUdhariCustomer}
               onSelectCustomer={setSelectedUdhariCustomer}
+              selectedMonthKey={udhariMonthFilter}
+              onSelectMonthKey={setUdhariMonthFilter}
               onOpenAddOrder={(cust) =>
                 openUdhariDrawer(cust, todayISO || selectedDate)
               }
@@ -4485,7 +4493,11 @@ export default function DailyCashTallyPage() {
                 setSelectedDate(clampToToday(date, todayISO));
                 setActiveView("daily");
               }}
-              onOpenUdhari={() => setActiveView("udhari")}
+              onOpenUdhari={(monthKey) => {
+                setUdhariMonthFilter(monthKey ?? null);
+                setSelectedUdhariCustomer(null);
+                setActiveView("udhari");
+              }}
               onModalOpenChange={setStatementModalOpen}
               partyChannels={store.partyChannels}
               udhariPartyKeys={udhariPartyKeys}
