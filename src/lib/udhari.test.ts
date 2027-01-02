@@ -7,6 +7,7 @@ import {
   canonicalizeBranchCustomerName,
   computeUdhariCustomerSummaries,
   computeUdhariMonthCohorts,
+  computeUdhariPaymentMonthAttributions,
   composeOrderNoteWithBranch,
   computeUdhariOrderAmount,
   createManualDateCutoff,
@@ -14,6 +15,7 @@ import {
   filterUdhariCustomersForView,
   formatCompactOrderItemLabel,
   formatOrderQtyLabel,
+  formatUdhariPaymentCashbookCue,
   getCustomerLastDayOrders,
   getLatestTimelineCutoff,
   getLoggedBranchTotalsForDate,
@@ -2081,5 +2083,254 @@ test("Cohort 2: filters, cross-tab search and counts stay consistent", () => {
   assert.deepEqual(
     janCleared.items.map((s) => s.customer),
     ["Settled Shop"]
+  );
+});
+
+// --- Cashbook Udhari payment month indicator --------------------------------
+
+function paiseTotal(sum: number, amount: number): number {
+  return Math.round(sum * 100) + Math.round(amount * 100);
+}
+
+/**
+ * Cross-check month attributions against the live allocator: per payment,
+ * `sum(months) + advance` conserves the payment; per month, the attributed
+ * total equals the sum of `paidToward` on orders dated in that month.
+ */
+function assertMonthAttributionConserves(
+  orders: UdhariOrder[],
+  payments: UdhariPayment[]
+) {
+  const attributions = computeUdhariPaymentMonthAttributions(orders, payments);
+  const summaries = computeUdhariCustomerSummaries(orders, payments);
+
+  const attributedByMonth = new Map<string, number>();
+  for (const payment of payments) {
+    const attribution = attributions.get(payment.id);
+    assert.ok(attribution, `missing attribution for ${payment.id}`);
+    const monthPaise = attribution.months.reduce(
+      (sum, month) => sum + Math.round(month.amount * 100),
+      0
+    );
+    assert.equal(
+      paiseTotal(monthPaise / 100, attribution.advanceAmount),
+      Math.round(payment.amount * 100),
+      `payment ${payment.id} not conserved`
+    );
+    for (const month of attribution.months) {
+      attributedByMonth.set(
+        month.yearMonth,
+        (attributedByMonth.get(month.yearMonth) ?? 0) +
+          Math.round(month.amount * 100)
+      );
+    }
+  }
+
+  const paidByMonth = new Map<string, number>();
+  for (const summary of summaries) {
+    for (const item of summary.timeline) {
+      if (item.kind !== "order") continue;
+      const yearMonth = item.order.date.slice(0, 7);
+      paidByMonth.set(
+        yearMonth,
+        (paidByMonth.get(yearMonth) ?? 0) + Math.round(item.paidToward * 100)
+      );
+    }
+  }
+  assert.deepEqual(
+    Object.fromEntries(attributedByMonth),
+    Object.fromEntries(paidByMonth)
+  );
+}
+
+test("month cue 1: 3-month lump sum (Dec + Jan + Feb paid in March) lists all three months chronologically", () => {
+  const orders = [
+    makeOrder("dec", "2026-12-10", 2000),
+    makeOrder("jan", "2027-01-10", 3000),
+    makeOrder("feb", "2027-02-10", 4000),
+  ];
+  const payments = [makePayment("p-mar", "2027-03-05", 9000)];
+  const attributions = computeUdhariPaymentMonthAttributions(orders, payments);
+  const attribution = attributions.get("p-mar");
+  assert.ok(attribution);
+  assert.deepEqual(attribution.months, [
+    { yearMonth: "2026-12", amount: 2000 },
+    { yearMonth: "2027-01", amount: 3000 },
+    { yearMonth: "2027-02", amount: 4000 },
+  ]);
+  assert.equal(attribution.advanceAmount, 0);
+
+  const cue = formatUdhariPaymentCashbookCue(
+    attribution,
+    "2027-03-05",
+    "Udhari payment"
+  );
+  assert.deepEqual(cue, {
+    label: "For Dec, Jan & Feb Udhari",
+    isPriorMonth: true,
+    extraNote: undefined,
+  });
+  assertMonthAttributionConserves(orders, payments);
+});
+
+test("month cue 2: 4+ month lump sum compacts to first–last with count and conserves advance", () => {
+  const orders = [
+    makeOrder("nov", "2026-11-08", 1000),
+    makeOrder("dec", "2026-12-08", 1000),
+    makeOrder("jan", "2027-01-08", 1000),
+    makeOrder("feb", "2027-02-08", 1000),
+  ];
+  const payments = [makePayment("p-4mo", "2027-03-06", 4200)];
+  const attributions = computeUdhariPaymentMonthAttributions(orders, payments);
+  const attribution = attributions.get("p-4mo");
+  assert.ok(attribution);
+  assert.deepEqual(attribution.months, [
+    { yearMonth: "2026-11", amount: 1000 },
+    { yearMonth: "2026-12", amount: 1000 },
+    { yearMonth: "2027-01", amount: 1000 },
+    { yearMonth: "2027-02", amount: 1000 },
+  ]);
+  assert.equal(attribution.advanceAmount, 200);
+  const monthsTotal = attribution.months.reduce(
+    (sum, month) => sum + month.amount,
+    0
+  );
+  assert.equal(Math.round((monthsTotal + attribution.advanceAmount) * 100), 420000);
+
+  const cue = formatUdhariPaymentCashbookCue(
+    attribution,
+    "2027-03-06",
+    undefined
+  );
+  assert.equal(cue?.label, "For Nov–Feb Udhari (4 mos) · ₹200 advance");
+  assert.equal(cue?.isPriorMonth, true);
+  assertMonthAttributionConserves(orders, payments);
+});
+
+test("month cue 3: targeted orderId overpayment spills FIFO into the prior month and matches allocatePaymentsOldestFirst", () => {
+  const orders = [
+    makeOrder("dec-order", "2026-12-12", 5000),
+    makeOrder("jan-order", "2027-01-12", 3000),
+  ];
+  const payments: UdhariPayment[] = [
+    {
+      ...makePayment("p-target-jan", "2027-01-20", 4000),
+      orderId: "jan-order",
+    },
+  ];
+  const attributions = computeUdhariPaymentMonthAttributions(orders, payments);
+  const attribution = attributions.get("p-target-jan");
+  assert.ok(attribution);
+  assert.deepEqual(attribution.months, [
+    { yearMonth: "2026-12", amount: 1000 },
+    { yearMonth: "2027-01", amount: 3000 },
+  ]);
+  assert.equal(attribution.advanceAmount, 0);
+
+  const cue = formatUdhariPaymentCashbookCue(
+    attribution,
+    "2027-01-20",
+    "Udhari payment"
+  );
+  assert.equal(cue?.label, "For Dec & Jan Udhari");
+  assert.equal(cue?.isPriorMonth, true);
+
+  const [summary] = computeUdhariCustomerSummaries(orders, payments);
+  assert.equal(orderItem(summary, "dec-order").paidToward, 1000);
+  assert.equal(orderItem(summary, "jan-order").paidToward, 3000);
+  assertMonthAttributionConserves(orders, payments);
+});
+
+test("month cue 4: same-month settlement is not flagged as prior month", () => {
+  const orders = [makeOrder("jan-order", "2027-01-10", 1000)];
+  const payments = [makePayment("p-same", "2027-01-18", 1000)];
+  const attributions = computeUdhariPaymentMonthAttributions(orders, payments);
+  const attribution = attributions.get("p-same");
+  assert.ok(attribution);
+  assert.deepEqual(attribution.months, [
+    { yearMonth: "2027-01", amount: 1000 },
+  ]);
+  const cue = formatUdhariPaymentCashbookCue(
+    attribution,
+    "2027-01-18",
+    "Udhari payment"
+  );
+  assert.deepEqual(cue, {
+    label: "For Jan Udhari",
+    isPriorMonth: false,
+    extraNote: undefined,
+  });
+  assertMonthAttributionConserves(orders, payments);
+});
+
+test("month cue 5: pure advance, partial prior-month with note stripping, boilerplate note, cross-year disambiguation, and orphan null", () => {
+  // Pure advance (no orders at all).
+  const advanceAttributions = computeUdhariPaymentMonthAttributions([], [
+    makePayment("p-adv", "2027-01-05", 500, "Advance Shop"),
+  ]);
+  const advance = advanceAttributions.get("p-adv");
+  assert.ok(advance);
+  assert.deepEqual(advance.months, []);
+  assert.equal(advance.advanceAmount, 500);
+  assert.deepEqual(
+    formatUdhariPaymentCashbookCue(advance, "2027-01-05", "Udhari payment"),
+    { label: "Udhari advance", isPriorMonth: false, extraNote: undefined }
+  );
+
+  // Partial prior-month settlement plus advance and a custom note.
+  const orders = [makeOrder("dec", "2026-12-10", 11000)];
+  const payments = [makePayment("p-partial", "2027-01-05", 11500)];
+  const partial = computeUdhariPaymentMonthAttributions(orders, payments).get(
+    "p-partial"
+  );
+  assert.ok(partial);
+  assert.deepEqual(partial.months, [
+    { yearMonth: "2026-12", amount: 11000 },
+  ]);
+  assert.equal(partial.advanceAmount, 500);
+  assert.deepEqual(
+    formatUdhariPaymentCashbookCue(
+      partial,
+      "2027-01-05",
+      "Udhari · GPay by son"
+    ),
+    {
+      label: "For Dec · ₹500 advance",
+      isPriorMonth: true,
+      extraNote: "GPay by son",
+    }
+  );
+  // Boilerplate note strips to no extra note.
+  assert.equal(
+    formatUdhariPaymentCashbookCue(partial, "2027-01-05", "Udhari payment")
+      ?.extraNote,
+    undefined
+  );
+  assertMonthAttributionConserves(orders, payments);
+
+  // Cross-year duplicate short month name disambiguates with 'YY.
+  const crossYearOrders = [
+    makeOrder("dec26", "2026-12-05", 100),
+    makeOrder("dec27", "2027-12-05", 200),
+  ];
+  const crossYearPayments = [makePayment("p-cross", "2028-01-05", 300)];
+  const crossYear = computeUdhariPaymentMonthAttributions(
+    crossYearOrders,
+    crossYearPayments
+  ).get("p-cross");
+  assert.ok(crossYear);
+  const crossYearCue = formatUdhariPaymentCashbookCue(
+    crossYear,
+    "2028-01-05",
+    "Udhari payment"
+  );
+  assert.equal(crossYearCue?.label, "For Dec '26 & Dec '27 Udhari");
+  assert.equal(crossYearCue?.isPriorMonth, true);
+  assertMonthAttributionConserves(crossYearOrders, crossYearPayments);
+
+  // Missing/orphan attribution falls back safely.
+  assert.equal(
+    formatUdhariPaymentCashbookCue(undefined, "2027-01-05", "Udhari payment"),
+    null
   );
 });

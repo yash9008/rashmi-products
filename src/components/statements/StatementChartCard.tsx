@@ -141,8 +141,23 @@ export function StatementChartCard({
       : 7;
 
   const cumulativeSeries = React.useMemo(
-    () => buildCumulativeSeries(chartDays, daysByDate, udhariOrders, scope),
-    [chartDays, daysByDate, udhariOrders, scope]
+    () =>
+      buildCumulativeSeries(chartDays, daysByDate, udhariOrders, scope, {
+        mode: statement.mode,
+        yearMonth: statement.yearMonth,
+        excludedItems: statement.accrualExcludedItems,
+        includedTotal: statement.accrualExpensesIncluded,
+      }),
+    [
+      chartDays,
+      daysByDate,
+      udhariOrders,
+      scope,
+      statement.mode,
+      statement.yearMonth,
+      statement.accrualExcludedItems,
+      statement.accrualExpensesIncluded,
+    ]
   );
 
   const maxChartValue = React.useMemo(() => {
@@ -808,6 +823,18 @@ export function StatementChartCard({
                         : "Cumulative UPI Net"}
                   </span>
                 </span>
+                {scope === "all" &&
+                  statement.mode === "monthly" &&
+                  statement.yearMonth !== null &&
+                  statement.accrualExpensesIncluded > 0 && (
+                    <span className="num-tabular inline-flex items-center gap-1.5">
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Includes −{formatINR(statement.accrualExpensesIncluded)}{" "}
+                        paid in another month
+                      </span>
+                    </span>
+                  )}
               </>
             )}
             {chartMode === "dailyNet" && (

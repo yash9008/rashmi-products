@@ -1,4 +1,5 @@
 import type {
+  AccrualExpenseAdjustment,
   CustomerChannel,
   DayRecord,
   DaySummary,
@@ -6,6 +7,7 @@ import type {
   MonthlyStatement,
   UdhariOrder,
 } from "@/types/ledger";
+import type { UdhariPaymentMonthAttribution } from "@/lib/udhari";
 import {
   CHANNEL_LABELS,
   resolvePartyChannel,
@@ -16,6 +18,8 @@ import {
   formatINR,
   formatMonthNameShort,
   formatShortDate,
+  getDefaultEntryLabel,
+  getYearMonth,
   parseISODate,
 } from "@/lib/format";
 import { getCashBoxChangeOffset } from "@/lib/cash-profiles";
@@ -140,9 +144,25 @@ export function scopedTotals(
 export function channelLabel(row: GroupedTotal, scope: ChannelScope): string {
   if (scope === "cash") return "Cash";
   if (scope === "upi") return "UPI";
-  if (row.cashTotal > 0 && row.upiTotal > 0) return "Cash + UPI";
-  if (row.upiTotal > 0) return "UPI";
-  return "Cash";
+  const parts: string[] = [];
+  if (row.cashTotal > 0) parts.push("Cash");
+  if (row.upiTotal > 0) parts.push("UPI");
+  if ((row.udhariTotal ?? 0) > 0) parts.push("Udhari");
+  if (parts.length === 0) return "Cash";
+  return parts.join(" + ");
+}
+
+/** True when a row's money came exclusively from Udhari billing. */
+export function isUdhariOnlyRow(
+  row: Pick<GroupedTotal, "cashTotal" | "upiTotal"> & { udhariTotal?: number },
+  scope: ChannelScope
+): boolean {
+  return (
+    scope === "all" &&
+    (row.udhariTotal ?? 0) > 0 &&
+    row.cashTotal <= 0 &&
+    row.upiTotal <= 0
+  );
 }
 
 export function scopedBreakdown(
@@ -513,24 +533,55 @@ export interface CumulativePoint {
 
 type CumulativeDay = Pick<DaySummary, "date" | "dayNet" | "cashDayNet" | "upiNet">;
 
+export interface CumulativeAccrualOptions {
+  mode: "monthly" | "custom";
+  yearMonth: string | null;
+  /** Expenses paid inside this period but assigned to another month's P&L. */
+  excludedItems: AccrualExpenseAdjustment[];
+  /** Expenses paid outside this period that count in this month's P&L. */
+  includedTotal: number;
+}
+
 /**
  * Per-day earned net = all-business `dayNet` (which already counts linked
  * collections as income) − linked collections that day + billed that day.
  * With no Udhari activity the earned series coincides with the cash series.
+ * On monthly All-Business statements, cross-month accrual ("For month")
+ * expenses are aligned so the final point always equals `earnedProfit`:
+ * excluded expenses paid that day are added back, and expenses paid in
+ * another month are anchored on the final point.
  * Values are never clamped: a losing period accumulates below zero.
  */
 export function buildCumulativeSeries(
   days: CumulativeDay[],
   daysByDate: Record<string, Pick<DayRecord, "entries">>,
   udhariOrders: Array<Pick<UdhariOrder, "date" | "amount">>,
-  scope: ChannelScope
+  scope: ChannelScope,
+  accrual?: CumulativeAccrualOptions
 ): CumulativePoint[] {
   const billedByDate = buildBilledByDate(udhariOrders);
   const linkedByDate = buildLinkedByDate(daysByDate);
+  const applyAccrual =
+    scope === "all" &&
+    accrual?.mode === "monthly" &&
+    accrual.yearMonth !== null;
+
+  const excludedByDate = new Map<string, number>();
+  if (applyAccrual && accrual) {
+    for (const item of accrual.excludedItems) {
+      excludedByDate.set(
+        item.paidDate,
+        roundMoney((excludedByDate.get(item.paidDate) ?? 0) + item.amount)
+      );
+    }
+  }
+  const includedTotal =
+    applyAccrual && accrual ? roundMoney(accrual.includedTotal) : 0;
+
   let cashRunning = 0;
   let earnedRunning = 0;
 
-  return days.map((day) => {
+  const series = days.map((day) => {
     const dayScopedNet =
       scope === "cash"
         ? day.cashDayNet
@@ -544,7 +595,10 @@ export function buildCumulativeSeries(
     let dayEarnedNet: number | null = null;
     let earnedCumulative: number | null = null;
     if (scope === "all") {
-      dayEarnedNet = roundMoney(day.dayNet - linkedCollected + billed);
+      const excludedPaid = excludedByDate.get(day.date) ?? 0;
+      dayEarnedNet = roundMoney(
+        day.dayNet - linkedCollected + billed + excludedPaid
+      );
       earnedRunning = roundMoney(earnedRunning + dayEarnedNet);
       earnedCumulative = earnedRunning;
     }
@@ -559,6 +613,20 @@ export function buildCumulativeSeries(
       linkedCollected,
     };
   });
+
+  if (applyAccrual && includedTotal > 0 && series.length > 0) {
+    const lastIndex = series.length - 1;
+    const last = series[lastIndex];
+    if (last.earnedCumulative !== null && last.dayEarnedNet !== null) {
+      series[lastIndex] = {
+        ...last,
+        dayEarnedNet: roundMoney(last.dayEarnedNet - includedTotal),
+        earnedCumulative: roundMoney(last.earnedCumulative - includedTotal),
+      };
+    }
+  }
+
+  return series;
 }
 
 /* ------------------------------ Safe shares ----------------------------- */
@@ -871,4 +939,133 @@ export function buildDualToneShares(row: Pick<GroupedTotal, "cashTotal" | "upiTo
     cashPercent: safeSharePercent(row.cashTotal, total),
     upiPercent: safeSharePercent(row.upiTotal, total),
   };
+}
+
+/** Cash / UPI / Udhari proportions inside one earned-sales breakdown row. */
+export function buildChannelShares(
+  row: Pick<GroupedTotal, "cashTotal" | "upiTotal"> & { udhariTotal?: number }
+): {
+  cashPercent: number;
+  upiPercent: number;
+  udhariPercent: number;
+} {
+  const udhariTotal = row.udhariTotal ?? 0;
+  const total = row.cashTotal + row.upiTotal + udhariTotal;
+  return {
+    cashPercent: safeSharePercent(row.cashTotal, total),
+    upiPercent: safeSharePercent(row.upiTotal, total),
+    udhariPercent: safeSharePercent(udhariTotal, total),
+  };
+}
+
+/* ------------------- Received-party Udhari month cues ------------------ */
+
+export interface ReceivedPartyUdhariCue {
+  kind: "full" | "partial";
+  priorMonthAmount: number;
+  label: string;
+}
+
+function formatPriorMonthLabels(months: string[]): string {
+  const shortNames = months.map((yearMonth) => formatMonthNameShort(yearMonth));
+  const hasYearCollision = new Set(shortNames).size < shortNames.length;
+  const labels = months.map((yearMonth, index) =>
+    hasYearCollision
+      ? `${shortNames[index]} '${yearMonth.slice(2, 4)}`
+      : shortNames[index]
+  );
+  if (labels.length === 0) return "";
+  if (labels.length === 1) return `For ${labels[0]} Udhari`;
+  if (labels.length === 2) return `For ${labels[0]} & ${labels[1]} Udhari`;
+  if (labels.length === 3) {
+    return `For ${labels[0]}, ${labels[1]} & ${labels[2]} Udhari`;
+  }
+  return `For ${labels[0]}–${labels[labels.length - 1]} Udhari`;
+}
+
+/**
+ * Per-party amber cues for the Received view: a party whose period receipts
+ * came entirely from linked Udhari collections settling an earlier month reads
+ * `For Dec Udhari`; a party that also has regular sales reads
+ * `incl. ₹2,000 For Dec Udhari` instead of mislabelling the whole row.
+ */
+export function buildReceivedPartyUdhariCues(
+  daysByDate: Record<string, Pick<DayRecord, "entries">>,
+  startDate: string,
+  endDate: string,
+  attributions:
+    | Map<string, UdhariPaymentMonthAttribution>
+    | null
+    | undefined,
+  scope: ChannelScope = "all"
+): Map<string, ReceivedPartyUdhariCue> {
+  const cues = new Map<string, ReceivedPartyUdhariCue>();
+  if (!attributions || attributions.size === 0) return cues;
+
+  const totals = new Map<
+    string,
+    {
+      receivedPaise: number;
+      priorPaise: number;
+      priorMonths: Map<string, number>;
+      displayName: string;
+    }
+  >();
+
+  for (const [date, record] of Object.entries(daysByDate)) {
+    if (date < startDate || date > endDate) continue;
+    const entryYearMonth = getYearMonth(date);
+    for (const entry of record.entries) {
+      if (entry.type !== "income") continue;
+      if (scope === "cash" && entry.mode !== "cash") continue;
+      if (scope === "upi" && entry.mode !== "upi") continue;
+      const label = entry.party.trim() || getDefaultEntryLabel(entry.type, entry.mode);
+      const key = label.trim().toLowerCase();
+      let bucket = totals.get(key);
+      if (!bucket) {
+        bucket = {
+          receivedPaise: 0,
+          priorPaise: 0,
+          priorMonths: new Map<string, number>(),
+          displayName: label,
+        };
+        totals.set(key, bucket);
+      }
+      const amountPaise = toPaise(
+        Number.isFinite(entry.amount) ? entry.amount : 0
+      );
+      bucket.receivedPaise += amountPaise;
+      if (!entry.udhariPaymentId) continue;
+      const attribution = attributions.get(entry.udhariPaymentId);
+      if (!attribution) continue;
+      for (const month of attribution.months) {
+        if (month.amount <= 0) continue;
+        if (month.yearMonth >= entryYearMonth) continue;
+        const monthPaise = toPaise(month.amount);
+        bucket.priorPaise += monthPaise;
+        bucket.priorMonths.set(
+          month.yearMonth,
+          (bucket.priorMonths.get(month.yearMonth) ?? 0) + monthPaise
+        );
+      }
+    }
+  }
+
+  for (const [key, bucket] of totals) {
+    if (bucket.priorPaise <= 0) continue;
+    const monthKeys = Array.from(bucket.priorMonths.keys()).sort();
+    const monthLabel = formatPriorMonthLabels(monthKeys);
+    if (!monthLabel) continue;
+    const priorAmount = bucket.priorPaise / 100;
+    const isFull =
+      bucket.receivedPaise > 0 && bucket.priorPaise === bucket.receivedPaise;
+    cues.set(key, {
+      kind: isFull ? "full" : "partial",
+      priorMonthAmount: priorAmount,
+      label: isFull
+        ? monthLabel
+        : `incl. ${formatINR(priorAmount)} ${monthLabel}`,
+    });
+  }
+  return cues;
 }

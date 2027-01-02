@@ -12,7 +12,17 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { formatDisplayDate, formatINR, formatShortDate } from "@/lib/format";
+import {
+  formatDisplayDate,
+  formatINR,
+  formatMonthNameShort,
+  formatShortDate,
+} from "@/lib/format";
+import { normalizeAccrualMonth } from "@/lib/storage";
+import {
+  formatUdhariPaymentCashbookCue,
+  type UdhariPaymentMonthAttribution,
+} from "@/lib/udhari";
 import {
   type DayRecord,
   type DaySummary,
@@ -26,6 +36,7 @@ interface DayAuditSheetProps {
   daySummary: DaySummary | null;
   dayRecord: DayRecord | null;
   dayUdhariOrders: UdhariOrder[];
+  udhariPaymentAttributions?: Map<string, UdhariPaymentMonthAttribution>;
   onOpenInCashbook: (date: string) => void;
 }
 function depositTargetLabel(summary: DaySummary): string {
@@ -46,10 +57,27 @@ function addedSourceLabel(summary: DaySummary): string {
 function EntryRow({
   entry,
   tone,
+  summaryDate,
+  udhariPaymentAttributions,
 }: {
   entry: LedgerEntry;
   tone: "income" | "expense";
+  summaryDate: string;
+  udhariPaymentAttributions?: Map<string, UdhariPaymentMonthAttribution>;
 }) {
+  const udhariCue =
+    entry.type === "income" && entry.udhariPaymentId
+      ? formatUdhariPaymentCashbookCue(
+          udhariPaymentAttributions?.get(entry.udhariPaymentId),
+          summaryDate,
+          entry.note
+        )
+      : null;
+  const accrualMonth =
+    entry.type === "expense"
+      ? normalizeAccrualMonth(entry.accrualMonth, entry.type, summaryDate)
+      : undefined;
+
   return (
     <li className="flex items-start justify-between gap-3 py-2">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -62,12 +90,35 @@ function EntryRow({
               Udhari
             </span>
           )}
+          {accrualMonth && (
+            <span className="inline-flex shrink-0 items-center rounded-md border border-udhari/40 bg-udhari-soft px-1.5 py-0.5 text-[10px] leading-4 font-medium text-udhari">
+              For {formatMonthNameShort(accrualMonth)}
+            </span>
+          )}
         </div>
-        {entry.note && (
+        {udhariCue ? (
+          <span className="truncate text-[11px] text-muted-foreground">
+            <span
+              className={
+                udhariCue.isPriorMonth
+                  ? "font-medium text-udhari"
+                  : "font-normal text-muted-foreground"
+              }
+            >
+              {udhariCue.label}
+            </span>
+            {udhariCue.extraNote ? (
+              <span className="font-normal text-muted-foreground">
+                {" · "}
+                {udhariCue.extraNote}
+              </span>
+            ) : null}
+          </span>
+        ) : entry.note ? (
           <span className="truncate text-[11px] text-muted-foreground">
             {entry.note}
           </span>
-        )}
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <span
@@ -98,6 +149,7 @@ export function DayAuditSheet({
   daySummary,
   dayRecord,
   dayUdhariOrders,
+  udhariPaymentAttributions,
   onOpenInCashbook,
 }: DayAuditSheetProps) {
   const summary = daySummary;
@@ -307,7 +359,13 @@ export function DayAuditSheet({
             ) : (
               <ul className="divide-y divide-border">
                 {incomeEntries.map((entry) => (
-                  <EntryRow key={entry.id} entry={entry} tone="income" />
+                  <EntryRow
+                    key={entry.id}
+                    entry={entry}
+                    tone="income"
+                    summaryDate={summary.date}
+                    udhariPaymentAttributions={udhariPaymentAttributions}
+                  />
                 ))}
               </ul>
             )}
@@ -329,7 +387,13 @@ export function DayAuditSheet({
             ) : (
               <ul className="divide-y divide-border">
                 {expenseEntries.map((entry) => (
-                  <EntryRow key={entry.id} entry={entry} tone="expense" />
+                  <EntryRow
+                    key={entry.id}
+                    entry={entry}
+                    tone="expense"
+                    summaryDate={summary.date}
+                    udhariPaymentAttributions={udhariPaymentAttributions}
+                  />
                 ))}
               </ul>
             )}

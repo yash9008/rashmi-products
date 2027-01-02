@@ -270,10 +270,48 @@ function computePercentDelta(current: number, previous: number): number | null {
 
 interface GroupedStatBucket {
   displayName: string;
-  total: number;
-  cashTotal: number;
-  upiTotal: number;
+  totalPaise: number;
+  cashPaise: number;
+  upiPaise: number;
+  udhariPaise: number;
   count: number;
+  accrualMonths?: Set<string>;
+}
+
+function addToBucket(
+  map: Map<string, GroupedStatBucket>,
+  rawLabel: string,
+  amountPaise: number,
+  mode: "cash" | "upi",
+  options?: { udhari?: boolean; accrualMonth?: string }
+) {
+  const label = rawLabel.trim();
+  const key = label.toLowerCase();
+  let stats = map.get(key);
+  if (!stats) {
+    stats = {
+      displayName: label,
+      totalPaise: 0,
+      cashPaise: 0,
+      upiPaise: 0,
+      udhariPaise: 0,
+      count: 0,
+    };
+    map.set(key, stats);
+  }
+  stats.totalPaise += amountPaise;
+  if (options?.udhari) {
+    stats.udhariPaise += amountPaise;
+  } else if (mode === "upi") {
+    stats.upiPaise += amountPaise;
+  } else {
+    stats.cashPaise += amountPaise;
+  }
+  stats.count += 1;
+  if (options?.accrualMonth) {
+    if (!stats.accrualMonths) stats.accrualMonths = new Set<string>();
+    stats.accrualMonths.add(options.accrualMonth);
+  }
 }
 
 function buildGroupedTotals(
@@ -283,16 +321,27 @@ function buildGroupedTotals(
 ): GroupedTotal[] {
   return Array.from(map.entries())
     .map(([key, stats]) => {
-      const total = roundMoney(stats.total);
+      const total = stats.totalPaise / 100;
       const prevTotal = prevMap?.get(key);
       const hasPrev = typeof prevTotal === "number" && Number.isFinite(prevTotal);
+      const accrualNote =
+        stats.accrualMonths && stats.accrualMonths.size > 0
+          ? stats.accrualMonths.size === 1
+            ? `Paid in ${formatMonthNameShort(Array.from(stats.accrualMonths)[0])}`
+            : "Paid in other months"
+          : undefined;
       return {
         name: stats.displayName,
         total,
-        cashTotal: roundMoney(stats.cashTotal),
-        upiTotal: roundMoney(stats.upiTotal),
+        cashTotal: stats.cashPaise / 100,
+        upiTotal: stats.upiPaise / 100,
         count: stats.count,
-        sharePercent: grandTotal > 0 ? Math.round((stats.total / grandTotal) * 1000) / 10 : 0,
+        sharePercent:
+          grandTotal > 0 ? Math.round((total / grandTotal) * 1000) / 10 : 0,
+        ...(stats.udhariPaise > 0
+          ? { udhariTotal: stats.udhariPaise / 100 }
+          : {}),
+        ...(accrualNote ? { accrualNote } : {}),
         ...(hasPrev
           ? {
               prevMonthTotal: roundMoney(prevTotal),
@@ -361,6 +410,8 @@ interface BuildStatementRangeArgs {
   allSummaries: Record<string, DaySummary>;
   prevPartyMap?: Map<string, number>;
   prevExpenseMap?: Map<string, number>;
+  prevSalesPartyMap?: Map<string, number>;
+  prevEarnedExpenseMap?: Map<string, number>;
 }
 
 function buildStatementRange({
@@ -374,6 +425,8 @@ function buildStatementRange({
   allSummaries,
   prevPartyMap,
   prevExpenseMap,
+  prevSalesPartyMap,
+  prevEarnedExpenseMap,
 }: BuildStatementRangeArgs): MonthlyStatement {
   const normalizedStart = startDate <= endDate ? startDate : endDate;
   const normalizedEnd = startDate <= endDate ? endDate : startDate;
@@ -471,6 +524,7 @@ function buildStatementRange({
   let ownerDrawTotal = 0;
 
   const incomeMap = new Map<string, GroupedStatBucket>();
+  const salesMap = new Map<string, GroupedStatBucket>();
   const expenseMap = new Map<string, GroupedStatBucket>();
 
   for (const date of datesInRange) {
@@ -575,23 +629,32 @@ function buildStatementRange({
       for (const entry of dayRecord.entries) {
         const label =
           entry.party.trim() || getDefaultEntryLabel(entry.type, entry.mode);
-        const key = label.toLowerCase();
-        const targetMap = entry.type === "income" ? incomeMap : expenseMap;
-        const current = targetMap.get(key) ?? {
-          displayName: label,
-          total: 0,
-          cashTotal: 0,
-          upiTotal: 0,
-          count: 0,
-        };
-        const amt = Number.isFinite(entry.amount) ? entry.amount : 0;
-        current.total += amt;
-        if (entry.mode === "upi") current.upiTotal += amt;
-        else current.cashTotal += amt;
-        current.count += 1;
-        targetMap.set(key, current);
+        const amtPaise = toPaise(
+          Number.isFinite(entry.amount) ? entry.amount : 0
+        );
+        if (entry.type === "income") {
+          addToBucket(incomeMap, label, amtPaise, entry.mode);
+          // Earned sales never include linked Udhari collections, so a
+          // collection settling an earlier month's bill cannot double-count.
+          if (!entry.udhariPaymentId) {
+            addToBucket(salesMap, label, amtPaise, entry.mode);
+          }
+        } else {
+          addToBucket(expenseMap, label, amtPaise, entry.mode);
+        }
       }
     }
+  }
+
+  // Earned sales also add every Udhari order billed in the period, grouped
+  // case-insensitively by party alongside non-linked Cash + UPI sales.
+  for (const order of udhariOrders) {
+    if (order.date < normalizedStart || order.date > normalizedEnd) continue;
+    const label = order.customer.trim() || "Udhari";
+    const amtPaise = toPaise(
+      Number.isFinite(order.amount) ? order.amount : 0
+    );
+    addToBucket(salesMap, label, amtPaise, "cash", { udhari: true });
   }
 
   const roundedCashIncome = roundMoney(cashIncome);
@@ -816,6 +879,53 @@ function buildStatementRange({
     accrualExcludedItems.sort(sortAdjustments);
   }
 
+  // Earned P&L expenses by category: paid-in-period expenses minus those
+  // assigned to another month, plus cross-month expenses assigned to this
+  // month. Built in paise so row totals foot to `earnedExpenses` exactly and
+  // Cash/UPI sub-totals still drive the dual-tone expense bars.
+  const earnedExpenseMap = new Map<string, GroupedStatBucket>();
+  const excludedExpenseIds = new Set(accrualExcludedItems.map((item) => item.id));
+  const handledExcludedIds = new Set<string>();
+  for (const date of datesInRange) {
+    const dayRecord = store.days[date];
+    if (!dayRecord) continue;
+    for (const entry of dayRecord.entries) {
+      if (entry.type !== "expense") continue;
+      if (excludedExpenseIds.has(entry.id)) {
+        handledExcludedIds.add(entry.id);
+        continue;
+      }
+      const label =
+        entry.party.trim() || getDefaultEntryLabel(entry.type, entry.mode);
+      const amtPaise = toPaise(
+        Number.isFinite(entry.amount) ? entry.amount : 0
+      );
+      addToBucket(earnedExpenseMap, label, amtPaise, entry.mode);
+    }
+  }
+  if (mode === "monthly" && yearMonth !== null) {
+    for (const item of accrualIncludedItems) {
+      addToBucket(
+        earnedExpenseMap,
+        item.party,
+        toPaise(item.amount),
+        item.mode,
+        { accrualMonth: getYearMonth(item.paidDate) }
+      );
+    }
+    // Rare partial-month range (MTD comparison): an in-month excluded expense
+    // paid after the comparison window still reduces `earnedExpenses`.
+    for (const item of accrualExcludedItems) {
+      if (handledExcludedIds.has(item.id)) continue;
+      addToBucket(
+        earnedExpenseMap,
+        item.party,
+        -toPaise(item.amount),
+        item.mode
+      );
+    }
+  }
+
   const earnedExpenses = roundMoney(
     operatingExpenses - accrualExpensesExcluded + accrualExpensesIncluded
   );
@@ -891,6 +1001,12 @@ function buildStatementRange({
     udhariCohortLive,
     incomeByParty: buildGroupedTotals(incomeMap, totalIncome, prevPartyMap),
     expensesByLabel: buildGroupedTotals(expenseMap, totalExpenses, prevExpenseMap),
+    salesByParty: buildGroupedTotals(salesMap, earnedIncome, prevSalesPartyMap),
+    earnedExpensesByLabel: buildGroupedTotals(
+      earnedExpenseMap,
+      earnedExpenses,
+      prevEarnedExpenseMap
+    ),
     momComparison: null,
   };
 }
@@ -971,13 +1087,32 @@ export function computeMonthlyStatement(
   let momComparison: StatementMoMComparison | null = null;
   let prevPartyMap: Map<string, number> | undefined;
   let prevExpenseMap: Map<string, number> | undefined;
+  let prevSalesPartyMap: Map<string, number> | undefined;
+  let prevEarnedExpenseMap: Map<string, number> | undefined;
 
-  if (prevStatement.activeDaysCount > 0) {
+  const prevHasActivity =
+    prevStatement.activeDaysCount > 0 ||
+    prevStatement.udhariOrderCount > 0 ||
+    prevStatement.accrualExpensesIncluded > 0;
+
+  if (prevHasActivity) {
     prevPartyMap = new Map(
       prevStatement.incomeByParty.map((row) => [row.name.trim().toLowerCase(), row.total])
     );
     prevExpenseMap = new Map(
       prevStatement.expensesByLabel.map((row) => [
+        row.name.trim().toLowerCase(),
+        row.total,
+      ])
+    );
+    prevSalesPartyMap = new Map(
+      prevStatement.salesByParty.map((row) => [
+        row.name.trim().toLowerCase(),
+        row.total,
+      ])
+    );
+    prevEarnedExpenseMap = new Map(
+      prevStatement.earnedExpensesByLabel.map((row) => [
         row.name.trim().toLowerCase(),
         row.total,
       ])
@@ -1013,6 +1148,8 @@ export function computeMonthlyStatement(
     allSummaries,
     prevPartyMap,
     prevExpenseMap,
+    prevSalesPartyMap,
+    prevEarnedExpenseMap,
   });
 
   if (momComparison) {

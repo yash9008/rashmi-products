@@ -1,4 +1,9 @@
-import { formatINR, formatMonthNameShort, parseISODate } from "@/lib/format";
+import {
+  formatINR,
+  formatMonthNameShort,
+  getYearMonth,
+  parseISODate,
+} from "@/lib/format";
 import {
   type ProductItem,
   type ProductUnit,
@@ -756,6 +761,244 @@ export function allocatePaymentsOldestFirst(
   }
 
   return allocations;
+}
+
+export interface UdhariPaymentMonthAttribution {
+  paymentId: string;
+  /** Chronological oldest-first months settled by this payment (`amount > 0`). */
+  months: Array<{ yearMonth: string; amount: number }>;
+  /** Unallocated excess remaining on this payment once every order is settled. */
+  advanceAmount: number;
+}
+
+/**
+ * Live, read-only month attribution for each Udhari payment, derived with the
+ * exact same two-pass (targeted `orderId` → chronological FIFO) semantics as
+ * `allocatePaymentsOldestFirst`. Money is tracked in integer paise so for every
+ * order the attributed sum matches `paidToward`, and for every payment
+ * `sum(months) + advanceAmount` equals its rounded amount exactly.
+ */
+export function computeUdhariPaymentMonthAttributions(
+  orders: UdhariOrder[],
+  payments: UdhariPayment[]
+): Map<string, UdhariPaymentMonthAttribution> {
+  type CustomerEvent =
+    | { kind: "order"; date: string; createdAt: string; order: UdhariOrder }
+    | {
+        kind: "payment";
+        date: string;
+        createdAt: string;
+        payment: UdhariPayment;
+      };
+  type OrderState = {
+    orderId: string;
+    yearMonth: string;
+    remainingPaise: number;
+  };
+
+  const eventsByCustomer = new Map<string, CustomerEvent[]>();
+  const pushEvent = (customer: string, event: CustomerEvent) => {
+    const key = normalizeCustomerKey(customer ?? "");
+    const list = eventsByCustomer.get(key);
+    if (list) list.push(event);
+    else eventsByCustomer.set(key, [event]);
+  };
+
+  for (const order of orders) {
+    pushEvent(order.customer, {
+      kind: "order",
+      date: order.date,
+      createdAt: order.createdAt,
+      order,
+    });
+  }
+  for (const payment of payments) {
+    pushEvent(payment.customer, {
+      kind: "payment",
+      date: payment.date,
+      createdAt: payment.createdAt,
+      payment,
+    });
+  }
+
+  const paymentMonths = new Map<string, Map<string, number>>();
+  const paymentAdvancePaise = new Map<string, number>();
+  const ensurePayment = (paymentId: string) => {
+    if (!paymentMonths.has(paymentId)) {
+      paymentMonths.set(paymentId, new Map());
+    }
+  };
+  const addMonthPaise = (
+    paymentId: string,
+    yearMonth: string,
+    amountPaise: number
+  ) => {
+    if (amountPaise <= 0) return;
+    const months = paymentMonths.get(paymentId)!;
+    months.set(yearMonth, (months.get(yearMonth) ?? 0) + amountPaise);
+  };
+
+  for (const events of eventsByCustomer.values()) {
+    // Same chronological order as `computeUdhariCustomerSummaries`:
+    // (date, createdAt, orders-before-payments), stable for ties.
+    events.sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      if (a.createdAt !== b.createdAt) {
+        return a.createdAt.localeCompare(b.createdAt);
+      }
+      if (a.kind !== b.kind) return a.kind === "order" ? -1 : 1;
+      return 0;
+    });
+
+    const ordered: OrderState[] = [];
+    const orderById = new Map<string, OrderState>();
+    for (const event of events) {
+      if (event.kind !== "order") continue;
+      const state: OrderState = {
+        orderId: event.order.id,
+        yearMonth:
+          typeof event.order.date === "string"
+            ? event.order.date.slice(0, 7)
+            : "",
+        remainingPaise: toPaise(event.order.amount),
+      };
+      ordered.push(state);
+      orderById.set(state.orderId, state);
+    }
+
+    // Pass 1 — targeted payments settle their order; leftovers and untargeted
+    // or dangling payments join the FIFO queue in chronological order.
+    const fifoQueue: Array<{ paymentId: string; remainingPaise: number }> = [];
+    for (const event of events) {
+      if (event.kind !== "payment") continue;
+      const payment = event.payment;
+      ensurePayment(payment.id);
+      let remainingPaise = toPaise(payment.amount);
+      const rawOrderId =
+        typeof payment.orderId === "string" ? payment.orderId.trim() : "";
+      const target = rawOrderId ? orderById.get(rawOrderId) : undefined;
+      if (target && target.remainingPaise > 0) {
+        const appliedPaise = Math.min(target.remainingPaise, remainingPaise);
+        if (appliedPaise > 0) {
+          target.remainingPaise -= appliedPaise;
+          remainingPaise -= appliedPaise;
+          addMonthPaise(payment.id, target.yearMonth, appliedPaise);
+        }
+      }
+      if (remainingPaise > 0) {
+        fifoQueue.push({ paymentId: payment.id, remainingPaise });
+      }
+    }
+
+    // Pass 2 — drain the queue oldest-first; whatever survives is advance.
+    for (const item of fifoQueue) {
+      let remainingPaise = item.remainingPaise;
+      for (const order of ordered) {
+        if (remainingPaise <= 0) break;
+        if (order.remainingPaise <= 0) continue;
+        const appliedPaise = Math.min(order.remainingPaise, remainingPaise);
+        if (appliedPaise <= 0) continue;
+        order.remainingPaise -= appliedPaise;
+        remainingPaise -= appliedPaise;
+        addMonthPaise(item.paymentId, order.yearMonth, appliedPaise);
+      }
+      if (remainingPaise > 0) {
+        paymentAdvancePaise.set(
+          item.paymentId,
+          (paymentAdvancePaise.get(item.paymentId) ?? 0) + remainingPaise
+        );
+      }
+    }
+  }
+
+  const result = new Map<string, UdhariPaymentMonthAttribution>();
+  for (const [paymentId, monthsMap] of paymentMonths) {
+    const months = Array.from(monthsMap.entries())
+      .filter(([, paise]) => paise > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([yearMonth, paise]) => ({
+        yearMonth,
+        amount: paise / 100,
+      }));
+    result.set(paymentId, {
+      paymentId,
+      months,
+      advanceAmount: (paymentAdvancePaise.get(paymentId) ?? 0) / 100,
+    });
+  }
+  return result;
+}
+
+export interface UdhariPaymentCashbookCue {
+  label: string;
+  isPriorMonth: boolean;
+  extraNote?: string;
+}
+
+/**
+ * Cashbook row cue replacing boilerplate `"Udhari payment"` text with the
+ * settled month(s) and any user note. Returns `null` when the payment has no
+ * live attribution so the caller can fall back to the stored note.
+ */
+export function formatUdhariPaymentCashbookCue(
+  attribution: UdhariPaymentMonthAttribution | undefined,
+  entryDate: string,
+  rawNote?: string
+): UdhariPaymentCashbookCue | null {
+  if (!attribution) return null;
+
+  const trimmedNote = (rawNote ?? "").trim();
+  let extraNote: string | undefined;
+  if (trimmedNote && trimmedNote.toLowerCase() !== "udhari payment") {
+    if (trimmedNote.toLowerCase().startsWith("udhari · ")) {
+      extraNote =
+        trimmedNote.slice("Udhari · ".length).trim() || undefined;
+    } else {
+      extraNote = trimmedNote;
+    }
+  }
+
+  const months = attribution.months.filter((month) => month.amount > 0);
+  const shortNames = months.map((month) =>
+    formatMonthNameShort(month.yearMonth)
+  );
+  const hasYearCollision = new Set(shortNames).size < shortNames.length;
+  const monthLabels = months.map((month, index) =>
+    hasYearCollision
+      ? `${shortNames[index]} '${month.yearMonth.slice(2, 4)}`
+      : shortNames[index]
+  );
+
+  const hasAdvance = attribution.advanceAmount > 0;
+  const advanceClause = hasAdvance
+    ? ` · ${formatINR(attribution.advanceAmount)} advance`
+    : "";
+
+  let label: string;
+  if (monthLabels.length === 0) {
+    label = "Udhari advance";
+  } else if (monthLabels.length === 1) {
+    label = hasAdvance
+      ? `For ${monthLabels[0]}${advanceClause}`
+      : `For ${monthLabels[0]} Udhari`;
+  } else if (monthLabels.length === 2) {
+    label = hasAdvance
+      ? `For ${monthLabels[0]} & ${monthLabels[1]}${advanceClause}`
+      : `For ${monthLabels[0]} & ${monthLabels[1]} Udhari`;
+  } else if (monthLabels.length === 3) {
+    label = hasAdvance
+      ? `For ${monthLabels[0]}, ${monthLabels[1]} & ${monthLabels[2]}${advanceClause}`
+      : `For ${monthLabels[0]}, ${monthLabels[1]} & ${monthLabels[2]} Udhari`;
+  } else {
+    label = `For ${monthLabels[0]}–${monthLabels[monthLabels.length - 1]} Udhari (${monthLabels.length} mos)${advanceClause}`;
+  }
+
+  const entryYearMonth = getYearMonth(entryDate);
+  const isPriorMonth = months.some(
+    (month) => month.yearMonth < entryYearMonth
+  );
+
+  return { label, isPriorMonth, extraNote };
 }
 
 /**

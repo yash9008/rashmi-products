@@ -1049,3 +1049,155 @@ test("Udhari roll-forward 3: multi-month FIFO + subsequent realization on closed
   assert.equal(dec.udhariCohortLive.clearedCustomersToday, 1);
   assert.equal(dec.udhariCohortLive.pendingCustomersToday, 0);
 });
+
+/* ------------------- Statements CA alignment: breakdowns ------------------ */
+
+test("Sales vs Received: salesByParty foots to earnedIncome and excludes linked Udhari collections", () => {
+  const store = makeStore(
+    [
+      makeDay("2027-01-05", [
+        makeEntry("inc-anand", "income", 5000, {
+          party: "Anand",
+          mode: "cash",
+        }),
+        makeEntry("inc-aarekar", "income", 4625, {
+          party: "Aarekar",
+          mode: "upi",
+          udhariPaymentId: "pay-aarekar-dec",
+        }),
+      ]),
+    ],
+    [
+      makeOrder("ord-aarekar-dec", "2026-12-18", 4625, "Aarekar"),
+      makeOrder("ord-salvi-jan", "2027-01-10", 2485, "Salvi"),
+    ],
+    [
+      {
+        ...makePayment(
+          "pay-aarekar-dec",
+          "2027-01-05",
+          4625,
+          "inc-aarekar",
+          "Aarekar"
+        ),
+        mode: "upi",
+      },
+    ]
+  );
+
+  const jan = computeMonthlyStatement("2027-01", store, TODAY);
+  assert.equal(jan.totalIncome, 9625);
+  assert.equal(jan.earnedIncome, 7485);
+
+  const sales = jan.salesByParty;
+  const salesNames = sales.map((row) => row.name);
+  assert.ok(salesNames.includes("Anand"));
+  assert.ok(salesNames.includes("Salvi"));
+  assert.ok(
+    !salesNames.some((name) => name.toLowerCase() === "aarekar"),
+    "linked Udhari collection must never appear as earned sales"
+  );
+
+  const anand = sales.find((row) => row.name === "Anand")!;
+  assert.equal(anand.total, 5000);
+  assert.equal(anand.cashTotal, 5000);
+  assert.equal(anand.upiTotal, 0);
+  assert.equal(anand.udhariTotal ?? 0, 0);
+
+  const salvi = sales.find((row) => row.name === "Salvi")!;
+  assert.equal(salvi.total, 2485);
+  assert.equal(salvi.cashTotal, 0);
+  assert.equal(salvi.upiTotal, 0);
+  assert.equal(salvi.udhariTotal, 2485);
+
+  for (const row of sales) {
+    assert.equal(
+      round2(row.cashTotal + row.upiTotal + (row.udhariTotal ?? 0)),
+      row.total,
+      `channel components must equal total for ${row.name}`
+    );
+  }
+
+  assert.equal(
+    round2(sales.reduce((sum, row) => sum + row.total, 0)),
+    jan.earnedIncome,
+    "salesByParty must foot to earnedIncome exactly"
+  );
+
+  // Received view keeps its existing cash-basis composition.
+  const received = jan.incomeByParty;
+  assert.ok(received.some((row) => row.name === "Anand"));
+  assert.ok(received.some((row) => row.name === "Aarekar"));
+  assert.equal(
+    round2(received.reduce((sum, row) => sum + row.total, 0)),
+    jan.totalIncome
+  );
+});
+
+test("Earned expenses: earnedExpensesByLabel aligns For-month accrual and foots to earnedExpenses", () => {
+  const store = makeStore([
+    makeDay("2027-01-02", [
+      makeEntry("exp-gas", "expense", 1600, {
+        party: "Gas",
+        mode: "cash",
+      }),
+    ]),
+    makeDay("2027-01-03", [
+      makeEntry("exp-labour", "expense", 60000, {
+        party: "Labour",
+        mode: "cash",
+        accrualMonth: "2026-12",
+      }),
+      makeEntry("exp-rent", "expense", 30000, {
+        party: "Rent",
+        mode: "upi",
+        accrualMonth: "2026-12",
+      }),
+    ]),
+  ]);
+
+  const jan = computeMonthlyStatement("2027-01", store, TODAY);
+  assert.equal(jan.earnedExpenses, 1600);
+  assert.equal(jan.earnedExpensesByLabel.length, 1);
+  assert.deepEqual(
+    jan.earnedExpensesByLabel.map((row) => ({
+      name: row.name,
+      total: row.total,
+      cash: row.cashTotal,
+      upi: row.upiTotal,
+      accrualNote: row.accrualNote,
+    })),
+    [{ name: "Gas", total: 1600, cash: 1600, upi: 0, accrualNote: undefined }]
+  );
+  assert.equal(
+    round2(
+      jan.earnedExpensesByLabel.reduce((sum, row) => sum + row.total, 0)
+    ),
+    jan.earnedExpenses
+  );
+  assert.equal(jan.expensesByLabel.length, 3);
+  assert.equal(
+    round2(jan.expensesByLabel.reduce((sum, row) => sum + row.total, 0)),
+    91600
+  );
+
+  const dec = computeMonthlyStatement("2026-12", store, TODAY);
+  assert.equal(dec.earnedExpenses, 90000);
+  assert.equal(dec.earnedExpensesByLabel.length, 2);
+  const labour = dec.earnedExpensesByLabel.find((row) => row.name === "Labour")!;
+  const rent = dec.earnedExpensesByLabel.find((row) => row.name === "Rent")!;
+  assert.equal(labour.total, 60000);
+  assert.equal(labour.cashTotal, 60000);
+  assert.equal(labour.upiTotal, 0);
+  assert.equal(labour.accrualNote, "Paid in Jan");
+  assert.equal(rent.total, 30000);
+  assert.equal(rent.cashTotal, 0);
+  assert.equal(rent.upiTotal, 30000);
+  assert.equal(rent.accrualNote, "Paid in Jan");
+  assert.equal(
+    round2(
+      dec.earnedExpensesByLabel.reduce((sum, row) => sum + row.total, 0)
+    ),
+    dec.earnedExpenses
+  );
+});
