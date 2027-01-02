@@ -1,0 +1,1596 @@
+{
+  "schemaVersion": 1,
+  "currency": "INR",
+  "moneyUnit": "integer_paise",
+  "roundingRule": "half_up_to_nearest_paisa",
+  "description": "Canonical cross-platform parity golden fixtures shared between Rashmi Products Web (TypeScript) and Android (Kotlin) domain engines. All monetary expectations are in exact integer paise (100 paise = ₹1.00).",
+  "fixtures": [
+    {
+      "id": "accrual-01-jan-w1-dec-rent-labour",
+      "suite": "accrual",
+      "kind": "monthly-accrual-audit",
+      "title": "Dec Rent (UPI) & Labour (Cash) paid Jan 3 with accrualMonth=2026-12: pouch drops on paid date, P&L counts in Dec, zero double-counting",
+      "input": {
+        "todayISO": "2027-01-31",
+        "cashBoxMode": "continuous",
+        "days": {
+          "2026-12-31": {
+            "entries": [
+              { "id": "dec-sales", "type": "income", "party": "Anand Sweets", "amount": 187040, "mode": "cash", "createdAt": "2026-12-31T19:00:00.000Z" }
+            ]
+          },
+          "2027-01-02": {
+            "entries": [
+              { "id": "jan-gas", "type": "expense", "party": "Gas", "amount": 1600, "mode": "cash", "createdAt": "2027-01-02T10:00:00.000Z" }
+            ]
+          },
+          "2027-01-03": {
+            "entries": [
+              { "id": "jan-labour", "type": "expense", "party": "Labour", "amount": 60000, "mode": "cash", "accrualMonth": "2026-12", "createdAt": "2027-01-03T10:00:00.000Z" },
+              { "id": "jan-rent", "type": "expense", "party": "Rent", "amount": 30000, "mode": "upi", "accrualMonth": "2026-12", "createdAt": "2027-01-03T11:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "daySummaries": {
+          "2026-12-31": { "closingCashPaise": 18704000, "upiNetPaise": 0 },
+          "2027-01-02": { "openingCashPaise": 18704000, "closingCashPaise": 18544000, "upiNetPaise": 0 },
+          "2027-01-03": { "openingCashPaise": 18544000, "closingCashPaise": 12544000, "cashExpensesPaise": 6000000, "upiExpensesPaise": 3000000, "upiNetPaise": -3000000 }
+        },
+        "months": {
+          "2026-12": {
+            "cashExpensesPaise": 0,
+            "operatingExpensesPaise": 0,
+            "earnedExpensesPaise": 9000000,
+            "accrualExpensesIncludedPaise": 9000000,
+            "accrualExpensesExcludedPaise": 0,
+            "netProfitPaise": 18704000,
+            "earnedProfitPaise": 9704000,
+            "closingCashPaise": 18704000,
+            "earnedExpensesByLabel": [
+              { "name": "Labour", "totalPaise": 6000000, "cashPaise": 6000000, "upiPaise": 0, "accrualNote": "Paid in Jan" },
+              { "name": "Rent", "totalPaise": 3000000, "cashPaise": 0, "upiPaise": 3000000, "accrualNote": "Paid in Jan" }
+            ]
+          },
+          "2027-01": {
+            "cashExpensesPaise": 6160000,
+            "operatingExpensesPaise": 9160000,
+            "earnedExpensesPaise": 160000,
+            "accrualExpensesIncludedPaise": 0,
+            "accrualExpensesExcludedPaise": 9000000,
+            "netProfitPaise": -9160000,
+            "earnedProfitPaise": -160000,
+            "closingCashPaise": 12544000,
+            "earnedExpensesByLabel": [
+              { "name": "Gas", "totalPaise": 160000, "cashPaise": 160000, "upiPaise": 0 }
+            ]
+          }
+        },
+        "zeroDoubleCountMonths": ["2026-12", "2027-01"]
+      }
+    },
+    {
+      "id": "accrual-02-multi-month-paid-in-other-months",
+      "suite": "accrual",
+      "kind": "monthly-accrual-audit",
+      "title": "Dec Rent split across Jan and Feb payments produces 'Paid in other months' badge and exact sum",
+      "input": {
+        "todayISO": "2027-03-01",
+        "cashBoxMode": "continuous",
+        "days": {
+          "2026-12-15": {
+            "entries": [
+              { "id": "dec-inc", "type": "income", "party": "Suruchi Sweets", "amount": 50000, "mode": "cash", "createdAt": "2026-12-15T18:00:00.000Z" }
+            ]
+          },
+          "2027-01-04": {
+            "entries": [
+              { "id": "rent-p1", "type": "expense", "party": "Rent", "amount": 15000, "mode": "upi", "accrualMonth": "2026-12", "createdAt": "2027-01-04T10:00:00.000Z" }
+            ]
+          },
+          "2027-02-02": {
+            "entries": [
+              { "id": "rent-p2", "type": "expense", "party": "Rent", "amount": 15000, "mode": "cash", "accrualMonth": "2026-12", "createdAt": "2027-02-02T10:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "months": {
+          "2026-12": {
+            "operatingExpensesPaise": 0,
+            "earnedExpensesPaise": 3000000,
+            "earnedProfitPaise": 2000000,
+            "earnedExpensesByLabel": [
+              { "name": "Rent", "totalPaise": 3000000, "cashPaise": 1500000, "upiPaise": 1500000, "accrualNote": "Paid in other months" }
+            ]
+          },
+          "2027-01": { "earnedExpensesPaise": 0, "accrualExpensesExcludedPaise": 1500000 },
+          "2027-02": { "earnedExpensesPaise": 0, "accrualExpensesExcludedPaise": 1500000 }
+        },
+        "zeroDoubleCountMonths": ["2026-12", "2027-01", "2027-02"]
+      }
+    },
+    {
+      "id": "accrual-03-same-month-income-invalid-and-custom-range",
+      "suite": "accrual",
+      "kind": "monthly-accrual-audit",
+      "title": "Same-month, income, and malformed accrualMonth are ignored; custom range stays strictly cash-basis",
+      "input": {
+        "todayISO": "2027-01-31",
+        "cashBoxMode": "continuous",
+        "days": {
+          "2027-01-03": {
+            "entries": [
+              { "id": "inc-bad", "type": "income", "party": "Anand Sweets", "amount": 5000, "mode": "cash", "accrualMonth": "2026-12", "createdAt": "2027-01-03T09:00:00.000Z" },
+              { "id": "exp-same", "type": "expense", "party": "Dal", "amount": 100, "mode": "cash", "accrualMonth": "2027-01", "createdAt": "2027-01-03T10:00:00.000Z" },
+              { "id": "exp-bad13", "type": "expense", "party": "Oil", "amount": 200, "mode": "cash", "accrualMonth": "2026-13", "createdAt": "2027-01-03T11:00:00.000Z" },
+              { "id": "exp-text", "type": "expense", "party": "Gas", "amount": 300, "mode": "cash", "accrualMonth": "invalid", "createdAt": "2027-01-03T12:00:00.000Z" },
+              { "id": "exp-valid", "type": "expense", "party": "Rent", "amount": 400, "mode": "cash", "accrualMonth": "2026-12", "createdAt": "2027-01-03T13:00:00.000Z" }
+            ]
+          }
+        },
+        "customRange": { "startDate": "2027-01-01", "endDate": "2027-01-31" }
+      },
+      "expected": {
+        "months": {
+          "2027-01": {
+            "operatingExpensesPaise": 100000,
+            "earnedExpensesPaise": 60000,
+            "accrualExpensesIncludedPaise": 0,
+            "accrualExpensesExcludedPaise": 40000,
+            "earnedProfitPaise": 440000
+          }
+        },
+        "customRange": {
+          "operatingExpensesPaise": 100000,
+          "earnedExpensesPaise": 100000,
+          "accrualExpensesIncludedPaise": 0,
+          "accrualExpensesExcludedPaise": 0,
+          "earnedProfitPaise": 400000
+        }
+      }
+    },
+    {
+      "id": "accrual-04-mtd-mom-out-of-window-exclusion",
+      "suite": "accrual",
+      "kind": "monthly-accrual-audit",
+      "title": "Adversarial MTD MoM regression: Dec 20 cross-month expense outside Dec 1-5 MTD window must not make prevExpenses negative",
+      "input": {
+        "todayISO": "2027-01-05",
+        "cashBoxMode": "continuous",
+        "days": {
+          "2026-12-03": {
+            "entries": [
+              { "id": "dec3-inc", "type": "income", "party": "Anand Sweets", "amount": 50000, "mode": "cash", "createdAt": "2026-12-03T18:00:00.000Z" },
+              { "id": "dec3-exp", "type": "expense", "party": "Dal", "amount": 10000, "mode": "cash", "createdAt": "2026-12-03T19:00:00.000Z" }
+            ]
+          },
+          "2026-12-20": {
+            "entries": [
+              { "id": "dec20-nov-rent", "type": "expense", "party": "Rent", "amount": 30000, "mode": "upi", "accrualMonth": "2026-11", "createdAt": "2026-12-20T10:00:00.000Z" }
+            ]
+          },
+          "2027-01-03": {
+            "entries": [
+              { "id": "jan3-inc", "type": "income", "party": "Anand Sweets", "amount": 60000, "mode": "cash", "createdAt": "2027-01-03T18:00:00.000Z" },
+              { "id": "jan3-exp", "type": "expense", "party": "Dal", "amount": 12000, "mode": "cash", "createdAt": "2027-01-03T19:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "months": {
+          "2027-01": {
+            "earnedExpensesPaise": 1200000,
+            "earnedProfitPaise": 4800000,
+            "momComparison": {
+              "isSamePeriodMTD": true,
+              "prevExpensesPaise": 1000000,
+              "prevEarnedNetPaise": 4000000,
+              "expenseDeltaPaise": 200000,
+              "earnedDeltaPaise": 800000
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "accrual-05-fractional-paise-conservation",
+      "suite": "accrual",
+      "kind": "monthly-accrual-audit",
+      "title": "Fractional paise accrual expenses conserve totals to exact paise across Dec and Jan",
+      "input": {
+        "todayISO": "2027-01-31",
+        "cashBoxMode": "continuous",
+        "days": {
+          "2026-12-30": {
+            "entries": [
+              { "id": "inc-1", "type": "income", "party": "Anand Sweets", "amount": 25000.55, "mode": "cash", "createdAt": "2026-12-30T18:00:00.000Z" }
+            ]
+          },
+          "2027-01-02": {
+            "entries": [
+              { "id": "exp-dec", "type": "expense", "party": "Labour", "amount": 12345.67, "mode": "cash", "accrualMonth": "2026-12", "createdAt": "2027-01-02T10:00:00.000Z" },
+              { "id": "exp-jan", "type": "expense", "party": "Sugar", "amount": 89.33, "mode": "cash", "createdAt": "2027-01-02T11:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "months": {
+          "2026-12": { "earnedExpensesPaise": 1234567, "earnedProfitPaise": 1265488 },
+          "2027-01": { "operatingExpensesPaise": 1243500, "earnedExpensesPaise": 8933, "earnedProfitPaise": -8933 }
+        },
+        "zeroDoubleCountMonths": ["2026-12", "2027-01"]
+      }
+    },
+    {
+      "id": "cashbox-01-monthly-reset-separate-pouches",
+      "suite": "cashbox",
+      "kind": "prior-month-bag-audit",
+      "title": "monthly-reset separate physical pouches: Jan 1 resets to ₹0, Prior-Month Bag pill separates Dec ₹80,000 from Jan ₹12,500",
+      "input": {
+        "cashBoxMode": "monthly-reset",
+        "selectedDate": "2027-01-02",
+        "days": {
+          "2026-12-31": {
+            "entries": [
+              { "id": "d1", "type": "income", "party": "Anand Sweets", "amount": 80000, "mode": "cash", "createdAt": "2026-12-31T18:00:00.000Z" }
+            ]
+          },
+          "2027-01-02": {
+            "entries": [
+              { "id": "j1", "type": "income", "party": "Suruchi Sweets", "amount": 12500, "mode": "cash", "createdAt": "2027-01-02T18:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "selectedDaySummary": {
+          "openingCashPaise": 0,
+          "openingSource": "month-reset",
+          "closingCashPaise": 1250000
+        },
+        "priorMonthBag": {
+          "prevYearMonth": "2026-12",
+          "prevMonthShort": "Dec",
+          "settleDate": "2026-12-31",
+          "priorBagAmountPaise": 8000000,
+          "thisMonthShort": "Jan",
+          "thisMonthPureCashPaise": 1250000,
+          "isSeparatePouch": true
+        }
+      }
+    },
+    {
+      "id": "cashbox-02-continuous-carried-bag",
+      "suite": "cashbox",
+      "kind": "prior-month-bag-audit",
+      "title": "continuous mode carries Dec ₹80,000 into Jan closing ₹92,500 and subtracts prior bag for pure Jan cash ₹12,500",
+      "input": {
+        "cashBoxMode": "continuous",
+        "selectedDate": "2027-01-02",
+        "days": {
+          "2026-12-31": {
+            "entries": [
+              { "id": "d1", "type": "income", "party": "Anand Sweets", "amount": 80000, "mode": "cash", "createdAt": "2026-12-31T18:00:00.000Z" }
+            ]
+          },
+          "2027-01-02": {
+            "entries": [
+              { "id": "j1", "type": "income", "party": "Suruchi Sweets", "amount": 12500, "mode": "cash", "createdAt": "2027-01-02T18:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "selectedDaySummary": {
+          "openingCashPaise": 8000000,
+          "openingSource": "carried",
+          "closingCashPaise": 9250000
+        },
+        "priorMonthBag": {
+          "prevYearMonth": "2026-12",
+          "prevMonthShort": "Dec",
+          "settleDate": "2026-12-31",
+          "priorBagAmountPaise": 8000000,
+          "thisMonthShort": "Jan",
+          "thisMonthPureCashPaise": 1250000,
+          "isSeparatePouch": false
+        }
+      }
+    },
+    {
+      "id": "cashbox-03-daily-zero-no-carry-no-pill",
+      "suite": "cashbox",
+      "kind": "prior-month-bag-audit",
+      "title": "daily-zero mode never carries closing cash and hides Prior-Month Bag pill",
+      "input": {
+        "cashBoxMode": "daily-zero",
+        "selectedDate": "2027-01-02",
+        "days": {
+          "2026-12-31": {
+            "entries": [
+              { "id": "d1", "type": "income", "party": "Anand Sweets", "amount": 80000, "mode": "cash", "createdAt": "2026-12-31T18:00:00.000Z" }
+            ]
+          },
+          "2027-01-02": {
+            "entries": [
+              { "id": "j1", "type": "income", "party": "Suruchi Sweets", "amount": 12500, "mode": "cash", "createdAt": "2027-01-02T18:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "selectedDaySummary": {
+          "openingCashPaise": 0,
+          "openingSource": "zero",
+          "closingCashPaise": 1250000
+        },
+        "priorMonthBag": null
+      }
+    },
+    {
+      "id": "cashbox-04-prior-bag-vanishes-at-zero-and-negative",
+      "suite": "cashbox",
+      "kind": "prior-month-bag-audit",
+      "title": "Prior-Month Bag pill vanishes at ₹0 (settled via Owner Draw) and on negative shortfall",
+      "input": {
+        "cashBoxMode": "monthly-reset",
+        "selectedDate": "2027-01-02",
+        "days": {
+          "2026-12-31": {
+            "cashDeposited": 80000,
+            "cashDepositedTarget": "owner",
+            "entries": [
+              { "id": "d1", "type": "income", "party": "Anand Sweets", "amount": 80000, "mode": "cash", "createdAt": "2026-12-31T18:00:00.000Z" }
+            ]
+          },
+          "2027-01-02": {
+            "entries": [
+              { "id": "j1", "type": "income", "party": "Suruchi Sweets", "amount": 5000, "mode": "cash", "createdAt": "2027-01-02T18:00:00.000Z" }
+            ]
+          }
+        },
+        "negativeVariant": {
+          "cashBoxMode": "continuous",
+          "selectedDate": "2027-01-02",
+          "days": {
+            "2026-12-31": {
+              "entries": [
+                { "id": "e1", "type": "expense", "party": "Rent", "amount": 500, "mode": "cash", "createdAt": "2026-12-31T18:00:00.000Z" }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "selectedDaySummary": {
+          "openingCashPaise": 0,
+          "openingSource": "month-reset",
+          "closingCashPaise": 500000
+        },
+        "priorMonthBag": null,
+        "negativeVariantPriorMonthBag": null
+      }
+    },
+    {
+      "id": "cashbox-05-actual-count-override-and-variance-bridge",
+      "suite": "cashbox",
+      "kind": "cash-bridge-audit",
+      "title": "Actual count override carries effectiveClosingCash forward and Cash Reconciliation Bridge foots with variance + float + owner draw + manual override",
+      "input": {
+        "todayISO": "2027-01-31",
+        "cashBoxMode": "continuous",
+        "statementRange": { "startDate": "2026-12-30", "endDate": "2027-01-03" },
+        "days": {
+          "2026-12-30": {
+            "openingCashOverride": 1000,
+            "cashAdded": 500,
+            "cashAddedSource": "pocket",
+            "actualCashCount": 5350,
+            "entries": [
+              { "id": "inc-30", "type": "income", "party": "Anand Sweets", "amount": 4000, "mode": "cash", "createdAt": "2026-12-30T18:00:00.000Z" }
+            ]
+          },
+          "2026-12-31": {
+            "cashDeposited": 350,
+            "cashDepositedTarget": "reimburse",
+            "entries": []
+          },
+          "2027-01-02": {
+            "openingCashOverride": 6000,
+            "cashDeposited": 1000,
+            "cashDepositedTarget": "owner",
+            "entries": [
+              { "id": "inc-02", "type": "income", "party": "Suruchi Sweets", "amount": 2500, "mode": "cash", "createdAt": "2027-01-02T18:00:00.000Z" }
+            ]
+          }
+        }
+      },
+      "expected": {
+        "daySummaries": {
+          "2026-12-30": { "closingCashPaise": 550000, "actualCashCountPaise": 535000, "countVariancePaise": -15000, "effectiveClosingCashPaise": 535000 },
+          "2026-12-31": { "openingCashPaise": 535000, "closingCashPaise": 500000, "carriedFromActualCount": true },
+          "2027-01-02": { "openingCashPaise": 600000, "openingSource": "manual", "closingCashPaise": 750000 }
+        },
+        "bridge": {
+          "openingCashPaise": 100000,
+          "closingCashPaise": 750000,
+          "totalCountVariancePaise": -15000,
+          "manualOpeningAdjustmentPaise": 100000,
+          "pocketFloatAddedPaise": 50000,
+          "reimbursedToPocketPaise": 35000,
+          "netPocketReimbursementDuePaise": 15000,
+          "ownerDrawTotalPaise": 100000
+        }
+      }
+    },
+    {
+      "id": "cashbox-06-leap-vs-non-leap-feb-boundary",
+      "suite": "cashbox",
+      "kind": "prior-month-bag-audit",
+      "title": "Leap year Feb 29 (2024) vs non-leap year Feb 28 (2027) settleDate boundaries in Prior-Month Bag",
+      "input": {
+        "cashBoxMode": "monthly-reset",
+        "selectedDate": "2024-03-01",
+        "days": {
+          "2024-02-29": {
+            "entries": [
+              { "id": "leap-1", "type": "income", "party": "Anand Sweets", "amount": 4200, "mode": "cash", "createdAt": "2024-02-29T18:00:00.000Z" }
+            ]
+          }
+        },
+        "nonLeapVariant": {
+          "cashBoxMode": "monthly-reset",
+          "selectedDate": "2027-03-01",
+          "days": {
+            "2027-02-28": {
+              "entries": [
+                { "id": "nonleap-1", "type": "income", "party": "Anand Sweets", "amount": 3100, "mode": "cash", "createdAt": "2027-02-28T18:00:00.000Z" }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "priorMonthBag": {
+          "prevYearMonth": "2024-02",
+          "prevMonthShort": "Feb",
+          "settleDate": "2024-02-29",
+          "priorBagAmountPaise": 420000,
+          "thisMonthShort": "Mar",
+          "thisMonthPureCashPaise": 0,
+          "isSeparatePouch": true
+        },
+        "nonLeapPriorMonthBag": {
+          "prevYearMonth": "2027-02",
+          "prevMonthShort": "Feb",
+          "settleDate": "2027-02-28",
+          "priorBagAmountPaise": 310000,
+          "thisMonthShort": "Mar",
+          "thisMonthPureCashPaise": 0,
+          "isSeparatePouch": true
+        }
+      }
+    },
+    {
+      "id": "udhari-01-targeted-order-plus-fifo-overflow",
+      "suite": "udhari",
+      "kind": "udhari-allocation-and-cues",
+      "title": "Hybrid targeted orderId overpayment spills FIFO to oldest month; subsequent lump sum drains chronologically",
+      "input": {
+        "orders": [
+          { "id": "o-dec", "date": "2026-12-10", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 10, "unit": "pkt", "unitRate": 100, "amount": 1000, "createdAt": "2026-12-10T10:00:00.000Z" },
+          { "id": "o-jan", "date": "2027-01-10", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 20, "unit": "pkt", "unitRate": 100, "amount": 2000, "createdAt": "2027-01-10T10:00:00.000Z" },
+          { "id": "o-feb", "date": "2027-02-10", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 15, "unit": "pkt", "unitRate": 100, "amount": 1500, "createdAt": "2027-02-10T10:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "p-target", "date": "2027-02-12", "customer": "Khedekar", "amount": 2000, "mode": "upi", "orderId": "o-feb", "ledgerEntryId": "e-1", "createdAt": "2027-02-12T10:00:00.000Z" },
+          { "id": "p-lump", "date": "2027-02-15", "customer": "Khedekar", "amount": 1200, "mode": "cash", "ledgerEntryId": "e-2", "createdAt": "2027-02-15T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "customerBalancePaise": 130000,
+        "orderAllocations": {
+          "o-dec": { "paidTowardPaise": 100000, "remainingPaise": 0 },
+          "o-jan": { "paidTowardPaise": 70000, "remainingPaise": 130000 },
+          "o-feb": { "paidTowardPaise": 150000, "remainingPaise": 0 }
+        },
+        "paymentAttributions": {
+          "p-target": {
+            "months": [
+              { "yearMonth": "2026-12", "amountPaise": 50000 },
+              { "yearMonth": "2027-02", "amountPaise": 150000 }
+            ],
+            "advancePaise": 0
+          },
+          "p-lump": {
+            "months": [
+              { "yearMonth": "2026-12", "amountPaise": 50000 },
+              { "yearMonth": "2027-01", "amountPaise": 70000 }
+            ],
+            "advancePaise": 0
+          }
+        },
+        "cues": [
+          { "paymentId": "p-target", "entryDate": "2027-02-12", "rawNote": "Udhari payment", "label": "For Dec & Feb Udhari", "isPriorMonth": true },
+          { "paymentId": "p-lump", "entryDate": "2027-02-15", "rawNote": "Udhari · Cash at counter", "label": "For Dec & Jan Udhari", "isPriorMonth": true, "extraNote": "Cash at counter" }
+        ]
+      }
+    },
+    {
+      "id": "udhari-02-dangling-and-whitespace-orderid",
+      "suite": "udhari",
+      "kind": "udhari-allocation-and-cues",
+      "title": "Dangling deleted orderId falls back to FIFO; whitespace-padded orderId trims and matches target order",
+      "input": {
+        "orders": [
+          { "id": "ord-1", "date": "2026-12-05", "customer": "Salvi", "productName": "Telpoli", "quantity": 10, "unit": "pkt", "unitRate": 50, "amount": 500, "createdAt": "2026-12-05T10:00:00.000Z" },
+          { "id": "ord-2", "date": "2027-01-05", "customer": "Salvi", "productName": "Telpoli", "quantity": 10, "unit": "pkt", "unitRate": 60, "amount": 600, "createdAt": "2027-01-05T10:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "p-trim", "date": "2027-01-06", "customer": "Salvi", "amount": 600, "mode": "upi", "orderId": "  ord-2  ", "ledgerEntryId": "e-1", "createdAt": "2027-01-06T10:00:00.000Z" },
+          { "id": "p-dangle", "date": "2027-01-07", "customer": "Salvi", "amount": 300, "mode": "cash", "orderId": "ord-deleted", "ledgerEntryId": "e-2", "createdAt": "2027-01-07T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "customerBalancePaise": 20000,
+        "orderAllocations": {
+          "ord-1": { "paidTowardPaise": 30000, "remainingPaise": 20000 },
+          "ord-2": { "paidTowardPaise": 60000, "remainingPaise": 0 }
+        },
+        "paymentAttributions": {
+          "p-trim": {
+            "months": [{ "yearMonth": "2027-01", "amountPaise": 60000 }],
+            "advancePaise": 0
+          },
+          "p-dangle": {
+            "months": [{ "yearMonth": "2026-12", "amountPaise": 30000 }],
+            "advancePaise": 0
+          }
+        },
+        "cues": [
+          { "paymentId": "p-trim", "entryDate": "2027-01-06", "label": "For Jan Udhari", "isPriorMonth": false },
+          { "paymentId": "p-dangle", "entryDate": "2027-01-07", "label": "For Dec Udhari", "isPriorMonth": true }
+        ]
+      }
+    },
+    {
+      "id": "udhari-03-multi-month-advance-and-cross-year-cues",
+      "suite": "udhari",
+      "kind": "udhari-allocation-and-cues",
+      "title": "3-month ('For Dec, Jan & Feb Udhari'), 4-month compact, advance clause, pure advance, and cross-year collision cues",
+      "input": {
+        "orders": [
+          { "id": "c1-dec", "date": "2026-12-10", "customer": "ThreeMo", "productName": "Puranpoli", "quantity": 10, "unit": "pkt", "unitRate": 100, "amount": 1000, "createdAt": "2026-12-10T10:00:00.000Z" },
+          { "id": "c1-jan", "date": "2027-01-10", "customer": "ThreeMo", "productName": "Puranpoli", "quantity": 10, "unit": "pkt", "unitRate": 100, "amount": 1000, "createdAt": "2027-01-10T10:00:00.000Z" },
+          { "id": "c1-feb", "date": "2027-02-10", "customer": "ThreeMo", "productName": "Puranpoli", "quantity": 10, "unit": "pkt", "unitRate": 100, "amount": 1000, "createdAt": "2027-02-10T10:00:00.000Z" },
+          { "id": "c2-oct", "date": "2026-10-05", "customer": "FourMo", "productName": "Ladu", "quantity": 1, "unit": "kg", "unitRate": 500, "amount": 500, "createdAt": "2026-10-05T10:00:00.000Z" },
+          { "id": "c2-nov", "date": "2026-11-05", "customer": "FourMo", "productName": "Ladu", "quantity": 1, "unit": "kg", "unitRate": 500, "amount": 500, "createdAt": "2026-11-05T10:00:00.000Z" },
+          { "id": "c2-dec", "date": "2026-12-05", "customer": "FourMo", "productName": "Ladu", "quantity": 1, "unit": "kg", "unitRate": 500, "amount": 500, "createdAt": "2026-12-05T10:00:00.000Z" },
+          { "id": "c2-jan", "date": "2027-01-05", "customer": "FourMo", "productName": "Ladu", "quantity": 1, "unit": "kg", "unitRate": 500, "amount": 500, "createdAt": "2027-01-05T10:00:00.000Z" },
+          { "id": "c3-dec26", "date": "2026-12-15", "customer": "CrossYr", "productName": "Theple", "quantity": 5, "unit": "pkt", "unitRate": 100, "amount": 500, "createdAt": "2026-12-15T10:00:00.000Z" },
+          { "id": "c3-dec27", "date": "2027-12-15", "customer": "CrossYr", "productName": "Theple", "quantity": 5, "unit": "pkt", "unitRate": 100, "amount": 500, "createdAt": "2027-12-15T10:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "p-3mo", "date": "2027-03-01", "customer": "ThreeMo", "amount": 3000, "mode": "upi", "ledgerEntryId": "e-3mo", "createdAt": "2027-03-01T10:00:00.000Z" },
+          { "id": "p-4mo-adv", "date": "2027-02-01", "customer": "FourMo", "amount": 2500, "mode": "cash", "ledgerEntryId": "e-4mo", "createdAt": "2027-02-01T10:00:00.000Z" },
+          { "id": "p-crossyr", "date": "2028-01-02", "customer": "CrossYr", "amount": 1000, "mode": "upi", "ledgerEntryId": "e-yr", "createdAt": "2028-01-02T10:00:00.000Z" },
+          { "id": "p-pure-adv", "date": "2027-01-15", "customer": "NewBuyer", "amount": 1500, "mode": "cash", "ledgerEntryId": "e-adv", "createdAt": "2027-01-15T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "paymentAttributions": {
+          "p-3mo": {
+            "months": [
+              { "yearMonth": "2026-12", "amountPaise": 100000 },
+              { "yearMonth": "2027-01", "amountPaise": 100000 },
+              { "yearMonth": "2027-02", "amountPaise": 100000 }
+            ],
+            "advancePaise": 0
+          },
+          "p-4mo-adv": {
+            "months": [
+              { "yearMonth": "2026-10", "amountPaise": 50000 },
+              { "yearMonth": "2026-11", "amountPaise": 50000 },
+              { "yearMonth": "2026-12", "amountPaise": 50000 },
+              { "yearMonth": "2027-01", "amountPaise": 50000 }
+            ],
+            "advancePaise": 50000
+          },
+          "p-pure-adv": {
+            "months": [],
+            "advancePaise": 150000
+          }
+        },
+        "cues": [
+          { "paymentId": "p-3mo", "entryDate": "2027-03-01", "label": "For Dec, Jan & Feb Udhari", "isPriorMonth": true },
+          { "paymentId": "p-4mo-adv", "entryDate": "2027-02-01", "label": "For Oct–Jan Udhari (4 mos) · ₹500 advance", "isPriorMonth": true },
+          { "paymentId": "p-crossyr", "entryDate": "2028-01-02", "label": "For Dec '26 & Dec '27 Udhari", "isPriorMonth": true },
+          { "paymentId": "p-pure-adv", "entryDate": "2027-01-15", "label": "Udhari advance", "isPriorMonth": false }
+        ]
+      }
+    },
+    {
+      "id": "udhari-04-overpayment-advance-and-net-rollforward",
+      "suite": "udhari",
+      "kind": "udhari-rollforward-and-cohorts",
+      "title": "Advance-to-pending & pending-to-advance crossings keep Opening Net + Billed - Recd === Closing Net exact",
+      "input": {
+        "todayISO": "2027-02-15",
+        "statementMonth": "2027-01",
+        "cohortCurrentMonth": "2027-01",
+        "orders": [
+          { "id": "a-dec", "date": "2026-12-10", "customer": "Alpha", "productName": "Puranpoli", "quantity": 100, "unit": "pkt", "unitRate": 100, "amount": 10000, "createdAt": "2026-12-10T10:00:00.000Z" },
+          { "id": "a-jan", "date": "2027-01-08", "customer": "Alpha", "productName": "Puranpoli", "quantity": 20, "unit": "pkt", "unitRate": 100, "amount": 2000, "createdAt": "2027-01-08T10:00:00.000Z" },
+          { "id": "b-jan", "date": "2027-01-12", "customer": "Beta", "productName": "Modak", "quantity": 200, "unit": "pc", "unitRate": 25, "amount": 5000, "createdAt": "2027-01-12T10:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "b-adv", "date": "2026-12-05", "customer": "Beta", "amount": 2000, "mode": "cash", "ledgerEntryId": "e-b-adv", "createdAt": "2026-12-05T10:00:00.000Z" },
+          { "id": "a-overpay", "date": "2027-01-20", "customer": "Alpha", "amount": 15000, "mode": "upi", "ledgerEntryId": "e-a-pay", "createdAt": "2027-01-20T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "rollForward": {
+          "openingPendingPaise": 1000000,
+          "openingAdvancePaise": 200000,
+          "openingNetPaise": 800000,
+          "billedPaise": 700000,
+          "collectedPaise": 1500000,
+          "closingPendingPaise": 300000,
+          "closingAdvancePaise": 300000,
+          "closingNetPaise": 0
+        }
+      }
+    },
+    {
+      "id": "udhari-05-month-cohorts-and-closed-realization",
+      "suite": "udhari",
+      "kind": "udhari-rollforward-and-cohorts",
+      "title": "Month cohorts conserve billed - cleared === unpaid, hide cleared months unless selected, and closed Dec tracks live realization",
+      "input": {
+        "todayISO": "2027-02-20",
+        "statementMonth": "2026-12",
+        "cohortCurrentMonth": "2027-02",
+        "orders": [
+          { "id": "d-a", "date": "2026-12-10", "customer": "Aarekar", "productName": "Shakarpali", "quantity": 10, "unit": "kg", "unitRate": 400, "amount": 4000, "createdAt": "2026-12-10T10:00:00.000Z" },
+          { "id": "d-b", "date": "2026-12-15", "customer": "Bhide", "productName": "Puranpoli", "quantity": 60, "unit": "pkt", "unitRate": 100, "amount": 6000, "createdAt": "2026-12-15T10:00:00.000Z" },
+          { "id": "j-b", "date": "2027-01-12", "customer": "Bhide", "productName": "Telpoli", "quantity": 50, "unit": "pkt", "unitRate": 100, "amount": 5000, "createdAt": "2027-01-12T10:00:00.000Z" },
+          { "id": "f-b", "date": "2027-02-05", "customer": "Bhide", "productName": "Theple", "quantity": 20, "unit": "pkt", "unitRate": 100, "amount": 2000, "createdAt": "2027-02-05T10:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "p-a", "date": "2027-01-04", "customer": "Aarekar", "amount": 4000, "mode": "upi", "ledgerEntryId": "e-a", "createdAt": "2027-01-04T10:00:00.000Z" },
+          { "id": "p-b", "date": "2027-01-20", "customer": "Bhide", "amount": 8000, "mode": "cash", "ledgerEntryId": "e-b", "createdAt": "2027-01-20T10:00:00.000Z" }
+        ],
+        "viewQuery": { "monthKey": null, "tab": "pending", "search": "Shakarpali" }
+      },
+      "expected": {
+        "rollForward": {
+          "openingPendingPaise": 0,
+          "openingAdvancePaise": 0,
+          "openingNetPaise": 0,
+          "billedPaise": 1000000,
+          "collectedPaise": 0,
+          "closingPendingPaise": 1000000,
+          "closingAdvancePaise": 0,
+          "closingNetPaise": 1000000
+        },
+        "cohortLive": {
+          "billedPaise": 1000000,
+          "stillUnpaidTodayPaise": 0,
+          "clearedAfterPeriodPaise": 1000000,
+          "pendingCustomersToday": 0,
+          "clearedCustomersToday": 2
+        },
+        "visiblePillMonthKeys": ["2027-01", "2027-02"],
+        "cohortsByMonth": {
+          "2026-12": { "billedPaise": 1000000, "clearedPaise": 1000000, "unpaidPaise": 0 },
+          "2027-01": { "billedPaise": 500000, "clearedPaise": 200000, "unpaidPaise": 300000 },
+          "2027-02": { "billedPaise": 200000, "clearedPaise": 0, "unpaidPaise": 200000 }
+        },
+        "viewQueryResult": {
+          "customerNames": ["Aarekar"],
+          "pendingCount": 1,
+          "clearedCount": 1,
+          "isCrossTabSearch": true
+        }
+      }
+    },
+    {
+      "id": "udhari-06-orphan-and-cross-period-earned-profit",
+      "suite": "udhari",
+      "kind": "udhari-earned-profit-audit",
+      "title": "Orphan Udhari payment never subtracts from earnedProfit; cross-period linked entry reverses only in entry month; salesByParty foots to earnedIncome",
+      "input": {
+        "todayISO": "2027-02-15",
+        "days": {
+          "2026-12-10": {
+            "entries": [
+              { "id": "inc-anand", "type": "income", "party": "Anand Sweets", "amount": 8000, "mode": "cash", "createdAt": "2026-12-10T18:00:00.000Z" }
+            ]
+          },
+          "2027-01-02": {
+            "entries": [
+              { "id": "inc-cross-link", "type": "income", "party": "Khedekar", "amount": 5000, "mode": "upi", "udhariPaymentId": "pay-cross", "createdAt": "2027-01-02T10:00:00.000Z" },
+              { "id": "inc-anand-jan", "type": "income", "party": "Anand Sweets", "amount": 3000, "mode": "cash", "createdAt": "2027-01-02T18:00:00.000Z" }
+            ]
+          }
+        },
+        "orders": [
+          { "id": "o-dec", "date": "2026-12-15", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 50, "unit": "pkt", "unitRate": 100, "amount": 5000, "createdAt": "2026-12-15T10:00:00.000Z" },
+          { "id": "o-jan", "date": "2027-01-10", "customer": "Salvi", "productName": "Telpoli", "quantity": 25, "unit": "pkt", "unitRate": 100, "amount": 2500, "createdAt": "2027-01-10T10:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "pay-cross", "date": "2026-12-31", "customer": "Khedekar", "amount": 5000, "mode": "upi", "ledgerEntryId": "inc-cross-link", "createdAt": "2026-12-31T23:55:00.000Z" },
+          { "id": "pay-orphan", "date": "2026-12-20", "customer": "Salvi", "amount": 1000, "mode": "cash", "ledgerEntryId": "missing-entry", "createdAt": "2026-12-20T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "months": {
+          "2026-12": {
+            "totalIncomePaise": 800000,
+            "udhariCollectedThisMonthPaise": 600000,
+            "linkedUdhariCollectedThisMonthPaise": 0,
+            "earnedIncomePaise": 1300000,
+            "earnedProfitPaise": 1300000
+          },
+          "2027-01": {
+            "totalIncomePaise": 800000,
+            "linkedUdhariCollectedThisMonthPaise": 500000,
+            "udhariBilledThisMonthPaise": 250000,
+            "earnedIncomePaise": 550000,
+            "earnedProfitPaise": 550000,
+            "salesByPartyTotalPaise": 550000,
+            "salesByPartyNames": ["Anand Sweets", "Salvi"]
+          }
+        }
+      }
+    },
+    {
+      "id": "udhari-07-paise-rounding-and-fractional-kg-delivery",
+      "suite": "udhari",
+      "kind": "udhari-paise-rounding",
+      "title": "Fractional kg + delivery half-up paise rounding (0.25 * 100.10 = 25.03, 1.5 * 333.33 + 40 = 540.00) with fractional settlements",
+      "input": {
+        "calculations": [
+          { "quantity": 1.5, "unitRate": 333.33, "deliveryCharge": 40 },
+          { "quantity": 0.25, "unitRate": 100.1, "deliveryCharge": 0 },
+          { "quantity": 0.125, "unitRate": 600, "deliveryCharge": 25.5 }
+        ],
+        "orders": [
+          { "id": "o1", "date": "2027-01-01", "customer": "Desai", "productName": "Shakarpali", "quantity": 1.5, "unit": "kg", "unitRate": 333.33, "deliveryCharge": 40, "amount": 540, "createdAt": "2027-01-01T10:00:00.000Z" },
+          { "id": "o2", "date": "2027-01-02", "customer": "Desai", "productName": "Shakarpali", "quantity": 0.25, "unit": "kg", "unitRate": 100.1, "amount": 25.03, "createdAt": "2027-01-02T10:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "p1", "date": "2027-01-03", "customer": "Desai", "amount": 100.05, "mode": "cash", "ledgerEntryId": "e1", "createdAt": "2027-01-03T10:00:00.000Z" },
+          { "id": "p2", "date": "2027-01-04", "customer": "Desai", "amount": 439.95, "mode": "upi", "ledgerEntryId": "e2", "createdAt": "2027-01-04T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "calculatedAmountsPaise": [54000, 2503, 10050],
+        "customerBalancePaise": 2503,
+        "orderAllocations": {
+          "o1": { "paidTowardPaise": 54000, "remainingPaise": 0 },
+          "o2": { "paidTowardPaise": 0, "remainingPaise": 2503 }
+        }
+      }
+    },
+    {
+      "id": "settlement-01-from-pouch-cash-and-upi-change",
+      "suite": "settlement",
+      "kind": "delivery-settlement-audit",
+      "title": "₹900 bill + ₹100 own change settled From pouch: pouch net +₹900, UPI ₹0, handoff cashIn ₹1,000 - ownChangePouch ₹100 = ₹900",
+      "input": {
+        "date": "2026-12-10",
+        "openingCashOverride": 1000,
+        "entries": [
+          { "id": "s1", "type": "income", "party": "Suruchi Sweets", "amount": 900, "mode": "cash", "handledBy": "yash", "changeGiven": 100, "changeGivenMode": "cash", "changeReimburseMode": "pouch", "createdAt": "2026-12-10T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "day": {
+          "totalIncomePaise": 90000,
+          "upiChangeReimbursedPaise": 0,
+          "cashDayNetPaise": 90000,
+          "upiNetPaise": 0,
+          "dayNetPaise": 90000,
+          "closingCashPaise": 190000
+        },
+        "handoff": [
+          { "profileId": "yash", "cashInPaise": 100000, "cashOutPaise": 0, "ownChangeTotalPaise": 10000, "ownChangeCashPaise": 10000, "ownChangeUpiPaise": 0, "ownChangePouchPaise": 10000, "netPaise": 90000, "personalUpiOutPaise": 0 }
+        ]
+      }
+    },
+    {
+      "id": "settlement-02-via-gpay-reimbursement-and-personal-upi",
+      "suite": "settlement",
+      "kind": "delivery-settlement-audit",
+      "title": "₹900 bill + ₹100 change Via GPay + ₹1,320 Oil personal UPI expense: box +₹1,000, UPI -₹1,420, GPay back ₹1,420",
+      "input": {
+        "date": "2026-12-10",
+        "openingCashOverride": 1000,
+        "entries": [
+          { "id": "s1", "type": "income", "party": "Suruchi Sweets", "amount": 900, "mode": "cash", "handledBy": "yash", "changeGiven": 100, "changeGivenMode": "upi", "changeReimburseMode": "upi", "createdAt": "2026-12-10T10:00:00.000Z" },
+          { "id": "e1", "type": "expense", "party": "Oil", "amount": 1320, "mode": "upi", "handledBy": "yash", "personalUpi": true, "createdAt": "2026-12-10T11:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "day": {
+          "totalIncomePaise": 90000,
+          "totalExpensesPaise": 132000,
+          "upiChangeReimbursedPaise": 10000,
+          "cashDayNetPaise": 100000,
+          "upiNetPaise": -142000,
+          "dayNetPaise": -42000,
+          "closingCashPaise": 200000
+        },
+        "handoff": [
+          { "profileId": "yash", "cashInPaise": 100000, "cashOutPaise": 0, "ownChangeTotalPaise": 10000, "ownChangeCashPaise": 0, "ownChangeUpiPaise": 10000, "ownChangePouchPaise": 0, "netPaise": 100000, "personalUpiOutPaise": 142000 }
+        ]
+      }
+    },
+    {
+      "id": "settlement-03-direct-from-pouch-untagged",
+      "suite": "settlement",
+      "kind": "delivery-settlement-audit",
+      "title": "Direct-from-Pouch (handledBy=null): cash change stays pouch (offset 0), UPI change settles via business UPI (offset ₹50), personalUpi stripped",
+      "input": {
+        "date": "2026-12-10",
+        "openingCashOverride": 0,
+        "entries": [
+          { "id": "p-cash", "type": "income", "party": "Counter", "amount": 500, "mode": "cash", "changeGiven": 50, "changeGivenMode": "cash", "changeReimburseMode": "upi", "createdAt": "2026-12-10T09:00:00.000Z" },
+          { "id": "p-upi", "type": "income", "party": "Counter", "amount": 500, "mode": "cash", "changeGiven": 50, "changeGivenMode": "upi", "changeReimburseMode": "pouch", "createdAt": "2026-12-10T10:00:00.000Z" },
+          { "id": "p-exp", "type": "expense", "party": "Gas", "amount": 400, "mode": "upi", "personalUpi": true, "createdAt": "2026-12-10T11:00:00.000Z" }
+        ],
+        "effectiveHandledByChecks": [
+          { "override": null, "activeProfileId": "yash", "expected": null },
+          { "override": "undefined", "activeProfileId": "yash", "expected": "yash" },
+          { "override": "  rashmi  ", "activeProfileId": "yash", "expected": "rashmi" }
+        ]
+      },
+      "expected": {
+        "day": {
+          "totalIncomePaise": 100000,
+          "totalExpensesPaise": 40000,
+          "upiChangeReimbursedPaise": 5000,
+          "cashDayNetPaise": 105000,
+          "upiNetPaise": -45000,
+          "dayNetPaise": 60000,
+          "closingCashPaise": 105000
+        },
+        "handoff": [],
+        "sanitizedEntries": {
+          "p-cash": { "changeReimburseMode": "pouch", "hasPersonalUpi": false },
+          "p-upi": { "changeReimburseMode": "upi", "hasPersonalUpi": false },
+          "p-exp": { "hasPersonalUpi": false }
+        }
+      }
+    },
+    {
+      "id": "settlement-04-fractional-paise-mixed-handlers",
+      "suite": "settlement",
+      "kind": "delivery-settlement-audit",
+      "title": "Fractional paise across Yash, Rashmi, and unknown legacy profile ID conserves cash, UPI, and handoff totals with zero float drift",
+      "input": {
+        "date": "2026-12-11",
+        "openingCashOverride": 0,
+        "entries": [
+          { "id": "y1", "type": "income", "party": "Anand Sweets", "amount": 450.5, "mode": "cash", "handledBy": "yash", "changeGiven": 49.5, "changeGivenMode": "upi", "changeReimburseMode": "upi", "createdAt": "2026-12-11T09:00:00.000Z" },
+          { "id": "y2", "type": "income", "party": "Suruchi Sweets", "amount": 100.1, "mode": "cash", "handledBy": "yash", "changeGiven": 0.2, "changeGivenMode": "cash", "changeReimburseMode": "upi", "createdAt": "2026-12-11T10:00:00.000Z" },
+          { "id": "y3", "type": "expense", "party": "Dal", "amount": 200.05, "mode": "cash", "handledBy": "yash", "createdAt": "2026-12-11T11:00:00.000Z" },
+          { "id": "r1", "type": "expense", "party": "Oil", "amount": 88.88, "mode": "upi", "handledBy": "rashmi", "personalUpi": true, "createdAt": "2026-12-11T12:00:00.000Z" },
+          { "id": "x1", "type": "income", "party": "Mai", "amount": 300.25, "mode": "cash", "handledBy": "driver-x", "createdAt": "2026-12-11T13:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "day": {
+          "totalIncomePaise": 85085,
+          "totalExpensesPaise": 28893,
+          "upiChangeReimbursedPaise": 4970,
+          "cashDayNetPaise": 70050,
+          "upiNetPaise": -13858,
+          "dayNetPaise": 56192,
+          "closingCashPaise": 70050
+        },
+        "handoff": [
+          { "profileId": "yash", "cashInPaise": 60030, "cashOutPaise": 20005, "ownChangeTotalPaise": 4970, "ownChangeCashPaise": 20, "ownChangeUpiPaise": 4950, "ownChangePouchPaise": 0, "netPaise": 40025, "personalUpiOutPaise": 4970 },
+          { "profileId": "rashmi", "cashInPaise": 0, "cashOutPaise": 0, "ownChangeTotalPaise": 0, "ownChangeCashPaise": 0, "ownChangeUpiPaise": 0, "ownChangePouchPaise": 0, "netPaise": 0, "personalUpiOutPaise": 8888 },
+          { "profileId": "driver-x", "cashInPaise": 30025, "cashOutPaise": 0, "ownChangeTotalPaise": 0, "ownChangeCashPaise": 0, "ownChangeUpiPaise": 0, "ownChangePouchPaise": 0, "netPaise": 30025, "personalUpiOutPaise": 0 }
+        ]
+      }
+    },
+    {
+      "id": "settlement-05-change-given-chips-and-derived-diff",
+      "suite": "settlement",
+      "kind": "change-given-helpers",
+      "title": "Customer-gave change derivation and Indian currency quick-chip round-ups match exactly across boundary values",
+      "input": {
+        "changeCases": [
+          { "bill": 288.5, "gave": 500 },
+          { "bill": 500, "gave": 500 },
+          { "bill": 500, "gave": 400 },
+          { "bill": -10, "gave": 100 },
+          { "bill": 0, "gave": 0.01 }
+        ],
+        "chipCases": [0, 288, 490, 500, 620, 1000, 1150, 4750]
+      },
+      "expected": {
+        "changeResultsPaise": [21150, null, null, null, 1],
+        "chipResults": [
+          [100, 200, 500],
+          [300, 500],
+          [500, 1000],
+          [1000],
+          [700, 1000],
+          [1500, 2000],
+          [1200, 1500, 2000],
+          [4800, 5000]
+        ]
+      }
+    },
+    {
+      "id": "branch-01-yojak-bhide-3-branches-and-whatsapp-bill",
+      "suite": "branch-rates",
+      "kind": "yojak-branch-and-bill",
+      "title": "Yojak Bhide spelling variant canonicalization, 3 branch totals, next-unlogged wrap-around, and Jan month Marathi bill with branch subtotals",
+      "input": {
+        "date": "2027-01-02",
+        "billMonth": "2027-01",
+        "orders": [
+          { "id": "dec-1", "date": "2026-12-31", "customer": "Yojak Bhide", "productName": "Puranpoli", "quantity": 60, "unit": "pkt", "piecesPerPacket": 2, "unitRate": 100, "amount": 6000, "note": "Maruti Mandir · Dec closing", "createdAt": "2026-12-31T10:00:00.000Z" },
+          { "id": "jan-mm", "date": "2027-01-02", "customer": "Yojak Bhide", "productName": "Puranpoli", "quantity": 10, "unit": "pkt", "piecesPerPacket": 2, "unitRate": 100, "amount": 1000, "note": "Maruti Mandir", "createdAt": "2027-01-02T08:00:00.000Z" },
+          { "id": "jan-gn", "date": "2027-01-02", "customer": "Yojak Bhidhe", "productName": "Telpoli", "quantity": 5, "unit": "pkt", "piecesPerPacket": 2, "unitRate": 80, "amount": 400, "note": "Gokhale Naka - morning", "createdAt": "2027-01-02T09:00:00.000Z" },
+          { "id": "jan-cb", "date": "2027-01-02", "customer": "Yojak Bhide", "productName": "Theple", "quantity": 4, "unit": "pkt", "piecesPerPacket": 2, "unitRate": 75, "amount": 300, "note": "Congress Bhavan: urgent", "createdAt": "2027-01-02T10:00:00.000Z" },
+          { "id": "jan-gen", "date": "2027-01-02", "customer": "Yojak Bhide", "productName": "Ladu", "quantity": 1, "unit": "kg", "unitRate": 320, "amount": 320, "note": "Direct dispatch", "createdAt": "2027-01-02T11:00:00.000Z" }
+        ],
+        "payments": [
+          { "id": "pay-jan", "date": "2027-01-05", "customer": "Yojak Bhide", "amount": 1000, "mode": "upi", "note": "   ", "ledgerEntryId": "e1", "createdAt": "2027-01-05T10:00:00.000Z" }
+        ]
+      },
+      "expected": {
+        "dayGroupCount": 1,
+        "dayGroupCustomer": "Yojak Bhide",
+        "dayGroupTotalPaise": 202000,
+        "dayGroupBranchLabels": ["Maruti Mandir", "Gokhale Naka", "Congress Bhavan", "General"],
+        "loggedBranchTotalsPaise": {
+          "Maruti Mandir": 100000,
+          "Gokhale Naka": 40000,
+          "Congress Bhavan": 30000
+        },
+        "nextUnloggedFromMarutiWhenAllLogged": "Maruti Mandir",
+        "nextUnloggedWhenOnlyMarutiLogged": "Gokhale Naka",
+        "monthBillMustContain": [
+          "*जानेवारी 2027 चे बिल*",
+          "मागील बाकी: ₹6,000",
+          "शाखानिहाय: Maruti Mandir ₹1,000 · Congress Bhavan ₹300",
+          "या महिन्याचे बिल: ₹1,620",
+          "या महिन्यात जमा: ₹1,000",
+          "*एकूण बाकी: ₹6,620*"
+        ],
+        "monthBillMustNotContain": [
+          "31 डिसेंबर",
+          " —    "
+        ]
+      }
+    },
+    {
+      "id": "branch-02-udhari-bill-cutoffs-lifecycle",
+      "suite": "branch-rates",
+      "kind": "udhari-bill-cutoffs",
+      "title": "Bill cutoffs: same-day timestamp split, manual date cutoff covering whole day, backdated order roll-up, and auto-deactivation at ₹0",
+      "input": {
+        "orders": [
+          { "id": "o1", "date": "2026-12-05", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 5, "unit": "pkt", "unitRate": 100, "amount": 500, "createdAt": "2026-12-05T08:00:00.000Z" },
+          { "id": "o2", "date": "2026-12-07", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 4, "unit": "pkt", "unitRate": 100, "amount": 400, "createdAt": "2026-12-07T09:00:00.000Z" },
+          { "id": "o3", "date": "2026-12-07", "customer": "Khedekar", "productName": "Telpoli", "quantity": 3, "unit": "pkt", "unitRate": 100, "amount": 300, "createdAt": "2026-12-07T18:00:00.000Z" }
+        ],
+        "payments": [],
+        "timestampCutoff": { "date": "2026-12-07", "createdAt": "2026-12-07T09:00:00.000Z" },
+        "manualCutoffDate": "2026-12-07",
+        "settledAndReordered": {
+          "orders": [
+            { "id": "r1", "date": "2026-12-05", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 5, "unit": "pkt", "unitRate": 100, "amount": 500, "createdAt": "2026-12-05T08:00:00.000Z" },
+            { "id": "r2", "date": "2026-12-10", "customer": "Khedekar", "productName": "Puranpoli", "quantity": 2, "unit": "pkt", "unitRate": 100, "amount": 200, "createdAt": "2026-12-10T08:00:00.000Z" }
+          ],
+          "payments": [
+            { "id": "rp1", "date": "2026-12-08", "customer": "Khedekar", "amount": 500, "mode": "cash", "ledgerEntryId": "e1", "createdAt": "2026-12-08T10:00:00.000Z" }
+          ],
+          "cutoff": { "date": "2026-12-05", "createdAt": "2026-12-05T08:00:00.000Z" }
+        }
+      },
+      "expected": {
+        "timestampBoundary": { "isActive": true, "startIndex": 2, "previousBalancePaise": 90000 },
+        "manualBoundary": { "isActive": true, "startIndex": 3, "previousBalancePaise": 120000 },
+        "settledAndReorderedBoundary": { "isActive": false }
+      }
+    },
+    {
+      "id": "rates-01-two-tier-shop-vs-direct-precedence",
+      "suite": "branch-rates",
+      "kind": "party-rate-precedence",
+      "title": "2-tier Shop/Direct rate precedence: saved partyRates > Counter Direct default (beats stale wholesale history) > latest history > Direct/Shop catalog default > none",
+      "input": {
+        "product": {
+          "id": "telpoli",
+          "name": "Telpoli",
+          "defaultUnit": "pkt",
+          "allowedUnits": ["pkt", "pc"],
+          "piecesPerPacket": 2,
+          "defaultPacketRate": 60,
+          "defaultPieceRate": 35,
+          "directPacketRate": 70
+        },
+        "partyRates": {
+          "anand sweets": { "telpoli": { "pkt": 55 } },
+          "counter": { "telpoli": { "pc": 42 } }
+        },
+        "days": {
+          "2026-12-01": {
+            "entries": [
+              {
+                "id": "h1",
+                "type": "income",
+                "party": "Counter",
+                "amount": 60,
+                "mode": "cash",
+                "items": [{ "productId": "telpoli", "productName": "Telpoli", "quantity": 1, "unit": "pkt", "unitRate": 60, "amount": 60 }],
+                "createdAt": "2026-12-01T10:00:00.000Z"
+              },
+              {
+                "id": "h2",
+                "type": "income",
+                "party": "Suruchi Sweets",
+                "amount": 58,
+                "mode": "cash",
+                "items": [{ "productId": "telpoli", "productName": "Telpoli", "quantity": 1, "unit": "pkt", "unitRate": 58, "amount": 58 }],
+                "createdAt": "2026-12-01T10:00:00.000Z"
+              }
+            ]
+          }
+        },
+        "udhariOrders": [
+          { "id": "u1", "date": "2026-12-05", "customer": "Suruchi Sweets", "productId": "telpoli", "productName": "Telpoli", "quantity": 10, "unit": "pkt", "unitRate": 59, "amount": 590, "createdAt": "2026-12-05T10:00:00.000Z" }
+        ],
+        "queries": [
+          { "party": "Anand Sweets", "unit": "pkt", "channel": "wholesale" },
+          { "party": "Counter", "unit": "pkt", "channel": "direct" },
+          { "party": "Counter", "unit": "pc", "channel": "direct" },
+          { "party": "Suruchi Sweets", "unit": "pkt", "channel": "wholesale" },
+          { "party": "Walk-in Buyer", "unit": "pkt", "channel": "direct" },
+          { "party": "Walk-in Buyer", "unit": "pc", "channel": "direct" },
+          { "party": "New Shop", "unit": "pkt", "channel": "wholesale" },
+          { "party": "New Shop", "unit": "kg", "channel": "wholesale" }
+        ]
+      },
+      "expected": {
+        "results": [
+          { "ratePaise": 5500, "source": "saved" },
+          { "ratePaise": 7000, "source": "default" },
+          { "ratePaise": 4200, "source": "saved" },
+          { "ratePaise": 5900, "source": "history" },
+          { "ratePaise": 7000, "source": "default" },
+          { "ratePaise": 3500, "source": "default" },
+          { "ratePaise": 6000, "source": "default" },
+          { "ratePaise": null, "source": "none" }
+        ]
+      }
+    },
+    {
+      "id": "rates-02-party-channel-resolution-and-override-precedence",
+      "suite": "branch-rates",
+      "kind": "party-channel-precedence",
+      "title": "Walk-in Cash/UPI locked direct; unnormalized explicit override wins; समर्थ stays direct; Udhari defaults wholesale; rename target wins",
+      "input": {
+        "partyChannels": {
+          "Walk-in Cash": "wholesale",
+          "Anand Sweets": "direct",
+          "Mrs. Kulkarni": "wholesale"
+        },
+        "udhariPartyKeys": ["shree caterers"],
+        "queries": [
+          "Walk-in Cash",
+          "Walk-in UPI",
+          "Anand Sweets",
+          "Suruchi Sweets",
+          "समर्थ",
+          "Hotel Samarth",
+          "Shree Caterers",
+          "Mrs. Kulkarni",
+          "Counter"
+        ],
+        "renameCase": {
+          "map": { "old shop": "direct", "existing target": "wholesale" },
+          "oldName": "Old Shop",
+          "newName": "Existing Target"
+        }
+      },
+      "expected": {
+        "channels": [
+          "direct",
+          "direct",
+          "direct",
+          "wholesale",
+          "direct",
+          "wholesale",
+          "wholesale",
+          "wholesale",
+          "direct"
+        ],
+        "afterRename": { "existing target": "wholesale" }
+      }
+    },
+    {
+      "id": "rates-03-fractional-kg-line-item-rounding",
+      "suite": "branch-rates",
+      "kind": "sale-line-items-rounding",
+      "title": "Paise-safe line item rounding (0.333 kg @ 300 = 99.90; 1.255 kg @ 400.50 = 502.63); invalid items dropped; empty [] preserved as clear signal",
+      "input": {
+        "rawItems": [
+          { "productId": "shakarpali", "productName": "Shakarpali", "quantity": 0.333, "unit": "kg", "unitRate": 300, "amount": 0 },
+          { "productId": "ladu", "productName": "Ladu", "quantity": 1.255, "unit": "kg", "unitRate": 400.5, "amount": 0 },
+          { "productId": "bad", "productName": "Bad", "quantity": 0, "unit": "pkt", "unitRate": 50, "amount": 0 },
+          { "productId": "bad2", "productName": "Bad2", "quantity": 2, "unit": "pkt", "unitRate": -10, "amount": 0 }
+        ]
+      },
+      "expected": {
+        "normalizedCount": 2,
+        "amountsPaise": [9990, 50263],
+        "totalPaise": 60253,
+        "emptyArrayPreserved": true
+      }
+    },
+    {
+      "id": "preorder-01-full-advance-zero-double-count",
+      "suite": "preorders",
+      "kind": "preorder-delivery-and-kpis",
+      "title": "100%-advance pre-order delivery emits zero ledgerEntry and zero udhariOrders (zero double-counting); KPIs count advance once",
+      "input": {
+        "todayISO": "2027-01-10",
+        "deliveredDate": "2027-01-10",
+        "order": {
+          "id": "pre-full",
+          "campaign": "Ganpati Modak",
+          "deliveryDate": "2027-01-10",
+          "customer": "Hanuman Corner",
+          "channel": "wholesale",
+          "items": [
+            { "productId": "ukdiche-modak", "productName": "Ukdiche Modak", "quantity": 80, "unit": "pc", "unitRate": 24, "amount": 1920 },
+            { "productId": "puranpoli", "productName": "Puranpoli", "quantity": 12, "unit": "pkt", "piecesPerPacket": 2, "unitRate": 35, "amount": 420 }
+          ],
+          "totalAmount": 2340,
+          "advanceAmount": 2340,
+          "advanceMode": "upi",
+          "advanceDate": "2027-01-05",
+          "advanceLedgerEntryId": "adv-e1",
+          "status": "ready",
+          "createdAt": "2027-01-05T10:00:00.000Z"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "balanceAmountPaise": 0,
+        "hasLedgerEntry": false,
+        "udhariOrderCount": 0,
+        "deliveredStatus": "delivered",
+        "kpisAfterDelivery": {
+          "totalBookedPaise": 234000,
+          "totalCollectedPaise": 234000,
+          "totalBalanceDuePaise": 0,
+          "deliveredCount": 1,
+          "pendingCount": 0
+        }
+      }
+    },
+    {
+      "id": "preorder-02-partial-advance-upi-delivery-and-date-clamp",
+      "suite": "preorders",
+      "kind": "preorder-delivery-and-kpis",
+      "title": "Partial-advance pre-order delivered via UPI clamps future date to today, creates balance-only income entry without items (no product double-count)",
+      "input": {
+        "todayISO": "2027-01-10",
+        "deliveredDate": "2027-01-15",
+        "settlementMode": "upi",
+        "handledBy": "yash",
+        "order": {
+          "id": "pre-part",
+          "campaign": "Ganpati Modak",
+          "deliveryDate": "2027-01-12",
+          "customer": "Anand Sweets",
+          "channel": "wholesale",
+          "items": [
+            { "productId": "ukdiche-modak", "productName": "Ukdiche Modak", "quantity": 100, "unit": "pc", "unitRate": 25, "amount": 2500 },
+            { "productId": "puranpoli", "productName": "Puranpoli", "quantity": 10, "unit": "pkt", "piecesPerPacket": 2, "unitRate": 36, "amount": 360 }
+          ],
+          "totalAmount": 2860,
+          "advanceAmount": 1000,
+          "advanceMode": "cash",
+          "advanceDate": "2027-01-05",
+          "status": "preparing",
+          "createdAt": "2027-01-05T10:00:00.000Z"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "deliveredDate": "2027-01-10",
+        "balanceAmountPaise": 186000,
+        "hasLedgerEntry": true,
+        "ledgerEntryAmountPaise": 186000,
+        "ledgerEntryMode": "upi",
+        "ledgerEntryHasItems": false,
+        "ledgerEntryHandledBy": "yash",
+        "ledgerEntryNote": "Pre-order balance (Total ₹2,860 − Adv ₹1,000)",
+        "udhariOrderCount": 0,
+        "kpisAfterDelivery": {
+          "totalBookedPaise": 286000,
+          "totalCollectedPaise": 286000,
+          "totalBalanceDuePaise": 0,
+          "deliveredCount": 1,
+          "pendingCount": 0
+        }
+      }
+    },
+    {
+      "id": "preorder-03-zero-advance-udhari-delivery-with-charge",
+      "suite": "preorders",
+      "kind": "preorder-delivery-and-kpis",
+      "title": "Zero-advance multi-item pre-order with ₹40 delivery settled to Udhari splits into per-item UdhariOrders with delivery on index 0 only; KPIs show ₹0 collected",
+      "input": {
+        "todayISO": "2027-01-10",
+        "deliveredDate": "2027-01-10",
+        "settlementMode": "udhari",
+        "order": {
+          "id": "pre-zero-udh",
+          "deliveryDate": "2027-01-10",
+          "customer": "Mrs. Kulkarni",
+          "channel": "direct",
+          "items": [
+            { "productId": "ukdiche-modak", "productName": "Ukdiche Modak", "quantity": 21, "unit": "pc", "unitRate": 28, "amount": 588 },
+            { "productId": "ladu", "productName": "Ladu", "quantity": 1, "unit": "kg", "unitRate": 320, "amount": 320 }
+          ],
+          "deliveryCharge": 40,
+          "totalAmount": 948,
+          "advanceAmount": 0,
+          "status": "booked",
+          "createdAt": "2027-01-05T10:00:00.000Z"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "deliveredDate": "2027-01-10",
+        "balanceAmountPaise": 94800,
+        "hasLedgerEntry": false,
+        "udhariOrderCount": 2,
+        "udhariOrderAmountsPaise": [62800, 32000],
+        "udhariOrderDeliveryChargesPaise": [4000, null],
+        "kpisAfterDelivery": {
+          "totalBookedPaise": 94800,
+          "totalCollectedPaise": 0,
+          "totalBalanceDuePaise": 0,
+          "deliveredCount": 1,
+          "pendingCount": 0
+        }
+      }
+    },
+    {
+      "id": "preorder-04-partial-advance-udhari-delivery",
+      "suite": "preorders",
+      "kind": "preorder-delivery-and-kpis",
+      "title": "Partial-advance pre-order settled to Udhari posts single balance UdhariOrder and counts only advance in totalCollected",
+      "input": {
+        "todayISO": "2027-01-10",
+        "deliveredDate": "2027-01-10",
+        "settlementMode": "udhari",
+        "order": {
+          "id": "pre-part-udh",
+          "deliveryDate": "2027-01-10",
+          "customer": "Suruchi Sweets",
+          "channel": "wholesale",
+          "items": [
+            { "productId": "ladu", "productName": "Ladu", "quantity": 5, "unit": "kg", "unitRate": 320, "amount": 1600 }
+          ],
+          "totalAmount": 1600,
+          "advanceAmount": 500,
+          "advanceMode": "cash",
+          "status": "ready",
+          "createdAt": "2027-01-05T10:00:00.000Z"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "deliveredDate": "2027-01-10",
+        "balanceAmountPaise": 110000,
+        "hasLedgerEntry": false,
+        "udhariOrderCount": 1,
+        "udhariOrderAmountsPaise": [110000],
+        "udhariOrderDeliveryChargesPaise": [null],
+        "kpisAfterDelivery": {
+          "totalBookedPaise": 160000,
+          "totalCollectedPaise": 50000,
+          "totalBalanceDuePaise": 0,
+          "deliveredCount": 1,
+          "pendingCount": 0
+        }
+      }
+    },
+    {
+      "id": "preorder-05-kitchen-prep-and-channel-kpis",
+      "suite": "preorders",
+      "kind": "preorder-kitchen-prep",
+      "title": "Kitchen prep excludes cancelled & delivered, sums fractional kg accurately, and channel KPIs respect explicit override > order.channel > default",
+      "input": {
+        "partyChannels": { "Mrs. Kulkarni": "wholesale" },
+        "options": { "deliveryDate": "2027-01-12", "campaign": "Ganpati Modak", "includeDelivered": false },
+        "orders": [
+          {
+            "id": "k1",
+            "campaign": "Ganpati Modak",
+            "deliveryDate": "2027-01-12",
+            "customer": "Mrs. Kulkarni",
+            "channel": "direct",
+            "items": [
+              { "productId": "ukdiche-modak", "productName": "Ukdiche Modak", "quantity": 21, "unit": "pc", "unitRate": 28, "amount": 588 },
+              { "productId": "ladu", "productName": "Ladu", "quantity": 1.25, "unit": "kg", "unitRate": 320, "amount": 400 }
+            ],
+            "totalAmount": 988,
+            "advanceAmount": 200,
+            "status": "booked",
+            "createdAt": "2027-01-05T10:00:00.000Z"
+          },
+          {
+            "id": "k2",
+            "campaign": "Ganpati Modak",
+            "deliveryDate": "2027-01-12",
+            "customer": "Counter",
+            "items": [
+              { "productId": "ukdiche-modak", "productName": "Ukdiche Modak", "quantity": 30, "unit": "pc", "unitRate": 28, "amount": 840 },
+              { "productId": "ladu", "productName": "Ladu", "quantity": 0.75, "unit": "kg", "unitRate": 320, "amount": 240 }
+            ],
+            "totalAmount": 1080,
+            "advanceAmount": 0,
+            "status": "preparing",
+            "createdAt": "2027-01-05T11:00:00.000Z"
+          },
+          {
+            "id": "k3-cancelled",
+            "campaign": "Ganpati Modak",
+            "deliveryDate": "2027-01-12",
+            "customer": "Anand Sweets",
+            "items": [
+              { "productId": "ukdiche-modak", "productName": "Ukdiche Modak", "quantity": 100, "unit": "pc", "unitRate": 25, "amount": 2500 }
+            ],
+            "totalAmount": 2500,
+            "advanceAmount": 500,
+            "status": "cancelled",
+            "createdAt": "2027-01-05T12:00:00.000Z"
+          },
+          {
+            "id": "k4-delivered",
+            "campaign": "Ganpati Modak",
+            "deliveryDate": "2027-01-12",
+            "customer": "Suruchi Sweets",
+            "items": [
+              { "productId": "ukdiche-modak", "productName": "Ukdiche Modak", "quantity": 50, "unit": "pc", "unitRate": 25, "amount": 1250 }
+            ],
+            "totalAmount": 1250,
+            "advanceAmount": 1250,
+            "status": "delivered",
+            "createdAt": "2027-01-05T13:00:00.000Z"
+          }
+        ]
+      },
+      "expected": {
+        "prepItems": [
+          { "productKey": "ukdiche-modak", "unit": "pc", "totalQty": 51, "orderCount": 2 },
+          { "productKey": "ladu", "unit": "kg", "totalQty": 2, "orderCount": 2 }
+        ],
+        "kpis": {
+          "totalOrders": 3,
+          "shopCount": 2,
+          "directCount": 1,
+          "totalBookedPaise": 331800,
+          "totalCollectedPaise": 145000,
+          "totalBalanceDuePaise": 186800
+        }
+      }
+    },
+    {
+      "id": "sync-01-offline-conflict-lww-and-duplicate-replay",
+      "suite": "sync",
+      "kind": "sync-conflict-and-replay",
+      "title": "Newer local pending edit beats stale remote delta; duplicate op replay is idempotent; cross-day move prunes empty source day",
+      "input": {
+        "initialEntry": { "id": "e-1", "date": "2027-01-01", "type": "income", "party": "Anand Sweets", "amount": 1000, "mode": "cash", "createdAt": "2027-01-01T10:00:00.000Z" },
+        "staleRemoteRow": { "id": "e-1", "date": "2027-01-01", "type": "income", "party": "Anand Sweets", "amount": 900, "mode": "cash", "createdAt": "2027-01-01T10:00:00.000Z", "updatedAt": "2027-01-01T11:00:00.000Z", "clientUpdatedAt": 4000, "deletedAt": null },
+        "pendingLocalMoveOp": {
+          "kind": "upsert_entry",
+          "opId": "op-move",
+          "clientTs": 5000,
+          "date": "2027-01-02",
+          "entry": { "id": "e-1", "type": "income", "party": "Anand Sweets", "amount": 1250, "mode": "cash", "createdAt": "2027-01-01T10:00:00.000Z" }
+        }
+      },
+      "expected": {
+        "oldDateExists": false,
+        "newDateEntryCount": 1,
+        "entryAmountPaise": 125000,
+        "afterDuplicateReplayEntryCount": 1
+      }
+    },
+    {
+      "id": "sync-02-older-android-settings-omission-preservation",
+      "suite": "sync",
+      "kind": "sync-settings-lww",
+      "title": "Older Android client omitting partyChannels, partyRates, udhariBillCutoffs, udhariBillingCycles, and profiles never wipes stored maps; explicit {} clears",
+      "input": {
+        "localSettings": {
+          "partyChannels": { "mai": "direct" },
+          "partyRates": { "anand sweets": { "puranpoli": { "pkt": 36 } } },
+          "udhariBillCutoffs": { "khedekar": { "date": "2026-12-07", "createdAt": "2026-12-07T09:00:00.000Z" } },
+          "udhariBillingCycles": { "yojak bhide": "monthly" },
+          "profiles": [{ "id": "yash", "name": "Yash" }, { "id": "aai", "name": "Aai" }]
+        },
+        "legacyDeltaSettings": {
+          "cashBoxMode": "monthly-reset",
+          "knownIncomeParties": ["दादा"],
+          "knownExpenseLabels": [],
+          "knownUdhariCustomers": [],
+          "updatedAt": "2027-01-02T10:00:00.000Z",
+          "clientUpdatedAt": 5000
+        },
+        "explicitClearDeltaSettings": {
+          "cashBoxMode": "monthly-reset",
+          "knownIncomeParties": ["दादा"],
+          "knownExpenseLabels": [],
+          "knownUdhariCustomers": [],
+          "partyRates": {},
+          "udhariBillCutoffs": {},
+          "udhariBillingCycles": {},
+          "updatedAt": "2027-01-02T11:00:00.000Z",
+          "clientUpdatedAt": 6000
+        }
+      },
+      "expected": {
+        "afterLegacyDelta": {
+          "cashBoxMode": "monthly-reset",
+          "partyChannels": { "mai": "direct" },
+          "partyRates": { "anand sweets": { "puranpoli": { "pkt": 36 } } },
+          "udhariBillCutoffsKeys": ["khedekar"],
+          "udhariBillingCycles": { "yojak bhide": "monthly" },
+          "profileIds": ["yash", "aai"]
+        },
+        "afterExplicitClearDelta": {
+          "partyRatesKeys": [],
+          "udhariBillCutoffsKeys": [],
+          "udhariBillingCyclesKeys": [],
+          "partyChannelsPreserved": { "mai": "direct" }
+        }
+      }
+    },
+    {
+      "id": "sync-03-explicit-null-clear-semantics",
+      "suite": "sync",
+      "kind": "sync-null-clear-semantics",
+      "title": "Explicit null clears settlement fields, accrualMonth, and product Direct rates; omitted items preserve while [] clears; pc udhari order strips piecesPerPacket",
+      "input": {
+        "initialIncome": {
+          "id": "inc-1",
+          "date": "2027-01-03",
+          "type": "income",
+          "party": "Suruchi Sweets",
+          "amount": 900,
+          "mode": "cash",
+          "handledBy": "yash",
+          "changeGiven": 100,
+          "changeGivenMode": "upi",
+          "changeReimburseMode": "upi",
+          "items": [{ "productId": "puranpoli", "productName": "Puranpoli", "quantity": 10, "unit": "pkt", "piecesPerPacket": 2, "unitRate": 90, "amount": 900 }],
+          "createdAt": "2027-01-03T10:00:00.000Z"
+        },
+        "initialExpense": {
+          "id": "exp-1",
+          "date": "2027-01-03",
+          "type": "expense",
+          "party": "Rent",
+          "amount": 30000,
+          "mode": "upi",
+          "handledBy": "yash",
+          "personalUpi": true,
+          "accrualMonth": "2026-12",
+          "createdAt": "2027-01-03T11:00:00.000Z"
+        },
+        "initialProduct": {
+          "id": "telpoli",
+          "name": "Telpoli",
+          "defaultUnit": "pkt",
+          "allowedUnits": ["pkt", "pc"],
+          "piecesPerPacket": 2,
+          "defaultPacketRate": 60,
+          "directPacketRate": 70
+        },
+        "pcOrderWithStalePieces": {
+          "id": "ord-pc",
+          "date": "2027-01-03",
+          "customer": "Khedekar",
+          "productName": "Ukdiche Modak",
+          "quantity": 20,
+          "unit": "pc",
+          "piecesPerPacket": 2,
+          "unitRate": 25,
+          "amount": 500,
+          "createdAt": "2027-01-03T12:00:00.000Z"
+        }
+      },
+      "expected": {
+        "legacyEditPreservesItems": true,
+        "explicitNullClearsSettlement": true,
+        "explicitEmptyArrayClearsItems": true,
+        "explicitNullClearsAccrualAndPersonalUpi": true,
+        "explicitNullClearsProductDirectRate": true,
+        "pcOrderStripsPiecesPerPacket": true
+      }
+    },
+    {
+      "id": "sync-04-outbox-coalescing-lww-rules",
+      "suite": "sync",
+      "kind": "sync-outbox-coalesce",
+      "title": "Outbox coalescing: partyChannels unions per key; cutoffs/billingCycles/partyRates are whole-map LWW (set then {} never resurrects); preOrder upsert+delete collapses to delete",
+      "input": {
+        "settingsOps": [
+          {
+            "kind": "update_settings",
+            "opId": "s1",
+            "clientTs": 1000,
+            "partyChannels": { "mai": "direct" },
+            "udhariBillCutoffs": { "khedekar": { "date": "2026-12-07", "createdAt": "2026-12-07T09:00:00.000Z" } },
+            "udhariBillingCycles": { "yojak bhide": "monthly" },
+            "partyRates": { "anand sweets": { "puranpoli": { "pkt": 36 } } }
+          },
+          {
+            "kind": "update_settings",
+            "opId": "s2",
+            "clientTs": 1001,
+            "partyChannels": { "tatke": "direct" },
+            "udhariBillCutoffs": {},
+            "udhariBillingCycles": {},
+            "partyRates": {}
+          }
+        ],
+        "preOrderOps": [
+          {
+            "kind": "upsert_pre_order",
+            "opId": "p1",
+            "clientTs": 2000,
+            "order": {
+              "id": "pre-tmp",
+              "deliveryDate": "2027-01-20",
+              "customer": "Counter",
+              "items": [{ "productName": "Ladu", "quantity": 1, "unit": "kg", "unitRate": 320, "amount": 320 }],
+              "totalAmount": 320,
+              "advanceAmount": 0,
+              "status": "booked",
+              "createdAt": "2027-01-02T10:00:00.000Z"
+            }
+          },
+          {
+            "kind": "delete_pre_order",
+            "opId": "p2",
+            "clientTs": 2001,
+            "id": "pre-tmp"
+          }
+        ]
+      },
+      "expected": {
+        "settingsOpCount": 1,
+        "coalescedPartyChannels": { "mai": "direct", "tatke": "direct" },
+        "coalescedCutoffsKeys": [],
+        "coalescedBillingCyclesKeys": [],
+        "coalescedPartyRatesKeys": [],
+        "preOrderOpCount": 1,
+        "preOrderFinalKind": "delete_pre_order"
+      }
+    }
+  ]
+}

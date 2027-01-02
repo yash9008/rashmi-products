@@ -920,7 +920,7 @@ async function applySupabaseOperation(
           quantity: op.order.quantity,
           unit: op.order.unit,
           pieces_per_packet:
-            op.order.unit === "kg" ? null : op.order.piecesPerPacket ?? null,
+            op.order.unit !== "pkt" ? null : op.order.piecesPerPacket ?? null,
           unit_rate: op.order.unitRate,
           delivery_charge: normalizeDeliveryCharge(op.order.deliveryCharge) ?? 0,
           amount: op.order.amount,

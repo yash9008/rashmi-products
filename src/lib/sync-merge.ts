@@ -189,40 +189,56 @@ function resolveEntryItemsForStore(
   return cleaned;
 }
 
-function stripProductMeta(row: SyncProductRow): ProductItem {
+function sanitizeOptionalNonNegativeRate(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined;
+}
+
+function normalizeProductForStore(product: ProductItem): ProductItem {
+  const defaultPacketRate = sanitizeOptionalNonNegativeRate(
+    product.defaultPacketRate
+  );
+  const defaultPieceRate = sanitizeOptionalNonNegativeRate(
+    product.defaultPieceRate
+  );
+  const defaultKgRate = sanitizeOptionalNonNegativeRate(product.defaultKgRate);
+  const directPacketRate = sanitizeOptionalNonNegativeRate(
+    product.directPacketRate
+  );
+  const directPieceRate = sanitizeOptionalNonNegativeRate(
+    product.directPieceRate
+  );
+  const directKgRate = sanitizeOptionalNonNegativeRate(product.directKgRate);
+  const piecesPerPacket =
+    typeof product.piecesPerPacket === "number" &&
+    Number.isFinite(product.piecesPerPacket) &&
+    product.piecesPerPacket > 0
+      ? Math.round(product.piecesPerPacket)
+      : undefined;
   return {
-    id: row.id,
-    name: row.name,
-    ...(row.marathiName ? { marathiName: row.marathiName } : {}),
-    defaultUnit: row.defaultUnit,
-    allowedUnits: [...row.allowedUnits],
-    ...(row.piecesPerPacket !== undefined
-      ? { piecesPerPacket: row.piecesPerPacket }
-      : {}),
-    ...(row.defaultPacketRate !== undefined
-      ? { defaultPacketRate: row.defaultPacketRate }
-      : {}),
-    ...(row.defaultPieceRate !== undefined
-      ? { defaultPieceRate: row.defaultPieceRate }
-      : {}),
-    ...(row.defaultKgRate !== undefined
-      ? { defaultKgRate: row.defaultKgRate }
-      : {}),
-    ...(row.directPacketRate !== undefined
-      ? { directPacketRate: row.directPacketRate }
-      : {}),
-    ...(row.directPieceRate !== undefined
-      ? { directPieceRate: row.directPieceRate }
-      : {}),
-    ...(row.directKgRate !== undefined
-      ? { directKgRate: row.directKgRate }
-      : {}),
+    id: product.id,
+    name: product.name,
+    ...(product.marathiName ? { marathiName: product.marathiName } : {}),
+    defaultUnit: product.defaultUnit,
+    allowedUnits: [...product.allowedUnits],
+    ...(piecesPerPacket !== undefined ? { piecesPerPacket } : {}),
+    ...(defaultPacketRate !== undefined ? { defaultPacketRate } : {}),
+    ...(defaultPieceRate !== undefined ? { defaultPieceRate } : {}),
+    ...(defaultKgRate !== undefined ? { defaultKgRate } : {}),
+    ...(directPacketRate !== undefined ? { directPacketRate } : {}),
+    ...(directPieceRate !== undefined ? { directPieceRate } : {}),
+    ...(directKgRate !== undefined ? { directKgRate } : {}),
   };
+}
+
+function stripProductMeta(row: SyncProductRow): ProductItem {
+  return normalizeProductForStore(row);
 }
 
 function normalizeOrderForStore(order: UdhariOrder): UdhariOrder {
   const next: UdhariOrder = { ...order };
-  if (next.unit === "kg") delete next.piecesPerPacket;
+  if (next.unit !== "pkt") delete next.piecesPerPacket;
   const deliveryCharge = normalizeDeliveryCharge(next.deliveryCharge);
   if (deliveryCharge !== undefined) {
     next.deliveryCharge = deliveryCharge;
@@ -619,12 +635,13 @@ export function applySyncOperationToStore(
     }
 
     case "upsert_product": {
-      const exists = store.products.some((p) => p.id === op.product.id);
+      const normalizedProduct = normalizeProductForStore(op.product);
+      const exists = store.products.some((p) => p.id === normalizedProduct.id);
       const nextProducts = exists
         ? store.products.map((p) =>
-            p.id === op.product.id ? { ...op.product } : p
+            p.id === normalizedProduct.id ? normalizedProduct : p
           )
-        : [...store.products, { ...op.product }];
+        : [...store.products, normalizedProduct];
       return {
         ...store,
         updatedAt: Math.max(store.updatedAt ?? 0, op.clientTs),

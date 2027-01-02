@@ -95,6 +95,29 @@ function includesKey(
 }
 
 /**
+ * Case/whitespace-insensitive lookup in an explicit `partyChannels` map.
+ * O(1) when keys are already normalized (standard store state), with a safe
+ * scan fallback for callers passing unnormalized maps (matches Android).
+ */
+export function lookupPartyChannelOverride(
+  partyChannels: Record<string, CustomerChannel> | null | undefined,
+  normalizedKey: string
+): CustomerChannel | undefined {
+  if (!normalizedKey || !partyChannels) return undefined;
+  const direct = partyChannels[normalizedKey];
+  if (direct === "wholesale" || direct === "direct") return direct;
+  for (const [rawKey, rawValue] of Object.entries(partyChannels)) {
+    if (
+      (rawValue === "wholesale" || rawValue === "direct") &&
+      normalizePartyKey(rawKey) === normalizedKey
+    ) {
+      return rawValue;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Resolve one party name to its channel.
  *
  * Precedence (first match wins):
@@ -112,7 +135,7 @@ export function resolvePartyChannel(
   if (isSyntheticWalkInParty(name)) return "direct";
 
   const key = normalizePartyKey(name);
-  const explicit = key ? partyChannels?.[key] : undefined;
+  const explicit = lookupPartyChannelOverride(partyChannels, key);
 
   if (explicit === "wholesale" || explicit === "direct") return explicit;
   if (!key) return "direct";

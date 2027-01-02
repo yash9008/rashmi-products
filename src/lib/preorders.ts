@@ -1,5 +1,6 @@
 import { formatINR, formatShortDate, parseISODate } from "@/lib/format";
 import {
+  lookupPartyChannelOverride,
   normalizePartyKey,
   resolvePartyChannel,
 } from "@/lib/party-channels";
@@ -241,7 +242,7 @@ export function resolvePreOrderChannel(
   udhariPartyKeys?: Iterable<string> | null
 ): CustomerChannel {
   const key = normalizePartyKey(order.customer);
-  const explicitOverride = key ? partyChannels?.[key] : undefined;
+  const explicitOverride = lookupPartyChannelOverride(partyChannels, key);
   if (explicitOverride === "wholesale" || explicitOverride === "direct") {
     return explicitOverride;
   }
