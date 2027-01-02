@@ -95,6 +95,31 @@ export function MonthlyBillingBadge() {
   );
 }
 
+/**
+ * Quiet "Billed today / yesterday / Xd ago" cue on Regular Udhari cards.
+ * `pointer-events-none` is deliberate: the cue must never intercept row
+ * selection or the channel pill hit target.
+ */
+export function BilledAgoCue({
+  cue,
+  className,
+}: {
+  cue: string | null;
+  className?: string;
+}) {
+  if (!cue) return null;
+  return (
+    <span
+      className={cn(
+        "num-tabular pointer-events-none inline-flex w-fit items-center self-start rounded-full border border-udhari/20 bg-udhari-soft/70 px-1.5 py-0.5 text-[10px] leading-none font-medium whitespace-nowrap text-udhari",
+        className
+      )}
+    >
+      {cue}
+    </span>
+  );
+}
+
 export function BranchPill({ branch }: { branch: string }) {
   return (
     <Badge
