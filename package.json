@@ -11,6 +11,7 @@
     "test:udhari": "tsx --test src/lib/udhari.test.ts",
     "test:accounting": "tsx --test src/lib/accounting.test.ts",
     "test:visual": "playwright test",
+    "test:e2e": "playwright test -c playwright.e2e.config.ts",
     "migrate:supabase": "node scripts/migrate-ledger-to-supabase.mjs",
     "test:assistant": "tsx --test src/lib/assistant/*.test.ts"
   },
