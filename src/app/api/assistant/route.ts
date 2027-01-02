@@ -1,11 +1,16 @@
 import { connection } from "next/server";
 import {
-  getClientIp,
   getRequestSession,
   isPinRequired,
   isProductionPinMisconfigured,
   NO_STORE_HEADERS,
 } from "@/lib/server/auth";
+import {
+  buildAssistantRateLimitKey,
+  checkAndConsumeAssistantDailyLimit,
+  getIstDateParts,
+  isValidIsoCalendarDate,
+} from "@/lib/server/assistant-guard";
 import {
   listAssistantMemories,
   saveAssistantMemory,
@@ -38,37 +43,6 @@ import type {
 } from "@/types/ledger";
 
 const MAX_MESSAGE_LENGTH = 2000;
-const DAILY_ASSISTANT_LIMIT = 200;
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-interface DailyLimitEntry {
-  day: string;
-  count: number;
-}
-
-const dailyLimits = new Map<string, DailyLimitEntry>();
-
-function getIstDateParts(now = new Date()): { today: string; dayKey: string } {
-  // IST = UTC + 5:30, no DST.
-  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
-  const year = ist.getUTCFullYear();
-  const month = String(ist.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(ist.getUTCDate()).padStart(2, "0");
-  const today = `${year}-${month}-${day}`;
-  return { today, dayKey: today };
-}
-
-function checkAndConsumeDailyLimit(key: string): boolean {
-  const { dayKey } = getIstDateParts();
-  const existing = dailyLimits.get(key);
-  if (!existing || existing.day !== dayKey) {
-    dailyLimits.set(key, { day: dayKey, count: 1 });
-    return true;
-  }
-  if (existing.count >= DAILY_ASSISTANT_LIMIT) return false;
-  existing.count += 1;
-  return true;
-}
 
 type AssistantAuthResult =
   | { ok: true; deviceLabel: string | null; demo: boolean }
@@ -280,11 +254,11 @@ export async function POST(request: Request) {
   let today: string;
   if (body.today === undefined || body.today === null || body.today === "") {
     today = getIstDateParts().today;
-  } else if (typeof body.today === "string" && ISO_DATE_RE.test(body.today)) {
+  } else if (isValidIsoCalendarDate(body.today)) {
     today = body.today;
   } else {
     return Response.json(
-      { error: "today must be YYYY-MM-DD" },
+      { error: "today must be a valid YYYY-MM-DD date" },
       { status: 400, headers: NO_STORE_HEADERS }
     );
   }
@@ -344,13 +318,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const limitKey = `${getClientIp(request)}::${auth.deviceLabel ?? "anon"}`;
-  if (!checkAndConsumeDailyLimit(limitKey)) {
+  const limitKey = buildAssistantRateLimitKey(request, demoMode);
+  const limitCheck = checkAndConsumeAssistantDailyLimit(limitKey, {
+    demo: demoMode,
+  });
+  if (!limitCheck.allowed) {
     const limited = errorResponse(
-      "Daily assistant limit reached (200 messages/day). Kal dobara try karein — confirm buttons still work.",
+      `Daily assistant limit reached (${limitCheck.limit} messages/day). Kal dobara try karein — confirm buttons still work.`,
       today,
       "Daily limit reached",
-      "200 assistant messages per day per session",
+      `${limitCheck.limit} assistant messages per day`,
       "invalid_request",
       "error"
     );
