@@ -16,6 +16,8 @@ export interface PriorMonthBagState {
   priorBagAmount: number;
   thisMonthShort: string;
   thisMonthPureCash: number;
+  /** `monthly-reset`: the prior month's cash sits in its own physical pouch. */
+  isSeparatePouch: boolean;
 }
 
 /** Same meaningful-day check as `accounting.ts` (`dayHasData`). */
@@ -38,7 +40,13 @@ export function computePriorMonthBagState(
   store: LedgerStore,
   selectedDate: string
 ): PriorMonthBagState | null {
-  if (store.cashBoxMode !== "continuous") return null;
+  if (
+    store.cashBoxMode !== "continuous" &&
+    store.cashBoxMode !== "monthly-reset"
+  ) {
+    return null;
+  }
+  const isSeparatePouch = store.cashBoxMode === "monthly-reset";
 
   const currentYM = getYearMonth(selectedDate);
   const prevYM = shiftYearMonth(currentYM, -1);
@@ -54,8 +62,13 @@ export function computePriorMonthBagState(
   if (priorBagAmount <= 0) return null;
 
   const currentSummary = computeDaySummary(selectedDate, store);
+  // In `monthly-reset` mode the 1st opens at ₹0, so the closing balance is
+  // already this month's pure cash. In `continuous` mode the prior bag is
+  // still inside the carried balance and must be subtracted out.
   const thisMonthPureCash = roundMoney(
-    currentSummary.effectiveClosingCash - priorBagAmount
+    isSeparatePouch
+      ? currentSummary.effectiveClosingCash
+      : currentSummary.effectiveClosingCash - priorBagAmount
   );
 
   return {
@@ -66,5 +79,6 @@ export function computePriorMonthBagState(
     priorBagAmount,
     thisMonthShort: formatMonthNameShort(currentYM),
     thisMonthPureCash,
+    isSeparatePouch,
   };
 }

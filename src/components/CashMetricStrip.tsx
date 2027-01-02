@@ -27,7 +27,7 @@ interface CashMetricStripProps {
   headerControls?: React.ReactNode;
   /** Daily Cashbook-only per-person pouch handoff cards (rendered under hero / KPI strip). */
   pouchHandoff?: React.ReactNode;
-  /** Read-only prior-month carried pouch pill (continuous cash box only). */
+  /** Read-only prior-month pouch pill (continuous and monthly-reset boxes). */
   priorMonthBag?: PriorMonthBagState | null;
   /** Jump to the prior month's end date to settle the carried bag. */
   onJumpToDate?: (date: string) => void;
@@ -548,9 +548,9 @@ function PouchCheckpointStatus({
 }
 
 /**
- * Calm amber pill showing the prior month's un-settled carried bag alongside
- * this month's pure cash. Vanishes automatically when the prior bag settles
- * to ₹0 (or below).
+ * Calm amber pill showing the prior month's un-settled pouch alongside this
+ * month's cash. Vanishes automatically when the prior pouch settles to ₹0
+ * (or below).
  */
 function PriorMonthBagPill({
   bag,
@@ -575,11 +575,17 @@ function PriorMonthBagPill({
             compact ? "text-[11px]" : "text-[12px]"
           )}
         >
-          {bag.prevMonthShort} bag open: {formatINR(bag.priorBagAmount)}
+          {bag.prevMonthShort} pouch open: {formatINR(bag.priorBagAmount)}
         </p>
         <p className="num-tabular mt-0.5 text-[11px] leading-tight text-muted-foreground">
-          {bag.thisMonthShort} pure cash:{" "}
-          {formatINR(bag.thisMonthPureCash, { signed: true })}
+          {bag.isSeparatePouch ? (
+            "Separate physical pouch · Auto-hides at ₹0"
+          ) : (
+            <>
+              {bag.thisMonthShort} pure cash:{" "}
+              {formatINR(bag.thisMonthPureCash, { signed: true })}
+            </>
+          )}
         </p>
       </div>
       {onJumpToDate && (
@@ -718,6 +724,13 @@ export function CashMetricStrip({
     ? "text-expense"
     : "text-foreground";
 
+  // In `monthly-reset` mode the hero is this month's own pouch cash (opened at
+  // ₹0), while the prior month sits in a separate physical pouch in the pill.
+  const separatePouchLabel =
+    priorMonthBag?.isSeparatePouch
+      ? `${priorMonthBag.thisMonthShort} Cash in Box`
+      : null;
+
   return (
     <section
       aria-label="Daily cash overview"
@@ -753,7 +766,7 @@ export function CashMetricStrip({
         <div className="rounded-2xl border border-border bg-card px-4 pt-3.5 pb-3 shadow-[0_1px_2px_rgba(22,22,20,0.035)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex flex-col items-center text-center">
             <span className="text-[11px] leading-none font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-              Closing cash in box
+              {separatePouchLabel ?? "Closing cash in box"}
             </span>
             <CurrencyAmount
               value={summary.closingCash}
@@ -931,7 +944,9 @@ export function CashMetricStrip({
         <div className="relative hidden overflow-hidden rounded-xl border border-border bg-card px-4 py-3.5 shadow-[0_1px_2px_rgba(22,22,20,0.035)] sm:block dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <span className={metricLabelClass}>Closing cash</span>
+              <span className={metricLabelClass}>
+                {separatePouchLabel ?? "Closing cash"}
+              </span>
               <CurrencyAmount
                 value={summary.closingCash}
                 variant="hero"
@@ -1094,7 +1109,7 @@ export function CashMetricStrip({
         <div className="flex min-w-0 flex-col justify-center gap-1.5 bg-surface-warm/65 px-4 py-3 dark:bg-surface-warm/40">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className={cn(metricLabelClass, "shrink-0 whitespace-nowrap")}>
-              Closing cash
+              {separatePouchLabel ?? "Closing cash"}
             </span>
             {!summary.hasCashShortfall && (
               <TickerBoxCashPill
