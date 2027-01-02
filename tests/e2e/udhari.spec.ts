@@ -416,6 +416,169 @@ test.describe("Udhari flows (desktop)", () => {
     ).toBeVisible();
     await expect(page.getByText(/20 डिसेंबरपर्यंतची बाकी: ₹1,000/)).toBeVisible();
   });
+
+  test("Billing Day Runner lists Regular dues, copies bill with cutoff push, and Undo restores prior cutoff", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+
+    const pull = buildE2EPull();
+    const priorCutoff = {
+      date: "2026-12-20",
+      createdAt: "2026-12-20T05:00:00.000Z",
+    };
+    if (pull.changes.settings) {
+      pull.changes.settings = {
+        ...pull.changes.settings,
+        udhariBillCutoffs: { "khedekar caterers": priorCutoff },
+      };
+    }
+
+    const { pushedOps } = await mountMockedApp(page, {
+      theme: "dark",
+      viewport: { width: 1280, height: 860 },
+      pull,
+    });
+    await navFor(page).getByRole("button", { name: /^Udhari/ }).click();
+    await expect(
+      page.getByRole("group", { name: "Month cohorts" })
+    ).toBeVisible();
+
+    // Count reflects only pending Regular accounts (Khedekar + Mai);
+    // Monthly Yojak Bhide and settled Patil Snacks are excluded.
+    const billingBtn = page.getByRole("button", { name: /^Billing Day \(2\)$/ });
+    await expect(billingBtn).toBeVisible();
+    await billingBtn.click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const rows = dialog
+      .getByRole("list", { name: "Billing Day customers" })
+      .getByRole("listitem");
+    await expect(rows).toHaveCount(2);
+    // Never-billed Mai sorts ahead of previously-billed Khedekar.
+    await expect(rows.nth(0)).toContainText("Mai");
+    await expect(rows.nth(1)).toContainText("Khedekar Caterers");
+    await expect(dialog.getByText("Yojak Bhide")).toHaveCount(0);
+    await expect(dialog.getByText("Patil Snacks")).toHaveCount(0);
+    await expect(dialog.getByText("0 of 2 billed")).toBeVisible();
+
+    const khedekarRow = rows.nth(1);
+    await khedekarRow.getByRole("button", { name: /Preview/i }).click();
+    const preview = khedekarRow.locator("pre");
+    await expect(preview).toContainText("नमस्कार Khedekar Caterers जी");
+    await expect(preview).toContainText(
+      /20 डिसेंबरपर्यंतची बाकी: ₹1,000/
+    );
+    await khedekarRow.getByRole("button", { name: /Hide preview/i }).click();
+
+    await khedekarRow.getByRole("button", { name: /Copy Bill/i }).click();
+    await expect(khedekarRow.getByText("Billed ✓")).toBeVisible();
+    await expect(dialog.getByText("1 of 2 billed")).toBeVisible();
+
+    const cutoffOps = () =>
+      pushedOps.filter(
+        (op) =>
+          op.kind === "update_settings" &&
+          op.udhariBillCutoffs !== undefined
+      );
+    await expect.poll(() => cutoffOps().length).toBe(1);
+    const markOp = cutoffOps()[0];
+    expect(
+      markOp.kind === "update_settings"
+        ? markOp.udhariBillCutoffs?.["khedekar caterers"]
+        : undefined
+    ).toEqual({
+      date: "2027-01-02",
+      createdAt: "2027-01-02T05:00:00.000Z",
+    });
+    expect(
+      markOp.kind === "update_settings"
+        ? markOp.udhariBillCutoffs?.mai
+        : undefined
+    ).toBeUndefined();
+
+    const clipboardText = await page.evaluate(() =>
+      navigator.clipboard.readText()
+    );
+    expect(clipboardText).toContain("नमस्कार Khedekar Caterers जी");
+    expect(clipboardText).toContain("Theple");
+    expect(clipboardText).toContain("4 पाकीट (8 नग)");
+    expect(clipboardText).toContain("₹480");
+
+    // Copy advances the stored cutoff, but the row's Preview and a second Copy
+    // must still produce the full itemized bill (not a 0-item stripped bill).
+    await khedekarRow.getByRole("button", { name: /Preview/i }).click();
+    const postCopyPreview = khedekarRow.locator("pre");
+    await expect(postCopyPreview).toContainText("Theple");
+    await expect(postCopyPreview).toContainText("4 पाकीट (8 नग)");
+    await expect(postCopyPreview).toContainText("₹480");
+    await expect(postCopyPreview).toContainText(/बाकी रक्कम|एकूण बाकी/);
+    await expect(postCopyPreview).not.toContainText("नवीन बिल नाही");
+
+    const opsBeforeSecondCopy = cutoffOps().length;
+    await khedekarRow.getByRole("button", { name: /Copy Bill/i }).click();
+    await expect
+      .poll(() => cutoffOps().length)
+      .toBeGreaterThan(opsBeforeSecondCopy);
+    const secondClipboardText = await page.evaluate(() =>
+      navigator.clipboard.readText()
+    );
+    expect(secondClipboardText).toContain("Theple");
+    expect(secondClipboardText).toContain("4 पाकीट (8 नग)");
+    expect(secondClipboardText).toContain("₹480");
+
+    const opsBeforeUndo = cutoffOps().length;
+    await khedekarRow.getByRole("button", { name: /^Undo$/ }).click();
+    await expect(khedekarRow.getByText("Billed ✓")).toHaveCount(0);
+    await expect(dialog.getByText("0 of 2 billed")).toBeVisible();
+    await expect
+      .poll(() => cutoffOps().length)
+      .toBeGreaterThan(opsBeforeUndo);
+    const undoOp = cutoffOps()[cutoffOps().length - 1];
+    expect(
+      undoOp.kind === "update_settings"
+        ? undoOp.udhariBillCutoffs?.["khedekar caterers"]
+        : undefined
+    ).toEqual(priorCutoff);
+    expect(
+      undoOp.kind === "update_settings"
+        ? undoOp.udhariBillCutoffs
+        : undefined
+    ).toEqual({ "khedekar caterers": priorCutoff });
+
+    // Stable row order: copying Mai (row 1) advances its cutoff to today, but
+    // it stays in row 1 instead of being yanked underneath Khedekar.
+    const maiRow = rows.nth(0);
+    await maiRow.getByRole("button", { name: /Copy Bill/i }).click();
+    await expect(maiRow.getByText("Billed ✓")).toBeVisible();
+    await expect(dialog.getByText("1 of 2 billed")).toBeVisible();
+    await expect(rows.nth(0)).toContainText("Mai");
+    await expect(rows.nth(0).getByText("Billed ✓")).toBeVisible();
+    await expect(rows.nth(1)).toContainText("Khedekar Caterers");
+
+    // Closing and reopening starts a fresh session: progress, Billed ✓, Undo
+    // and preview state all reset, and the fresh queue order is re-snapshotted.
+    await maiRow.getByRole("button", { name: /Preview/i }).click();
+    await expect(rows.nth(0).locator("pre")).toContainText("Mai");
+    await expect(rows.nth(0).locator("pre")).toContainText("Theple");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await billingBtn.click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("0 of 2 billed")).toBeVisible();
+    await expect(dialog.getByText("Billed ✓")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /^Undo$/ })).toHaveCount(0);
+    await expect(dialog.locator("pre")).toHaveCount(0);
+    // Khedekar's restored 20 Dec cutoff is now older than Mai's today cutoff.
+    await expect(rows.nth(0)).toContainText("Khedekar Caterers");
+    await expect(rows.nth(1)).toContainText("Mai");
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
 });
 
 test.describe("Udhari mobile master-detail (390×844)", () => {

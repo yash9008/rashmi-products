@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Package, Plus } from "lucide-react";
+import { CalendarDays, Package, Plus } from "lucide-react";
 import { cn } from "cn";
 import { CurrencyAmount } from "@/components/CurrencyAmount";
 import {
@@ -36,7 +36,9 @@ export interface UdhariTickerProps {
   totalPaymentsCount: number;
   totalPending: number;
   pinnedMonthlyCustomers: string[];
+  billingDueCount?: number;
   onOpenProducts: () => void;
+  onOpenBillingDay?: () => void;
   onOpenAddOrder: (customer?: string) => void;
 }
 
@@ -57,7 +59,9 @@ export function UdhariTicker({
   totalPaymentsCount,
   totalPending,
   pinnedMonthlyCustomers,
+  billingDueCount = 0,
   onOpenProducts,
+  onOpenBillingDay,
   onOpenAddOrder,
 }: UdhariTickerProps) {
   const setProductsOpen = (v: boolean) => { if (v) onOpenProducts(); };
@@ -134,7 +138,23 @@ export function UdhariTicker({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenBillingDay && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onOpenBillingDay}
+                className="h-11 text-[13px] font-medium text-body-ink hover:border-primary hover:bg-surface-warm hover:text-primary sm:h-8 sm:text-xs"
+              >
+                <CalendarDays data-icon="inline-start" strokeWidth={1.6} />
+                <span>
+                  Billing Day
+                  {billingDueCount > 0 ? ` (${billingDueCount})` : ""}
+                </span>
+              </Button>
+            )}
+
             <Button
               type="button"
               size="sm"

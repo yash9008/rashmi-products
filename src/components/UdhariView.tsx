@@ -26,6 +26,7 @@ import {
   TabletCustomerRail,
   type CustomerRosterSharedProps,
 } from "@/components/udhari/CustomerRoster";
+import { BillingDayRunnerSheet } from "@/components/udhari/BillingDayRunnerSheet";
 import { PaymentBar } from "@/components/udhari/PaymentBar";
 import { ProductsCatalogSheet } from "@/components/udhari/ProductsCatalogSheet";
 import { StatementTimeline } from "@/components/udhari/StatementTimeline";
@@ -62,6 +63,7 @@ import {
   type UdhariMonthGroup,
   type UdhariOrderGroup,
 } from "@/lib/udhari";
+import { buildBillingDayQueue } from "@/lib/billing-runner";
 import { buildUdhariTickerModel } from "@/lib/udhari-ticker";
 import type {
   PaymentMode,
@@ -200,20 +202,32 @@ export function UdhariView({
 
   const [filter, setFilter] = React.useState<CustomerFilter>("pending");
   const [productsOpen, setProductsOpen] = React.useState(false);
+  const [billingRunnerOpen, setBillingRunnerOpen] = React.useState(false);
   // Phone (< sm) master-detail navigation: false lands on the vertical customer
   // list, true shows the selected customer's statement.
   const [mobileDetailOpen, setMobileDetailOpen] = React.useState(() =>
     Boolean(selectedCustomer?.trim())
   );
 
-  // The Products sheet sits inside this view, so the page cannot see it open.
-  // Report it (and report closed on unmount) so Alt+1/3/4 cannot unmount the
-  // view — and the unsaved form — out from under it.
+  const billingDayQueue = React.useMemo(
+    () =>
+      buildBillingDayQueue({
+        summaries,
+        udhariBillCutoffs,
+        udhariBillingCycles,
+      }),
+    [summaries, udhariBillCutoffs, udhariBillingCycles]
+  );
+
+  // The Products and Billing Day sheets sit inside this view, so the page
+  // cannot see them open. Report them (and report closed on unmount) so
+  // Alt+1/3/4 cannot unmount the view — and the unsaved form — out from under it.
+  const anySheetOpen = productsOpen || billingRunnerOpen;
   React.useEffect(() => {
-    if (!productsOpen) return;
+    if (!anySheetOpen) return;
     onModalOpenChange?.(true);
     return () => onModalOpenChange?.(false);
-  }, [productsOpen, onModalOpenChange]);
+  }, [anySheetOpen, onModalOpenChange]);
 
   // Payment bar state
   const [paymentOpenForKey, setPaymentOpenForKey] = React.useState<string | null>(
@@ -906,7 +920,9 @@ export function UdhariView({
         totalPaymentsCount={store.udhariPayments.length}
         totalPending={totals.totalPending}
         pinnedMonthlyCustomers={pinnedMonthlyCustomers}
+        billingDueCount={billingDayQueue.length}
         onOpenProducts={() => setProductsOpen(true)}
+        onOpenBillingDay={() => setBillingRunnerOpen(true)}
         onOpenAddOrder={onOpenAddOrder}
       />
 
@@ -1198,6 +1214,16 @@ export function UdhariView({
         onAddProduct={onAddProduct}
         onUpdateProduct={onUpdateProduct}
         onDeleteProduct={onDeleteProduct}
+      />
+
+      <BillingDayRunnerSheet
+        open={billingRunnerOpen}
+        onOpenChange={setBillingRunnerOpen}
+        summaries={summaries}
+        udhariBillCutoffs={udhariBillCutoffs}
+        udhariBillingCycles={udhariBillingCycles}
+        todayISO={todayISO || selectedDate}
+        onUpdateUdhariBillCutoff={onUpdateUdhariBillCutoff}
       />
     </div>
   );
